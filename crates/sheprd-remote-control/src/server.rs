@@ -289,6 +289,7 @@ pub async fn run(options: Options) -> Result<()> {
         launches: Default::default(),
         pushes: Default::default(),
         relay,
+        bot_challenges: Mutex::default(),
         reports: Mutex::new(web::report_limit()),
         seen: Mutex::new(seen),
         sharing,

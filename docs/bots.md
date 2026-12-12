@@ -16,6 +16,9 @@ apply. Sending, deleting, inviting and revoking stay in the interactive UI.
   first prompt. This sends the private profile to that agent. Regular chat
   history, permissions, subagent Activity and provider charges apply. Reopen
   these chats in Home or the workspace. A new launch starts a new chat.
+  If Android opens a chat whose first prompt was refused, review the unsent
+  draft in the composer. If the pane is unavailable or has another draft,
+  the task stays in the bot form.
 - **Text conversations** use the Ollama model named in the profile. Leave
   this optional field blank for workspace-only use. Have the model installed
   and running on the chosen host before sending. The host calls the loopback
@@ -93,6 +96,9 @@ Older hosts return 404. A paired owner's bearer session is required for
 `revoke` and `chat`. UI actions carry the revision of the relevant scope.
 The desktop uses the same locked store on a background worker.
 
+The host limits outstanding challenges to 16 per IPv4 address or IPv6 /64
+and 256 overall. Each source can request a burst of 32, regaining one per
+second. A nonce can only be spent from the same IP address.
 Recipients obtain a single-use nonce from `/api/v2/bots/challenge` and send
 a signed envelope to `/api/v2/bots/recipient`. The P-256 key is dedicated to
 bot access. The signature covers the domain, grant, nonce and exact UTF-8

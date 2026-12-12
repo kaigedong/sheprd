@@ -54,9 +54,56 @@ async fn bot_access_uses_one_time_signatures_and_never_returns_an_owner_token() 
             }),
         )
     };
+    // A different peer cannot spend even a correctly signed nonce.
+    let mut other = request();
+    other
+        .extensions_mut()
+        .insert(ConnectInfo(Peer(SocketAddr::from((
+            [192, 168, 1, 51],
+            50000,
+        )))));
+    assert_eq!(
+        router(state.clone()).oneshot(other).await.unwrap().status(),
+        StatusCode::FORBIDDEN
+    );
     let (code, _, reply) = send(&state, request()).await;
     assert_eq!(code, StatusCode::OK);
     assert!(!reply.contains("private-canary") && !reply.contains(&token));
     assert!(reply.contains("Write walking guides"));
     assert_eq!(send(&state, request()).await.0, StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn challenge_flood_is_limited_to_the_source_and_host() {
+    let first = tempfile::tempdir().unwrap();
+    let second = tempfile::tempdir().unwrap();
+    let host = state(first.path());
+    let app = router(host);
+    let issue = |addr: &str| {
+        let mut req = post("/api/v2/bots/challenge", json!({}));
+        req.extensions_mut()
+            .insert(ConnectInfo(Peer(addr.parse().unwrap())));
+        req
+    };
+    for _ in 0..16 {
+        let response = app.clone().oneshot(issue("192.0.2.2:3000")).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+    }
+    for addr in ["192.0.2.2:4000", "[::ffff:192.0.2.2]:5000"] {
+        let response = app.clone().oneshot(issue(addr)).await.unwrap();
+        assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
+    }
+    assert_eq!(
+        app.oneshot(issue("192.0.2.3:3000")).await.unwrap().status(),
+        StatusCode::OK
+    );
+    let other = router(state(second.path()));
+    assert_eq!(
+        other
+            .oneshot(issue("192.0.2.2:3000"))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::OK
+    );
 }

@@ -148,6 +148,7 @@ pub(crate) fn state_lending(
         launches: Default::default(),
         pushes: Default::default(),
         relay: None,
+        bot_challenges: Mutex::default(),
         reports: Mutex::new(report_limit()),
         seen: Mutex::new(seen),
         sharing: None,

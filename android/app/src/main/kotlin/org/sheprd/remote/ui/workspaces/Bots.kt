@@ -27,6 +27,8 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import org.sheprd.model.Created
+import org.sheprd.model.PaneKey
 import org.sheprd.model.NewOptions
 import org.sheprd.model.NewWorkspaceRequest
 import org.sheprd.remote.data.FleetController
@@ -34,6 +36,7 @@ import org.sheprd.remote.net.BotPage
 import org.sheprd.remote.net.DeviceKey
 import org.sheprd.remote.net.RemoteStatusException
 import org.sheprd.remote.net.sharedBot
+import org.sheprd.remote.ui.chat.ChatDrafts
 import org.sheprd.remote.ui.design.ComposerAction
 import org.sheprd.remote.ui.design.ComposerBar
 import org.sheprd.remote.ui.design.FilledField
@@ -60,6 +63,18 @@ internal fun BotsEntry(
             BotsPanel(title, fleet, device, onOpen) { show = false }
         }
     }
+}
+
+/** A created pane can still have refused its first prompt. Stage the exact
+ * confirmed text before navigating. Keep the form open if there is no safe
+ * place for it, including when the user already typed in the new chat. */
+internal fun Created.prepareBotChat(device: String, prompt: String): PaneKey? {
+    val key = PaneKey(device, pane?.takeIf { it.isNotBlank() } ?: return null)
+    if (!prompted) {
+        if (!ChatDrafts[key].isEmpty) return null
+        ChatDrafts.update(key) { it.copy(text = prompt) }
+    }
+    return key
 }
 
 private fun operation(op: String, fields: JsonObjectBuilder.() -> Unit = {}): JsonObject =
@@ -362,9 +377,18 @@ private fun BotsPanel(
                                         cwd = folder, agent = agent, title = p.name, separate = true,
                                         prompt = "You are ${p.name}. ${p.instructions}\n${p.skill}\n${p.memory}\n\n$taskText",
                                     )
-                                    val pane = fleet.createWorkspace(device, req).getOrThrow()
-                                    if (pane != null) { close(); onOpen?.invoke(pane, p.name) }
-                                    else problem = "Workspace created. Check Home for the chat."
+                                    val created = fleet.createWorkspaceResult(device, req).getOrThrow()
+                                    val pane = created.prepareBotChat(device, req.prompt)
+                                    if (pane == null) {
+                                        problem = if (created.prompted) "Workspace created. Check Home for the chat."
+                                        else "Workspace created, but the prompt was not sent. Your task is still here. Check Home before retrying."
+                                    } else {
+                                        if (!created.prompted) {
+                                            Toast.makeText(context, "Prompt not sent. Review the draft and send it when ready.", Toast.LENGTH_LONG).show()
+                                        }
+                                        close()
+                                        onOpen?.invoke(pane, p.name)
+                                    }
                                 }
                             }
                         }) { Text("Start workspace chat…") }

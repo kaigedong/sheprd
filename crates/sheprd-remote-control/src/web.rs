@@ -105,6 +105,7 @@ pub(crate) struct State {
     /// `Auth::apps`: origins of apps installed from other computers.
     pub(crate) apps: Arc<RwLock<Vec<String>>>,
     pub(crate) auth: Mutex<Auth>,
+    pub(crate) bot_challenges: Mutex<bots::Challenges>,
     /// Present when the daemon issues its own certificates.
     pub(crate) authority: Option<Authority>,
     /// Phones' questions about workspaces, waiting for Sheprd.
