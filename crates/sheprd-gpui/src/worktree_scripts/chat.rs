@@ -169,7 +169,7 @@ impl Tracked {
             name: Some(launch.kind.name().to_owned()),
         };
         let start = view
-            .start_space_shell(purpose, spawn, crate::config::TerminalBackend::Herdr, cx)
+            .start_space_program(purpose, spawn, crate::config::TerminalBackend::Herdr, cx)
             .ok_or(super::Error::Busy)?;
         self.tell(Ok(Some(start)));
         Ok(())
