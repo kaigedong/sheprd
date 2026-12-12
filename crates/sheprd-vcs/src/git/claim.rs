@@ -37,7 +37,15 @@ pub struct Resolved {
 /// Held while a Git change runs; dropping it lets the next one in.
 #[derive(Debug)]
 pub struct Claim {
-    _file: File,
+    file: File,
+}
+
+impl Drop for Claim {
+    fn drop(&mut self) {
+        // Closing alone can leave the lock held by a concurrently forked
+        // child until it execs, making the next write appear busy.
+        let _ = self.file.unlock();
+    }
 }
 
 /// Resolves the checkout `folder` is in and checks that it has `branch`
@@ -89,6 +97,40 @@ pub fn resolve(folder: &str, branch: &str) -> crate::Result<Resolved> {
     })
 }
 
+/// Resolves the worktree of the repository whose common Git folder is
+/// `common_dir` that has `branch` checked out: how checkpoints name a
+/// checkout. Git keeps a branch in at most one worktree. Blocking.
+pub fn find(common_dir: &str, branch: &str) -> crate::Result<Resolved> {
+    let listing = git(
+        common_dir,
+        &["worktree", "list", "--porcelain"],
+        "list the worktrees",
+        Instant::now() + LOOKUP,
+        &|| false,
+    )
+    .map_err(|_| Error::NotCheckout)?;
+    let wanted = format!("branch refs/heads/{branch}");
+    let mut folder = None;
+    for line in listing.lines() {
+        if let Some(path) = line.strip_prefix("worktree ") {
+            folder = Some(path);
+        } else if line == wanted {
+            let folder = folder.ok_or(Error::NotCheckout)?;
+            let resolved = resolve(folder, branch)?;
+            // The folder Git named belongs to this repository, not one
+            // nested inside it.
+            if resolved.common_dir.trim_end_matches('/') != common_dir.trim_end_matches('/') {
+                return Err(Error::NotCheckout.into());
+            }
+            return Ok(resolved);
+        }
+    }
+    Err(Error::OtherBranch {
+        branch: branch.to_owned(),
+    }
+    .into())
+}
+
 /// Claims `checkout` for one change, or [`Error::Busy`] while another runs.
 pub fn claim(checkout: &Resolved) -> crate::Result<Claim> {
     try_claim(&checkout.git_dir)?.ok_or_else(|| Error::Busy.into())
@@ -132,7 +174,7 @@ fn try_claim(git_dir: &Path) -> crate::Result<Option<Claim>> {
             source,
         })?;
     match file.try_lock() {
-        Ok(()) => Ok(Some(Claim { _file: file })),
+        Ok(()) => Ok(Some(Claim { file })),
         Err(TryLockError::WouldBlock) => Ok(None),
         Err(TryLockError::Error(source)) => Err(Error::Process {
             operation: "claim the checkout",

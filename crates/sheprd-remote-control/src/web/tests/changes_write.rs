@@ -262,7 +262,7 @@ async fn checkpoints_report_when_local_scripts_are_unsupported() {
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 #[tokio::test]
 async fn a_phone_takes_lists_and_restores_checkpoints_as_the_desktop_does() {
-    use crate::native::changes::checkpoints::{Listing, Taken};
+    use sheprd_client::link::ops::{CheckpointListing as Listing, CheckpointTaken as Taken};
     let dir = tempfile::tempdir().unwrap();
     let (checkout, _) = repository(dir.path());
     let state = listing(dir.path(), &checkout, Some("topic"));
@@ -375,7 +375,7 @@ async fn a_workspace_that_left_its_listed_branch_is_not_written() {
         )
         .await;
         assert_eq!(status, StatusCode::OK, "{body}");
-        serde_json::from_str::<crate::native::changes::checkpoints::Taken>(&body)
+        serde_json::from_str::<sheprd_client::link::ops::CheckpointTaken>(&body)
             .unwrap()
             .id
             .unwrap()

@@ -101,7 +101,12 @@ struct SettingsView: View {
             DeveloperSettingsSection()
             FeedbackSection()
             Section {
-                LabeledContent("Version", value: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")
+                NavigationLink {
+                    ChangelogView().makesRoomForConnectionToast().raisesSheet()
+                } label: {
+                    LabeledContent("Version", value: MobileRelease.versionName)
+                }
+                .accessibilityHint("Show changelog")
             }
         }
         .navigationBarTitleDisplayMode(.inline)

@@ -151,7 +151,7 @@ impl Remembered {
 
 /// The mode `command` chooses in a chat showing `transcript`, if it
 /// chooses one: through the agent's mode setting, or its older modes.
-fn chosen<'a>(transcript: &Transcript, command: &'a Command) -> Option<&'a str> {
+pub(super) fn chosen<'a>(transcript: &Transcript, command: &'a Command) -> Option<&'a str> {
     match command {
         Command::SetMode { id } => Some(id),
         Command::SetOption {
@@ -188,7 +188,7 @@ fn fresh(transcript: &Transcript) -> bool {
 
 /// The command that puts the chat in `mode`, unless it is in it already or
 /// its agent offers no such mode.
-fn switch_to(transcript: &Transcript, mode: &str) -> Option<Command> {
+pub(super) fn switch_to(transcript: &Transcript, mode: &str) -> Option<Command> {
     if let Some(option) = transcript.option(OptionCategory::Mode) {
         let OptionKind::Select { choices, current } = &option.kind else {
             return None;

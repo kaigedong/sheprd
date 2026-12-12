@@ -271,6 +271,13 @@ impl OrchestratorView {
                 Arc::new(repo.recorded_runs.iter().cloned().chain(found).collect())
             };
             repo.stand_ins = stand_ins(&repo.snapshot);
+            repo.review_request = repo.reading_login().and_then(|login| {
+                repo.snapshot.items.iter().position(|item| {
+                    item.state == "open"
+                        && rows::status_of(item, &repo.snapshot.pr_status)
+                            .is_some_and(|status| status.requests(login))
+                })
+            });
             let items = &repo.snapshot.items;
             let runs = Runs::new(&repo.snapshot.runs, &repo.snapshot.sessions, &self.live);
             let mut issues = rows::issue_rows(

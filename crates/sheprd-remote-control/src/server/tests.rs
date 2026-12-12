@@ -5,6 +5,7 @@ use super::{
 use std::{ffi::OsString, net::IpAddr, path::PathBuf};
 
 mod bonjour;
+mod call_verb;
 mod control_socket;
 mod desktop;
 mod enroll;

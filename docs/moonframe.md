@@ -58,10 +58,14 @@ The window layout is defined in `crates/sheprd-gpui/moonframe/app`:
 | `mods/build/main.luau` | Hosts the shared worktree build strip with its branch and pull request link |
 | `mods/new_worktree/main.luau` | The new worktree dialog's form, drawn over the window while it is open: name, first prompt and agent on the left; host, branch, base and backend on the right. Its listing tabs (existing, branch, PR, issues) are Sheprd's own |
 | `mods/status/main.luau` | Hosts the classic status bar with `region = "status"`, including the version and update button, configured controls, and mod items |
+| `mods/panel/main.luau` | Hosts the classic right-hand panel with `region = "panel"`: each Sheprd mod's section placed there (`places = ["panel"]`, see [mods](mods.md#a-mod-panel-section)) and the changed files. The shell mounts it right of the terminals at the width Sheprd reports as `panel` (zero while closed), and Sheprd slides it, resizes it from its left edge, and leaves it out of the `body` region |
 | `components/sheprd-*.luau` | Reusable Luau rows, Orca status marks (working spinner, blocked question bubble, completed check and idle dot), and section headings for custom mods |
 | `style.luau` | The hover looks, for every mod |
 
 The stock shell places the terminals, tabs and pages with `region = "body"`.
+A layout that does not mount `region = "panel"` gets the right-hand panel
+inside `body` instead, and the title bar's end keeps clear of it by
+`header_right`.
 When activity pages or the tab position require a standalone title bar, it
 places `full_header` across both columns. With tabs in the title bar, the
 `titlebar` region fills the room at the end of the tab strip. Existing layouts

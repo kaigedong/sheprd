@@ -34,6 +34,12 @@ pub enum Call {
         now: u64,
         kept: Option<u64>,
     },
+    /// The site's 64-byte Ed25519 signature followed by the JSON, together
+    /// in one base64url field so network and cache use the same check.
+    VerifyChangelog {
+        file: String,
+        platform: sheprd_announcements::Platform,
+    },
     /// Checks the downloaded announcements with the same verifier as
     /// desktop and answers the one message this phone shows: the newest
     /// for its `platform` and `version` that comes after `closed`, the
@@ -281,6 +287,29 @@ fn handle(call: Call) -> Result<Value> {
                 })
                 .collect();
             json!({ "relays": relays, "serial": list.serial, "expires": list.expires })
+        }
+        Call::VerifyChangelog { file, platform } => {
+            use sheprd_announcements::Platform;
+            use sheprd_relay_directory::signed::{Signatures, signer};
+            let file = sync::bytes(&file)?;
+            if !(65..=64 + 512 * 1024).contains(&file.len()) {
+                return Err(Error::Bounds);
+            }
+            // Bind both the purpose and platform to the signature. The same
+            // key signs the relay list, announcements and the other app's feed.
+            let prefix = match platform {
+                Platform::Ios => "sheprd-ios-changelog-v1\n",
+                Platform::Android => "sheprd-android-changelog-v1\n",
+                _ => return Err(Error::Bounds),
+            };
+            let (signature, data) = file.split_at(64);
+            let message = [prefix.as_bytes(), data].concat();
+            let signatures = Signatures {
+                openpgp: None,
+                ed25519: Some(signature),
+            };
+            // Only OpenPGP needs a verification time.
+            json!({ "verified": signer(&message, signatures, 0).is_some() })
         }
         Call::CurrentAnnouncement {
             file,

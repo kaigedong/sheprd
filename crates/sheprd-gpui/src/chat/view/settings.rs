@@ -55,15 +55,16 @@ pub(in crate::chat) fn matching<'a>(
     })
 }
 
+pub(super) fn bypass(id: &str, name: &str) -> bool {
+    [id, name]
+        .iter()
+        .any(|text| text.to_ascii_lowercase().contains("bypass"))
+}
+
 /// Whether the agent's own modes already include not asking for
 /// permission, such as Claude's "Bypass permissions"; the composer then
 /// leaves out its auto-accept button rather than offer the same twice.
 pub(super) fn agent_bypasses(transcript: &Transcript) -> bool {
-    let bypass = |id: &str, name: &str| {
-        [id, name]
-            .iter()
-            .any(|text| text.to_ascii_lowercase().contains("bypass"))
-    };
     let options = transcript
         .options
         .iter()
@@ -199,7 +200,12 @@ impl SheprdWindow {
                         if choices.len() > SEARCHABLE)
                 }),
             Menu::Shortcuts | Menu::Resume => true,
-            Menu::Agent | Menu::Modes | Menu::Settings | Menu::Automations => false,
+            Menu::Agent
+            | Menu::HomeHosts
+            | Menu::HomeModes
+            | Menu::Modes
+            | Menu::Settings
+            | Menu::Automations => false,
         };
         let was_shortcuts = pane.menu == Some(Menu::Shortcuts);
         let shortcuts = opening && menu == Menu::Shortcuts;
@@ -435,7 +441,11 @@ impl SheprdWindow {
             .render_chat_agent_button(chat, cx)
             .into_iter()
             .collect();
+        let home_mode = chat.shows_home() && super::home::modes(transcript).next().is_some();
         for category in AT_HAND {
+            if home_mode && category == OptionCategory::Mode {
+                continue;
+            }
             let Some(option) = transcript.option(category) else {
                 continue;
             };
@@ -507,7 +517,8 @@ impl SheprdWindow {
                 )),
             });
         }
-        if transcript.option(OptionCategory::Mode).is_none()
+        if !home_mode
+            && transcript.option(OptionCategory::Mode).is_none()
             && let Some(modes) = &transcript.modes
         {
             let name = modes
@@ -664,7 +675,13 @@ impl SheprdWindow {
         match menu {
             Menu::Agent => rows.extend(self.chat_agent_rows(chat, row, cx)),
             // Drawn by `render_chat_shortcuts`, which animates it.
-            Menu::Shortcuts | Menu::Automations | Menu::Resume => return div().into_any_element(),
+            Menu::HomeHosts
+            | Menu::HomeModes
+            | Menu::Shortcuts
+            | Menu::Automations
+            | Menu::Resume => {
+                return div().into_any_element();
+            }
             Menu::Modes => {
                 let Some(modes) = &transcript.modes else {
                     return div().into_any_element();

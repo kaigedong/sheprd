@@ -358,7 +358,7 @@ impl SheprdWindow {
             .gap(px(6.))
             .px(px(12.))
             .pt(px(8.))
-            .pb(px(16.))
+            .pb(px(if chat.shows_home() { 4. } else { 16. }))
             .children(problem.map(|problem| {
                 div()
                     .debug_selector(|| "chat-problem".into())
@@ -378,7 +378,9 @@ impl SheprdWindow {
                     .filter(|menu| {
                         !matches!(
                             menu,
-                            super::super::chats::Menu::Shortcuts
+                            super::super::chats::Menu::HomeHosts
+                                | super::super::chats::Menu::HomeModes
+                                | super::super::chats::Menu::Shortcuts
                                 | super::super::chats::Menu::Automations
                                 | super::super::chats::Menu::Resume
                         )

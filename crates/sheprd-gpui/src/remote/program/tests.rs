@@ -1,5 +1,6 @@
 #![cfg(unix)]
 
+use super::find_program;
 use std::{fs, os::unix::fs::PermissionsExt, path::Path, process::Command};
 
 const PRINT: &str = concat!(find_program!(), "printf '%s' \"$program\"\n");

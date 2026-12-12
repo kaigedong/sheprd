@@ -27,6 +27,7 @@ fn main() -> ExitCode {
     let options = match server::parse(std::env::args_os()) {
         Ok(Invocation::Serve(options)) => *options,
         Ok(Invocation::Enroll { state_dir }) => return host(state_dir, run_enroll),
+        Ok(Invocation::Call { name }) => return call(&name),
         Ok(Invocation::RelayEnroll { state_dir }) => {
             return host(state_dir, |state_dir| {
                 let mut text = String::new();
@@ -347,4 +348,22 @@ fn fail(error: &dyn std::error::Error) -> ExitCode {
     }
     eprintln!("herdr-remote: {message}");
     ExitCode::FAILURE
+}
+
+/// `call NAME`: one operation for a client's `Link`. The reply, an answer or
+/// a refusal, is always printed; only a broken pipe fails the command.
+fn call(name: &str) -> ExitCode {
+    let mut request = Vec::new();
+    if std::io::stdin()
+        .take(sheprd_remote_control::ops::MAX_REQUEST)
+        .read_to_end(&mut request)
+        .is_err()
+    {
+        return ExitCode::FAILURE;
+    }
+    let reply = sheprd_remote_control::ops::call(name, &request);
+    match std::io::Write::write_all(&mut std::io::stdout().lock(), &reply) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(_) => ExitCode::FAILURE,
+    }
 }

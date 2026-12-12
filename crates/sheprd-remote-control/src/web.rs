@@ -108,8 +108,9 @@ pub(crate) struct State {
     pub(crate) authority: Option<Authority>,
     /// Phones' questions about workspaces, waiting for Sheprd.
     pub(crate) changes: crate::native::changes::Mailbox,
-    /// New workspaces phones asked for in the background.
+    /// Device-bound previews and launch results for forks and session recovery.
     pub(crate) continuations: crate::native::continuation::Requests,
+    /// New workspaces phones asked for in the background.
     pub(crate) creations: crate::native::Creations,
     pub(crate) computer: String,
     /// Streams open per device.
@@ -768,6 +769,8 @@ pub(crate) enum ApiError {
     #[error(transparent)]
     Push(#[from] crate::push::Error),
     #[error(transparent)]
+    Refused(sheprd_client::link::Refusal),
+    #[error(transparent)]
     Share(#[from] share::Error),
     #[error(transparent)]
     SharedRelays(#[from] crate::relay::shared::Error),
@@ -804,6 +807,7 @@ impl IntoResponse for ApiError {
             Self::ChatCredit(error) => error.status(),
             Self::GitHub(error) => error.status(),
             Self::GitWrite(error) => error.status(),
+            Self::Refused(refusal) => refused_status(refusal.kind),
             Self::Library(error) => error.status(),
             Self::Project(error) => error.status(),
             Self::Share(error) => error.status(),
@@ -878,6 +882,18 @@ impl IntoResponse for ApiError {
             tracing::warn!(status = status.as_u16(), error = %self, "request failed");
         }
         (status, axum::Json(json!({ "error": self.to_string() }))).into_response()
+    }
+}
+
+/// The status of an operation's refusal (`crate::ops`) on a REST route.
+fn refused_status(kind: sheprd_client::link::RefusalKind) -> StatusCode {
+    use sheprd_client::link::RefusalKind;
+    match kind {
+        RefusalKind::BadRequest => StatusCode::BAD_REQUEST,
+        RefusalKind::Busy => StatusCode::TOO_MANY_REQUESTS,
+        RefusalKind::Conflict => StatusCode::CONFLICT,
+        RefusalKind::NotFound | RefusalKind::UnknownOperation => StatusCode::NOT_FOUND,
+        RefusalKind::Failed => StatusCode::INTERNAL_SERVER_ERROR,
     }
 }
 

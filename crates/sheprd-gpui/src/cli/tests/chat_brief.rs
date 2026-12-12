@@ -91,3 +91,36 @@ fn a_brief_file_path_need_not_be_utf8() {
         })
     );
 }
+
+#[test]
+fn new_space_takes_a_name_and_brief_instead_of_a_pane() {
+    assert_eq!(
+        new(&[
+            "chat",
+            "new",
+            "--new-space",
+            "Mobile review",
+            "--prompt-file",
+            "-"
+        ])
+        .unwrap(),
+        ChatCommand::NewSpace {
+            agent: None,
+            label: "Mobile review".into(),
+            brief: Some(BriefSource::File("-".into())),
+        }
+    );
+    assert!(matches!(
+        new(&[
+            "chat",
+            "new",
+            "codex",
+            "--new-space",
+            "Review",
+            "--pane",
+            "core:t1"
+        ]),
+        Err(CliError::Conflicting("--pane", "--new-space"))
+    ));
+    assert!(new(&["chat", "new", "--new-space"]).is_err());
+}

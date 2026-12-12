@@ -42,6 +42,15 @@ pub fn open_static(landing: &str, fragment: &str, sealed_bytes: &[u8]) -> Result
     serde_json::to_string(&snapshot).map_err(invalid)
 }
 
+/// An agent's reply as the page draws it ([`crate::rich`]), as JSON.
+#[wasm_bindgen(js_name = richText)]
+pub fn rich_text(text: &str) -> Result<String> {
+    if text.len() > MAX_RESPONSE_BYTES {
+        return Err(invalid(()));
+    }
+    serde_json::to_string(&crate::rich::read(text)).map_err(invalid)
+}
+
 #[wasm_bindgen]
 pub struct Guest(guest::Guest);
 

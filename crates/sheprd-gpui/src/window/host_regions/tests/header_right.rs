@@ -1,7 +1,7 @@
 use super::*;
 use sheprd_mods::{Manifest, Needs, Node, Panel, Place, Size, Text, Tone, Weight};
 
-fn panel_manifest(name: &str, title: &str) -> Manifest {
+pub(super) fn panel_manifest(name: &str, title: &str) -> Manifest {
     Manifest {
         name: name.to_owned(),
         places: vec![Place::Panel],
@@ -15,7 +15,7 @@ fn panel_manifest(name: &str, title: &str) -> Manifest {
     }
 }
 
-fn panel_text(text: &str) -> Node {
+pub(super) fn panel_text(text: &str) -> Node {
     Node::Text(Text {
         text: text.to_owned(),
         tone: Tone::Normal,

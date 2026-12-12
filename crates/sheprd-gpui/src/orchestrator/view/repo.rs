@@ -40,6 +40,8 @@ pub(crate) struct Repo {
     pub(super) stand_ins: Vec<Item>,
     pub(super) issue_rows: Vec<ItemRow>,
     pub(super) pull_request_rows: Vec<ItemRow>,
+    /// First open review requested of the reader, independent of list filters.
+    pub(super) review_request: Option<usize>,
     /// Filled only while the Tasks list shows.
     pub(super) task_rows: Vec<ItemRow>,
     /// Every matching issue on its own line, which the Issues scopes
@@ -77,6 +79,7 @@ impl Repo {
             stand_ins: Vec::new(),
             issue_rows: Vec::new(),
             pull_request_rows: Vec::new(),
+            review_request: None,
             task_rows: Vec::new(),
             issue_matches: Vec::new(),
             login: None,
@@ -120,6 +123,7 @@ impl Repo {
             stand_ins: Vec::new(),
             issue_rows: Vec::new(),
             pull_request_rows: Vec::new(),
+            review_request: None,
             task_rows: Vec::new(),
             issue_matches: Vec::new(),
             login: None,
@@ -269,4 +273,23 @@ pub(super) fn remote_key(scope: &RemoteScope) -> String {
 pub(super) fn last_part(named: &str) -> &str {
     let trimmed = named.trim_end_matches(['/', '\\']);
     trimmed.rsplit(['/', '\\']).next().unwrap_or(trimmed)
+}
+
+impl crate::SheprdWindow {
+    /// A review already requested of this repository's reader. Opening a
+    /// chat never starts an orchestrator or asks a provider for new data.
+    pub(crate) fn chat_review_request<'a>(
+        &self,
+        common: &std::path::Path,
+        cx: &'a gpui::App,
+    ) -> Option<&'a Item> {
+        self.orchestrators.values().find_map(|handle| {
+            let view = handle.view.read(cx);
+            let repo = view.repos.iter().find(|repo| {
+                matches!(repo.snapshot.repo.as_ref().map(|info| &info.repository),
+                    Some(crate::orchestrator::Repository::Local(path)) if path == common)
+            })?;
+            repo.snapshot.items.get(repo.review_request?)
+        })
+    }
 }

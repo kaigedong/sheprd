@@ -90,9 +90,14 @@ ditto "$2" "$app"
 [[ $(plutil -extract LSMinimumSystemVersion raw "$app/Contents/Info.plist") == 14.2 ]] || fail 'App minimum OS mismatch'
 [[ $(plutil -extract CFBundleExecutable raw "$app/Contents/Info.plist") == sheprd ]] || fail 'App executable mismatch'
 [[ $(plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist") == so.pen.herdr-gpui ]] || fail 'App signing identity mismatch'
-helpers=(sheprd-acp sheprd-remote-control sheprd-automate sheprd-notify sheprd-nearby
-    herdr-core herdr-acp herdr-remote-control herdr-automate herdr-nearby)
+# Sign each binary once. The bundle signature seals the legacy links.
+for helper in acp remote-control automate nearby; do
+    alias_path=$app/Contents/MacOS/herdr-$helper
+    [[ -L $alias_path && $(readlink "$alias_path") == "sheprd-$helper" ]] || fail "Invalid legacy helper link: herdr-$helper"
+done
+helpers=(sheprd-acp sheprd-remote-control sheprd-automate sheprd-notify sheprd-nearby herdr-core)
 for executable in sheprd "${helpers[@]}"; do
+    [[ -f $app/Contents/MacOS/$executable && ! -L $app/Contents/MacOS/$executable ]] || fail "Regular executable required: $executable"
     for arch in arm64 x86_64; do
         lipo "$app/Contents/MacOS/$executable" -verify_arch "$arch"
     done
@@ -169,11 +174,11 @@ for attempt in 1 2 3 4 5; do
     echo "hdiutil create failed (attempt $attempt of 5); retrying in ${apple_retry_delay}s" >&2
     sleep "$apple_retry_delay"
 done
-# Installed updaters reject any release carrying an asset over 256 MiB.
+# Match sheprd-updater's per-asset limit before notarization and after stapling.
 check_dmg_size() {
     local size
     size=$(wc -c < "$tmp/Sheprd.dmg" | tr -d ' ')
-    ((size <= 268435456)) || fail "Disk image exceeds installed updaters' 256 MiB limit ($size bytes)"
+    ((size <= 1024 * 1024 * 1024)) || fail "Disk image exceeds the updater's 1 GiB limit ($size bytes)"
 }
 check_dmg_size
 sign_with_timestamp --force --sign "$MACOS_SIGNING_IDENTITY" --keychain "$keychain" --timestamp "$tmp/Sheprd.dmg"

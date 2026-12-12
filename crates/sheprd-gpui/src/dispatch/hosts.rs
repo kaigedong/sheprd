@@ -365,6 +365,7 @@ impl SheprdWindow {
     /// even with the CPU display off.
     pub(crate) fn dispatch_sampling(&self) -> bool {
         self.menu.dispatch.is_some()
+            || self.home_hosts_open()
             || self.orchestrator_sampling
             || self
                 .fan_out
@@ -494,26 +495,10 @@ impl SheprdWindow {
                 );
                 // Like a local creation, a new worktree runs its setup script
                 // once its kept workspace has opened.
-                if let Some(checkout) = checkout {
-                    self.queue_kept_setup(crate::worktree_scripts::Launch {
-                        kind: crate::worktree_scripts::ScriptKind::Setup,
-                        endpoint: (
-                            self.selection_epoch,
-                            self.endpoints[self.selected_endpoint].generation,
-                        ),
-                        endpoint_id,
-                        boot: String::new(),
-                        workspace: String::new(),
-                        repo,
-                        repo_key: checkout.repo_key,
-                        checkout: Some(crate::worktree_scripts::Checkout {
-                            path: checkout.path,
-                            root: checkout.root,
-                        }),
-                        force: false,
-                        requested: false,
-                        focus: true,
-                    });
+                if let Some(checkout) = checkout
+                    && let Some(setup) = self.dispatched_setup(endpoint_id, repo, checkout, true)
+                {
+                    self.queue_kept_setup(setup);
                 }
             }
             Ok(Dispatched::Herdr1(created)) => {
@@ -561,6 +546,35 @@ impl SheprdWindow {
 }
 
 impl SheprdWindow {
+    pub(crate) fn dispatched_setup(
+        &self,
+        endpoint_id: String,
+        repo: String,
+        checkout: teleport::NewCheckout,
+        focus: bool,
+    ) -> Option<crate::worktree_scripts::Launch> {
+        let endpoint = self
+            .endpoints
+            .iter()
+            .find(|endpoint| endpoint.id == endpoint_id)?;
+        Some(crate::worktree_scripts::Launch {
+            kind: crate::worktree_scripts::ScriptKind::Setup,
+            endpoint: (self.selection_epoch, endpoint.generation),
+            endpoint_id,
+            boot: String::new(),
+            workspace: String::new(),
+            repo,
+            repo_key: checkout.repo_key,
+            checkout: Some(crate::worktree_scripts::Checkout {
+                path: checkout.path,
+                root: checkout.root,
+            }),
+            force: false,
+            requested: false,
+            focus,
+        })
+    }
+
     fn select_kept_destination(
         &mut self,
         endpoint_id: &str,

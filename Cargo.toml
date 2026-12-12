@@ -318,8 +318,7 @@ zeroize              = "=1.9.2"
 [profile.dev]
 debug = "line-tables-only"
 
-# Strip symbol tables from release executables so distributed packages and
-# updater archives stay comfortably below installed updaters' 256 MiB cap.
+# Strip symbol tables to keep release packages and updater downloads small.
 [profile.release]
 strip = "symbols"
 

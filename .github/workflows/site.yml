@@ -27,7 +27,34 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # Signs the exact relays.json (and announcements.json) bytes this deploy publishes with the site
+  # Keep full history, GitHub API access and the generator out of the
+  # protected signing job. Only these two data files cross the boundary.
+  changelogs:
+    if: github.repository == 'sheprd-labs/sheprd' || github.repository == 'penso/herdr-gpui'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Generate mobile changelogs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir feeds
+          python3 website/tools/mobile_changelog.py feeds
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mobile-changelogs
+          path: feeds/*-changelog.json
+          retention-days: 1
+          if-no-files-found: error
+
+  # Signs the relay list, announcements and mobile changelogs with the site
   # workflow's Ed25519 key, which only this job of the protected `relays`
   # environment receives (allow it main only). Clients take the list when
   # this signature or the maintainer's OpenPGP one (relays.json.asc,
@@ -35,7 +62,9 @@ jobs:
   # fails, `deploy` still publishes the site without relays.json.sig, and the
   # run stays red until the signature is fixed.
   sign-relays:
-    if: github.repository == 'sheprd-labs/sheprd' || github.repository == 'penso/herdr-gpui'
+    # A GitHub API outage must not block signing the relay list.
+    needs: changelogs
+    if: ${{ !cancelled() && (github.repository == 'sheprd-labs/sheprd' || github.repository == 'penso/herdr-gpui') }}
     runs-on: ubuntu-24.04
     environment: relays
     timeout-minutes: 5
@@ -45,8 +74,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Sign the relay list
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: needs.changelogs.result == 'success'
+        with:
+          name: mobile-changelogs
+          path: ${{ runner.temp }}/feeds
+      - name: Sign the public files
         env:
+          SIGN_FEEDS: ${{ needs.changelogs.result == 'success' }}
           RELAYS_SIGNING_KEY: ${{ secrets.RELAYS_SIGNING_KEY }}
         run: |
           set -euo pipefail
@@ -80,12 +115,33 @@ jobs:
               -in website/site/announcements.json -sigfile signed/announcements.json.sig
             test "$(wc -c < signed/announcements.json.sig | tr -d ' ')" = 64
           fi
+          # One atomic download per phone. The signature covers a platform-
+          # specific prefix and the exact JSON (Call::VerifyChangelog).
+          if [ "$SIGN_FEEDS" = true ]; then
+            for platform in ios android; do
+              file="$platform-changelog.json"
+              feed="$RUNNER_TEMP/feeds/$file"
+              test -s "$feed"
+              test ! -L "$feed"
+              test "$(wc -c < "$feed")" -le 524288
+              printf 'sheprd-%s-changelog-v1\n' "$platform" > "$KEY_DIR/message"
+              cat "$feed" >> "$KEY_DIR/message"
+              openssl pkeyutl -sign -rawin -inkey "$KEY_DIR/private.pem" \
+                -in "$KEY_DIR/message" -out "$KEY_DIR/signature"
+              openssl pkeyutl -verify -rawin -pubin -inkey "$KEY_DIR/public.pem" \
+                -in "$KEY_DIR/message" -sigfile "$KEY_DIR/signature"
+              test "$(wc -c < "$KEY_DIR/signature")" -eq 64
+              cat "$KEY_DIR/signature" "$feed" > "signed/$file.signed"
+              cp "$feed" "signed/$file"
+            done
+          fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: relays-signature
           path: |
             signed/relays.json.sig
             signed/announcements.json.sig
+            signed/*-changelog.json*
           retention-days: 1
           if-no-files-found: error
 
@@ -93,7 +149,7 @@ jobs:
     # Runs when signing fails too: an unsigned deploy beats a stale site, and
     # clients still take the list through relays.json.asc.
     if: ${{ !cancelled() && (github.repository == 'sheprd-labs/sheprd' || github.repository == 'penso/herdr-gpui') }}
-    needs: sign-relays
+    needs: [sign-relays, changelogs]
     runs-on: ubuntu-24.04
     environment: website
     timeout-minutes: 10
@@ -119,6 +175,9 @@ jobs:
         with:
           name: relays-signature
           path: website/site
+      - name: Preserve verified release history when generation or signing failed
+        if: needs.sign-relays.result != 'success' || needs.changelogs.result != 'success'
+        run: python3 -B website/tools/preserve_changelogs.py
       - name: Deploy production site without a Netlify build
         env:
           NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}

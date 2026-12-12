@@ -130,10 +130,13 @@ here only for readability:
   `Sheprd-VERSION-TARGET.tar.gz` trees containing desktop files, icons, licenses,
   and third-party notices. The manual archives require the external
   [Linux desktop/runtime dependencies](../README.md#linux-builds).
-- Each compressed archive is 1 through 1 GiB (`1073741824` bytes) in the client
-  updater (release packaging still caps every published asset at 256 MiB /
-  `268435456` bytes while older clients remain deployed), with its exact byte
-  length and lowercase 64-character SHA-256 digest in the manifest.
+- Release packaging and the updater accept individual assets from 1 byte
+  through 1 GiB (`1073741824` bytes). The manifest records each compressed
+  archive's exact byte length and lowercase 64-character SHA-256 digest.
+  Desktop versions before `20261209.1` can reject the entire release if any
+  asset exceeds 256 MiB, even one for another platform. If that happens,
+  install the latest desktop release manually using the
+  [installation instructions](../README.md#install) to resume automatic updates.
 - `update-manifest.sig` is a **raw 64-byte Ed25519 signature**, not hex, base64,
   PEM, or a Sigstore signature. OpenSSL signs the exact JSON bytes using
   `pkeyutl -sign -rawin`. Any whitespace change requires regenerating the signature.
@@ -480,10 +483,9 @@ are preserved, but links escaping the bundle and special permission bits are
 rejected. Ownership names are empty, uid/gid and timestamps are zero; gzip has no
 source filename or timestamp. Unsupported USTAR paths fail rather than generating
 extended headers. Packaging limits are 10000 entries, 1 GiB expanded including
-headers and padding, and 256 MiB compressed (for compatibility with older
-installed updaters); the client extractor independently enforces 20000 entries,
-2 GiB expanded, and 1 GiB compressed. Packaging guards do not replace the
-client's independent validation.
+headers and padding, and 1 GiB compressed. The client extractor independently
+enforces 20000 entries, 2 GiB expanded, and 1 GiB compressed. Packaging guards
+do not replace the client's independent validation.
 
 `create DIRECTORY VERSION` writes compact, stable JSON without a trailing newline
 to `DIRECTORY/update-manifest.json`. It considers only the three exact supported

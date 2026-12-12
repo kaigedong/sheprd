@@ -106,6 +106,7 @@ fn older_two_way_modes_are_a_switch(cx: &mut TestAppContext) {
     let program = Program::new();
     let mut transcript = Transcript::new("Claude");
     transcript.status = Status::Idle;
+    transcript.entries = vec![agent(1, "Hi.")];
     transcript.modes = Some(Modes {
         available: ["default", "plan"]
             .into_iter()

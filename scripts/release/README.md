@@ -134,9 +134,10 @@ is run, including for version probing. Signing works on a copy of the input app.
 The bundle holds `Contents/MacOS/sheprd`, the `sheprd-acp` chat runner,
 `sheprd-remote-control`, `sheprd-automate`, `sheprd-notify`, `sheprd-nearby`, and
 the pinned upstream `herdr-core`. Packaging takes the helpers from beside each
-architecture's `sheprd` and includes real legacy `herdr-*` helper copies for saved
-service paths (none for `sheprd-notify`, which is newer than the rename).
-All helpers and their compatibility copies are signed first without the
+architecture's `sheprd`. Saved service paths use relative `herdr-*` symlinks
+to their `sheprd-*` helpers so the DMG and update archive each store the
+universal binaries only once. `sheprd-notify` postdates the rename.
+The signing script checks the links and signs each helper once without the
 app's entitlements, then `sheprd`, then the bundle, all with hardened runtime and secure
 timestamps. The zipped app must receive JSON status `Accepted`, then the app is
 stapled and validated. The DMG contains `Sheprd.app` and an `/Applications` symlink;

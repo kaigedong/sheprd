@@ -28,6 +28,7 @@ profileinstaller = "1.4.1"
 playReview = "2.0.2"
 junit = "4.13.2"
 androidxTestRunner = "1.6.2"
+androidxTestCore = "1.6.1"
 robolectric = "4.16"
 # The Android 15 (API 35) framework Robolectric 4.16 runs; bump it with robolectric.
 robolectricSdk35 = "15-robolectric-13954326-i7"
@@ -84,6 +85,7 @@ play-review-ktx = { module = "com.google.android.play:review-ktx", version.ref =
 
 junit = { module = "junit:junit", version.ref = "junit" }
 androidx-test-runner = { module = "androidx.test:runner", version.ref = "androidxTestRunner" }
+androidx-test-core = { module = "androidx.test:core", version.ref = "androidxTestCore" }
 robolectric = { module = "org.robolectric:robolectric", version.ref = "robolectric" }
 robolectric-sdk35 = { module = "org.robolectric:android-all-instrumented", version.ref = "robolectricSdk35" }
 

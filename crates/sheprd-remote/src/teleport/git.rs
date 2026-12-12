@@ -277,8 +277,8 @@ cat "$t/bundle"
     .map(drop)
 }
 
-/// The commit `reference` names in the repository whose Git common
-/// directory is `key`. There, `HEAD` is the main checkout's.
+/// Resolve a commit through Git directory `key`. For a linked checkout's
+/// own HEAD pass its Git directory, not the shared common directory.
 pub fn resolve_commit(
     host: &Host,
     key: &str,

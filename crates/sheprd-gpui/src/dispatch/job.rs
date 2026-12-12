@@ -218,6 +218,45 @@ impl Job {
         )
     }
 
+    /// Resolve HEAD on the dispatch worker, in the source pane's own Git
+    /// directory. Only the resulting object ID goes through the common dir.
+    pub(crate) fn from_checkout(
+        origin: FreshOrigin,
+        destination: HostRepositories,
+        folder: std::path::PathBuf,
+    ) -> Self {
+        Self::spawn(
+            destination.place.label.clone(),
+            origin.repo_label.clone(),
+            move |events, cancelled| {
+                let checkout = sheprd_memory::Checkout::find(&folder)
+                    .map_err(|_| crate::Error::StaleWorkspace)?;
+                if checkout.common_dir != std::path::Path::new(&origin.repo_key) {
+                    return Err(crate::Error::StaleWorkspace);
+                }
+                let git_dir = checkout
+                    .git_dir
+                    .to_str()
+                    .ok_or(crate::Error::StaleWorkspace)?;
+                let base =
+                    teleport::resolve_commit(&origin.place.host, git_dir, "HEAD", cancelled)?;
+                Then::KeptWorktree {
+                    base,
+                    branch: crate::worktree::proposed_branch(),
+                    label: None,
+                }
+                .run(
+                    &origin,
+                    &destination,
+                    &mut |step| {
+                        let _ = events.send(Event::Step(step));
+                    },
+                    cancelled,
+                )
+            },
+        )
+    }
+
     /// Have `provider` make a new machine, then make `then` there. The
     /// machine is saved as a device as soon as it is ready, so a later
     /// failure leaves it listed, to retry on or remove, rather than unseen.

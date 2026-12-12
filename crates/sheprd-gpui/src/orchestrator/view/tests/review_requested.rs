@@ -84,3 +84,23 @@ fn without_a_login_nothing_is_the_accounts() {
     assert!(listed(None, true, false).is_empty());
     assert!(listed(None, false, true).is_empty());
 }
+
+#[gpui::test]
+fn chat_home_uses_the_readers_open_request_even_when_filtered(cx: &mut gpui::TestAppContext) {
+    let (_dir, view, cx) = empty::open(cx);
+    cx.update(|_, cx| {
+        view.update(cx, |view, _| {
+            let (items, statuses) = pull_requests();
+            let repo = &mut view.repos[0];
+            repo.snapshot.items = items.into();
+            repo.snapshot.pr_status = statuses.into();
+            repo.login = Some("penso".into());
+            view.filters.has_run = true;
+            view.refresh_rows();
+            assert_eq!(view.repos[0].review_request, Some(1));
+            std::sync::Arc::make_mut(&mut view.repos[0].snapshot.items)[1].state = "draft".into();
+            view.refresh_rows();
+            assert_eq!(view.repos[0].review_request, None);
+        });
+    });
+}

@@ -24,6 +24,8 @@ mod load;
 #[cfg(feature = "server")]
 mod native;
 #[cfg(feature = "server")]
+pub mod ops;
+#[cfg(feature = "server")]
 mod push;
 #[cfg(feature = "server")]
 mod relay;

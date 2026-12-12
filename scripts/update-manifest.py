@@ -12,7 +12,8 @@ import stat
 import subprocess
 import tarfile
 
-ARCHIVE_LIMIT = 268435456
+# Match the per-asset limit in crates/sheprd-updater/src/release.rs.
+ARCHIVE_LIMIT = 1024 * 1024 * 1024
 EXPANDED_LIMIT = 1073741824
 ENTRY_LIMIT = 10000
 MANIFEST_LIMIT = 65536

@@ -89,6 +89,16 @@ fn a_base_resolves_to_its_commit_through_the_common_directory() {
     let fixture = fixture();
     let cancelled = AtomicBool::new(false);
     let head = git(&fixture.main, &["rev-parse", "HEAD"]);
+    let linked = fixture._temp.path().join("feature checkout");
+    git(&linked, &["checkout", "--detach", "-q"]);
+    let git_dir = git(&linked, &["rev-parse", "--absolute-git-dir"]);
+    assert_ne!(head, fixture.feature);
+    let detached = crate::teleport::resolve_commit(&host(), &git_dir, "HEAD", &cancelled).unwrap();
+    assert_eq!(detached, fixture.feature);
+    assert_eq!(
+        git::resolve_commit(&host(), &fixture.key, &detached, &cancelled).unwrap(),
+        fixture.feature
+    );
     // HEAD there is the main checkout's, as the daemon reads it.
     assert_eq!(
         git::resolve_commit(&host(), &fixture.key, "HEAD", &cancelled).unwrap(),

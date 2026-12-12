@@ -47,6 +47,15 @@ pub(super) fn chat(command: ChatCommand, context: &Context) -> crate::Result<Out
             pane,
             prompt: brief.map(crate::control::brief::read).transpose()?,
         },
+        ChatCommand::NewSpace {
+            agent,
+            label,
+            brief,
+        } => ChatOp::NewSpace {
+            agent: agent.map(|agent| agent.name().to_owned()),
+            label,
+            prompt: brief.map(crate::control::brief::read).transpose()?,
+        },
         ChatCommand::Convert { pane } => ChatOp::Convert { pane },
         ChatCommand::Resume {
             pane,
@@ -134,6 +143,9 @@ pub(super) fn chat(command: ChatCommand, context: &Context) -> crate::Result<Out
             },
             &serde_json::json!({ "pane_id": pane_id, "voice": on }),
         ),
+        Response::Chat {
+            reply: Reply::Space { space },
+        } => Output::data(super::spaces::created_line(&space), &*space),
         Response::Chat {
             reply: Reply::Started { agent },
         } => Output::data(

@@ -47,6 +47,7 @@ fn a_hosted_window_leaves_its_title_bar_end_to_the_host(cx: &mut TestAppContext)
 mod devices;
 mod header_right;
 mod menu_bar;
+mod panel;
 mod titlebar;
 
 #[gpui::test]

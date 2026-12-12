@@ -40,6 +40,8 @@ targets:
     platform: iOS
     sources:
       - SheprdRemote
+      - path: ../assets/icons/sheprd-github-app-200.png
+        buildPhase: resources
       - Shared
       # Bundled as is, folders kept: Luau/pull-requests/main.luau.
       - path: Luau

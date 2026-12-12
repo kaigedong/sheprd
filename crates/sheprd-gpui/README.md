@@ -3989,6 +3989,28 @@ button for the agent last started, the others sliding out beside it; `off`
 hides them. Settings > General picks one while ACP chats are on, and
 `sheprd config set chat.launcher beside` sets it from a script.
 
+**Chat home.** An empty local chat opens with **What should we work on?**
+The row under the composer shows the current computer, branch when known,
+and the agent’s mode. Click the mode to see permissions, or press Shift+Tab
+in an idle local composer to cycle modes. **Here** sends to this chat.
+Choose **New worktree** to branch from the displayed base, or click the
+computer to choose another online host. **Here** on another host uses the
+repository’s main checkout there. The new chat uses herdr-core and carries
+the current agent and settings. For a new worktree, Sheprd waits up to
+five minutes for setup on the destination, including the trust decision.
+The agent starts when setup succeeds, you skip it, or there is no script.
+The draft stays until the new chat accepts it. A launch failure can leave
+a checkout or chat open on the destination.
+The command `sheprd worktree create --agent codex --prompt "Run the tests" --yes`
+starts a worktree chat in the background.
+
+When available, cards offer to investigate failed default-branch checks,
+review a pull request already assigned to you for review, or continue a
+handoff from this branch or repository. Clicking a card adds a prompt to
+your draft for you to edit and send. Recent sessions come from the same
+local index as `/resume` and include the repository’s other worktrees.
+Selecting one shows its open chat or resumes it in a new tab.
+
 **Company endpoints.** Variables in `[chat.env]` go into the environment of
 every chat's tab, on this machine or an SSH host: `GH_HOST` for Copilot on
 GitHub Enterprise, `ANTHROPIC_BASE_URL` for a gateway, and so on. Settings >

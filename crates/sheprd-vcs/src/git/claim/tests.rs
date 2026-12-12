@@ -59,6 +59,9 @@ fn one_change_at_a_time_from_any_folder_of_the_checkout() {
     let top = resolve(main.to_str().unwrap(), "topic").unwrap();
     let sub = resolve(main.join("sub").to_str().unwrap(), "topic").unwrap();
     let held = claim(&top).unwrap();
+    // Model a child between fork and exec that still has the descriptor.
+    #[cfg(unix)]
+    let _inherited = held.file.try_clone().unwrap();
     assert!(matches!(claim(&sub), Err(crate::Error::Git(Error::Busy))));
     drop(held);
     claim(&sub).unwrap();
@@ -84,6 +87,34 @@ fn linked_worktrees_are_claimed_apart() {
     assert_eq!(main.common_dir, other.common_dir);
     let _held = claim(&main).unwrap();
     claim(&other).unwrap();
+}
+
+#[test]
+fn a_branch_finds_the_worktree_that_has_it() {
+    let (temp, main) = repository();
+    let other = temp.path().join("other");
+    git_in(
+        &main,
+        &[
+            "worktree",
+            "add",
+            "-q",
+            other.to_str().unwrap(),
+            "-b",
+            "other",
+        ],
+    );
+    let resolved = resolve(other.to_str().unwrap(), "other").unwrap();
+    let found = find(&resolved.common_dir, "other").unwrap();
+    assert_eq!(found, resolved);
+    assert_eq!(
+        find(&resolved.common_dir, "topic").unwrap().toplevel,
+        resolve(main.to_str().unwrap(), "topic").unwrap().toplevel
+    );
+    assert!(matches!(
+        find(&resolved.common_dir, "nowhere"),
+        Err(crate::Error::Git(Error::OtherBranch { .. }))
+    ));
 }
 
 #[test]

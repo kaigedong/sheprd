@@ -207,6 +207,8 @@ impl SheprdWindow {
             WorkOp::KeptList {} => worktrees::list(self, source),
             // A creation without the dialog answers once Git is done.
             WorkOp::KeptCreate {
+                agent,
+                prompt,
                 branch,
                 backend,
                 base,
@@ -217,6 +219,8 @@ impl SheprdWindow {
                     self,
                     source,
                     worktrees::Dialog::Create(worktrees::Create {
+                        agent,
+                        prompt,
                         branch,
                         backend,
                         base,
@@ -229,6 +233,8 @@ impl SheprdWindow {
                 };
             }
             WorkOp::KeptCreate {
+                agent,
+                prompt,
                 branch,
                 backend,
                 base,
@@ -238,6 +244,8 @@ impl SheprdWindow {
                 self,
                 source,
                 worktrees::Dialog::Create(worktrees::Create {
+                    agent,
+                    prompt,
                     branch,
                     backend,
                     base,

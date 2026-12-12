@@ -31,8 +31,9 @@ fence is a stable compatibility API; use it as shown below. Pages use
 
 Keep the user's current tab, workspace, window, and keyboard focus while you
 work. Use focus commands, visible splits, and commands that open panels or
-dialogs only when the user asks to see or interact with them. Create a Sheprd
-space with `sheprd space create [DIR] [--label NAME] --json` (it opens in the
+dialogs only when the user asks to see or interact with them. For a new
+space with just a chat, use `sheprd chat new --new-space NAME --json`.
+Create a shell space with `sheprd space create [DIR] [--label NAME] --json` (it opens in the
 background and automatically picks Herdr 1, Herdr 2, or tmux — whichever the
 user used last or most; pass `--focus` only when asked, and `--backend
 herdr|herdr-core|tmux` only when the user names a backend). When creating a
@@ -502,30 +503,26 @@ When the user asks you to start another agent, such as in a new workspace,
 tab, or worktree, start the same kind you are, with the same settings,
 unless they ask for another:
 
-- **Creating a new Sheprd space**: run `sheprd space create [DIR] [--label NAME] --json`
-  instead of `herdr workspace create`. It waits until the new space's first
-  terminal starts in the background on whichever backend the user used last or
-  most (`herdr`, `herdr-core`, or `tmux`), and prints `host`, `workspace`,
-  `backend`, `label`, `path`, and `pane` (usable directly with `--pane`). Pass
-  `--backend herdr|herdr-core|tmux` only when the user asks for a specific
-  backend, and `--focus` only when they ask to switch to it.
-- **You run in a Sheprd chat** (`SHEPRD_CHAT_ENDPOINT` is set, and Sheprd's
-  note told you so): create a space with `sheprd space create --json` (or a
-  Herdr 1 tab with `herdr`), then run `sheprd chat new --pane ID` using the
-  returned `pane` (works for Herdr 1, Herdr 2, and tmux spaces alike). With no
-  agent named it starts your agent with your chat's model, thinking, and
-  permission mode. Do not run an agent's terminal command there instead.
-- **You hand it a task**: write the task to a file and start the chat with
-  it, `sheprd chat new [AGENT] --pane ID --prompt-file PATH` (or
-  `--prompt TEXT`, or `--prompt-file -` for standard input; at most 96 KB).
+- **New space for a chat**. In this checkout run
+  `sheprd chat new [AGENT] --new-space NAME --json` directly. It starts the
+  chat as the only tab in a background space and returns `workspace` and
+  `pane`. Creating a space or a terminal first leaves an extra shell.
+  A Herdr 2 or tmux caller keeps its backend. Other callers use configured
+  tmux or Herdr 2.
+- **Existing space**. Use `sheprd chat new` for another tab here, or
+  `sheprd chat new --pane ID` to add one in that pane’s workspace.
+  From a Sheprd chat, omit the agent to inherit your agent, model, thinking,
+  and permission mode.
+- **Handing it a task**. Add `--prompt-file PATH` to the same command
+  (or `--prompt TEXT`, or `--prompt-file -` for standard input, at most 96 KB).
   Use a short, distinct task name on the first line. Launch all the chats
   for one batch from the coordinating turn. Its iOS Live Activity shows
   how many agents have ended and the latest task to finish. Native subagents
   also report into that activity.
   Sheprd sends it as the new chat's first prompt and shows it as your
   brief, not the user's words. Do not paste a task into a chat with
-  `herdr agent prompt` or `herdr pane send-text`. A brief works only for
-  chats on this machine; on an SSH host the command exits 8.
+  `herdr agent prompt` or `herdr pane send-text`. An SSH host must accept
+  a private copy of the brief or the command exits 8.
 - **You run in a terminal**: start the same CLI you run as, with the same
   options, such as the model and permission flags you were started with
   (`ps -o args= -p $PPID` from your shell usually shows your command line),
@@ -653,6 +650,7 @@ what Sheprd shows or keeps.
 | See every port this computer listens on, with the process, directory, and workspace behind it | `sheprd ports all --json` |
 | Ask the user to stop (or pause) whatever holds a port you need | `sheprd ports stop 3000`; they confirm in the app |
 | See the processes under a pane, with CPU and memory | `sheprd processes` |
+| Start a chat as the only tab of a new background space | `sheprd chat new [AGENT] --new-space NAME --json` |
 | Start another agent like yourself, in a chat (see [Starting another agent](#starting-another-agent)) | `sheprd chat new --pane ID` from a chat, then `sheprd chat` for its status |
 | Hand another agent a task, shown as your brief in its new chat | `sheprd chat new [AGENT] --pane ID --prompt-file PATH` |
 | Start a chat with another agent in a new tab, shown as a native chat view | `sheprd chat new claude`, then `sheprd chat` for its status |

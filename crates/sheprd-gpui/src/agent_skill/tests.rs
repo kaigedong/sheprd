@@ -181,6 +181,7 @@ fn the_skill_teaches_background_previews_the_kit_and_page_results() {
         "sheprd.send(",
         "sheprd browser example",
         "sheprd space create",
+        "sheprd chat new --new-space NAME --json",
     ] {
         assert!(SKILL.contains(taught), "{taught}");
     }

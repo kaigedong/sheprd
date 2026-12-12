@@ -179,3 +179,19 @@ jobs:
           IOS_SIGNING_P12_BASE64: ${{ secrets.IOS_SIGNING_P12_BASE64 }}
           IOS_SIGNING_P12_PASSWORD: ${{ secrets.IOS_SIGNING_P12_PASSWORD }}
         run: sh ios/tools/testflight.sh
+
+  changelog:
+    name: Refresh mobile release notes
+    needs: testflight
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    permissions:
+      actions: write
+    steps:
+      # A new dispatch always deploys current main, even on a retried build.
+      # No checkout, signing keys or website secrets in this job.
+      - name: Request a website refresh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run site.yml --ref main --repo "$GITHUB_REPOSITORY"

@@ -185,6 +185,7 @@ impl SheprdWindow {
         // Painted chats, the host layout's among them, prepare their views.
         let shown = |pane: &str| on_screen.iter().chain(&painted).any(|shown| shown == pane);
         changed |= self.chats.poll_targets(now, shown_target);
+        self.poll_home_launches(window, cx);
         self.flush_chat_cache_writes(now, cx);
         let flushed_uses = self.chats.take_flushed_shortcut_uses();
         if !flushed_uses.is_empty() {
@@ -573,6 +574,7 @@ impl SheprdWindow {
                         .is_some_and(|input| input.read(cx).is_composing())
             })
             && self.step_message_file(pane_id, None, event.keystroke.modifiers.shift, window, cx)
+            || self.chat_mode_key(pane_id, event, window, cx)
         {
             cx.stop_propagation();
             window.prevent_default();

@@ -68,7 +68,7 @@ elif tool == "ditto":
     if args[0] == "-c":
         Path(args[-1]).touch()
     else:
-        shutil.copytree(args[0], args[1])
+        shutil.copytree(args[0], args[1], symlinks=True)
 elif tool == "xcrun" and args[:2] == ["notarytool", "submit"]:
     print(os.environ.get("MOCK_NOTARY_JSON", '{"status":"Accepted"}'))
 elif tool == "xcrun" and args[:2] == ["stapler", "staple"]:

@@ -52,6 +52,12 @@ impl SheprdWindow {
             pane.error = Some(fl!("chat-prompt-too-long"));
             return;
         }
+        if self.route_home_prompt(pane_id, &text, cx) {
+            return;
+        }
+        let Some(pane) = self.chats.pane_mut(pane_id) else {
+            return;
+        };
         if !text.trim().is_empty() {
             pane.history.push(&text, pane.session.transcript());
         }

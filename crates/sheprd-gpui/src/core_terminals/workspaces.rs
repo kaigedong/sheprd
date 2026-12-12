@@ -350,10 +350,10 @@ impl SheprdWindow {
         true
     }
 
-    /// Queues the first shell of a kept space on `backend` and returns a
+    /// Queues the first program of a kept space on `backend` and returns a
     /// one-shot channel that resolves once its terminal actually starts and
     /// its tab opens (with its `core:` pane key) or fails.
-    pub(crate) fn start_space_shell(
+    pub(crate) fn start_space_program(
         &mut self,
         purpose: Purpose,
         spawn: Spawn,
@@ -387,9 +387,9 @@ impl SheprdWindow {
             outcome.map_err(Into::into),
         ));
         self.core_terminals.starting = Some(super::start::Starting {
+            fallback_shell: wanted.fallback_shell(),
             purpose: wanted.purpose,
             host: wanted.host,
-            fallback_shell: None,
             outcome: receive,
             notify: wanted.notify,
         });

@@ -4,7 +4,9 @@
 //! each header folds its section, kept here so folding never runs Lua; and a
 //! mod whose view returns nil has no section. The panel shows while any mod
 //! has a section and the user has not hidden it (Toggle Mod Panel), slides in
-//! and out, and resizes from its left edge like the notes panel.
+//! and out, and resizes from its left edge like the notes panel. A host
+//! such as the Moonframe window places it as a region of its own
+//! (`Region::Panel`), as it does the status bar, and the body leaves it out.
 
 use super::render::{Axis, Painter};
 use crate::{SheprdWindow, motion, panel_resize::PanelDrag, window::chrome_focus::Region};
@@ -120,13 +122,38 @@ impl SheprdWindow {
     }
 
     /// `content` with the panel beside it on the right, while it shows.
-    /// Zen mode keeps the terminals alone, as it does with the sidebar.
+    /// Zen mode keeps the terminals alone, as it does with the sidebar. A
+    /// host that places the panel itself (`Region::Panel`) gets it there.
     pub(crate) fn with_mod_panel(
         &mut self,
         content: AnyElement,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        if self.hosted_panel {
+            return content;
+        }
+        let Some(slide) = self.mod_panel_slide(window, cx) else {
+            return content;
+        };
+        div()
+            .flex()
+            .flex_1()
+            .size_full()
+            .min_w_0()
+            .min_h_0()
+            .child(div().flex().flex_1().min_w_0().min_h_0().child(content))
+            .child(slide)
+            .into_any_element()
+    }
+
+    /// The panel at its width, clipped to the share that has slid in and
+    /// revealed from its left edge, or `None` while it takes no room.
+    pub(crate) fn mod_panel_slide(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<Div> {
         let now = motion::now();
         let shown = self.mods.panel.motion.shown(now);
         let width = (!self.zen_layout() && shown > 0.)
@@ -137,15 +164,13 @@ impl SheprdWindow {
             self.mods.panel.last_drawn_width = drawn;
             // `cx.notify()` during a draw phase does not emit `Effect::Notify`
             // to observers; defer until the frame ends so `Host::observe_sizes`
-            // delivers the updated `header_right`.
+            // delivers the updated `header_right` and `panel`.
             let view = cx.entity().downgrade();
             window.defer(cx, move |_, cx| {
                 let _ = view.update(cx, |_, cx| cx.notify());
             });
         }
-        let Some(width) = width else {
-            return content;
-        };
+        let width = width?;
         if self.mods.panel.motion.moving(now) {
             window.request_animation_frame();
         }
@@ -159,31 +184,23 @@ impl SheprdWindow {
             )
             // Narrowed to the room beside the sidebar, past the drag's cap.
             .w(px(width));
-        // Clipped to the share that has slid in, revealed from its left edge.
-        let slide = div()
-            .relative()
-            .flex_none()
-            .h_full()
-            .w(px(width * shown))
-            .overflow_hidden()
-            .child(
-                div()
-                    .absolute()
-                    .top_0()
-                    .bottom_0()
-                    .left_0()
-                    .w(px(width))
-                    .child(panel),
-            );
-        div()
-            .flex()
-            .flex_1()
-            .size_full()
-            .min_w_0()
-            .min_h_0()
-            .child(div().flex().flex_1().min_w_0().min_h_0().child(content))
-            .child(slide)
-            .into_any_element()
+        Some(
+            div()
+                .relative()
+                .flex_none()
+                .h_full()
+                .w(px(width * shown))
+                .overflow_hidden()
+                .child(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .bottom_0()
+                        .left_0()
+                        .w(px(width))
+                        .child(panel),
+                ),
+        )
     }
 
     fn render_mod_panel(&self, cx: &mut Context<Self>) -> Stateful<Div> {

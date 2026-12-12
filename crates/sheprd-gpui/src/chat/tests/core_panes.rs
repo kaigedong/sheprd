@@ -12,6 +12,7 @@ use sheprd_backend::{RunState, TerminalId, TerminalInfo};
 use sheprd_client::{ConnectTarget, protocol::AgentStatus};
 use std::collections::BTreeMap;
 
+mod home;
 mod pane_menu;
 mod pane_name;
 mod remote;

@@ -1117,6 +1117,13 @@ differences:
 The phone web app draws neither, so `phone.md` does not mention them and only
 `phone-app.md`, which follows it for the iPhone and iPad app, does.
 
+A [shared session's web page](session-sharing/implementation.md) draws sizes,
+bubble effects, interaction cards, action buttons, and the latest reply's
+suggested next messages, and plays screen effects and wizz for replies that
+arrive while a guest watches. Its buttons copy their links rather than open
+them, and its sign-in, code, and secret cards leave out what only the owner
+should see.
+
 In the iPhone and iPad app and the desktop chat, an agent's answer may also
 link a screen of its own computer, so the person opens a workspace, worktree,
 tab, or agent the agent just made with a tap or a click: `sheprd://workspace/WORKSPACE`,
@@ -1372,10 +1379,13 @@ chat](#moving-a-terminal-agent-into-a-chat)): its earlier messages were
 written in a terminal, and the block tells it that it now runs in a chat. A
 restored chat learns from the notes it replays what the agent last heard.
 
-The block asks the agent, when the person wants another agent started, in
-a new workspace, tab, or worktree, to start a chat like this one with
-`sheprd chat new --pane PANE`, not the agent's terminal command. Run from a
-chat, with no agent named, the app starts the caller's own agent, and when
+For a new space in the same checkout the block tells the agent to use
+`sheprd chat new --new-space NAME --json`. This starts ACP as the first and
+only tab in the background and returns the workspace and pane IDs. An
+explicit `sheprd space create` starts a shell. Following that with
+`sheprd chat new --pane PANE` adds a second tab.
+
+Run from a chat, with no agent named, the app starts the caller's own agent, and when
 the agent is the caller's own it copies the chat's settings
 (`sheprd_chat_protocol::Settings`: the model, its settings, the thinking level,
 the mode, and auto-accepting) into the new tab's environment as

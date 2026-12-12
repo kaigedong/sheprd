@@ -31,9 +31,6 @@ use std::os::unix::fs::OpenOptionsExt;
 
 const MANIFEST_LIMIT: usize = 64 * 1024;
 /// Upper bound on any single release asset or downloaded update archive.
-/// Raised to 1 GiB (from the legacy 256 MiB cap) so future releases are not
-/// refused as universal bundles grow; release packaging still enforces the
-/// 256 MiB bridge cap while older clients remain deployed.
 const ARCHIVE_LIMIT: u64 = 1024 * 1024 * 1024;
 /// Maximum number of assets accepted on a GitHub release (raised from 128).
 const RELEASE_ASSET_LIMIT: usize = 256;

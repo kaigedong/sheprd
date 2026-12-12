@@ -21,6 +21,7 @@ mod entries;
 mod files;
 pub(super) mod guest;
 mod history;
+mod home;
 mod jump;
 mod layout;
 mod live_screen;
@@ -336,7 +337,10 @@ impl SheprdWindow {
         let pane_id = chat.target.pane_id.clone();
         chat.text_geometry.begin_frame();
         chat.prepared.visuals.begin_frame();
-        let entries = if chat.session.synced() && chat.session.transcript().entries.is_empty() {
+        let home = chat.shows_home();
+        let entries = if home {
+            self.chat_home_heading().into_any_element()
+        } else if chat.session.synced() && chat.session.transcript().entries.is_empty() {
             self.render_chat_empty(chat).into_any_element()
         } else {
             let pane_id = pane_id.clone();
@@ -531,6 +535,7 @@ impl SheprdWindow {
                             .when(chat.input() != ChatInput::Terminal, |view| {
                                 view.pb(self.backend_label_height())
                                     .child(self.chat_column(self.render_chat_composer(chat, cx)))
+                                    .when(home, |view| view.child(self.chat_home_footer(chat, cx)))
                             }),
                     )
                     .children(self.render_chat_rail(chat, bounds, cx)),

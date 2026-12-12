@@ -392,7 +392,6 @@ impl<R: FnMut(Update)> Session<R> {
         self.projector.close();
         self.hand_over(loaded);
         self.sign_in_ready();
-        self.status(Status::Idle);
         if loaded {
             // A continued session keeps its own settings.
             self.config.settings = None;
@@ -401,8 +400,14 @@ impl<R: FnMut(Update)> Session<R> {
         self.apply_pending_model();
         self.carry_deferred();
         self.note_carried();
-        self.carry_next();
-        self.next_queued();
+        // An idle snapshot promises that the first prompt can run with
+        // the permissions it shows. Keep starting until the last reply.
+        if self.carrying() {
+            self.carry_next();
+        } else {
+            self.status(Status::Idle);
+            self.next_queued();
+        }
     }
 
     /// The notice under the conversation a continued session brought with

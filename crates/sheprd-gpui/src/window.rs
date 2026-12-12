@@ -305,6 +305,12 @@ pub(crate) struct SheprdWindow {
     /// paint so removing `region "menu_bar"` on a layout reload restores the
     /// body fallback.
     pub(crate) hosted_menu_bar_seen: std::rc::Rc<std::cell::Cell<bool>>,
+    /// A host that mounts `Region::Panel` draws the mod and changes panel
+    /// where its layout puts it rather than inside the main body region.
+    pub(crate) hosted_panel: bool,
+    /// Set whenever `Region::Panel` renders in the current frame; cleared in
+    /// paint, as `hosted_menu_bar_seen` is.
+    pub(crate) hosted_panel_seen: std::rc::Rc<std::cell::Cell<bool>>,
     /// Whether the status bar's Devices popover is open.
     pub(crate) hosts_popover: bool,
     /// The sidebar row the pointer is resting on, waiting to open its menu.

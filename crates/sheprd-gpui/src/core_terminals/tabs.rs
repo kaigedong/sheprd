@@ -97,6 +97,7 @@ pub(super) fn should_retry_kill(error: &super::Error) -> bool {
 /// ends: an archive script's does, so a failure can be read.
 pub(super) fn keeps_output(labels: &std::collections::BTreeMap<String, String>) -> bool {
     labels.contains_key(crate::worktree_scripts::ARCHIVE_LABEL)
+        || labels.contains_key(crate::worktree_scripts::SETUP_LABEL)
 }
 
 impl SheprdWindow {
@@ -226,6 +227,14 @@ impl SheprdWindow {
             };
             self.show_flash(Flash::warning(said), cx);
         }
+        self.attach_core_views(missing, cx);
+    }
+
+    pub(super) fn attach_core_views(
+        &mut self,
+        missing: Vec<(TabId, TerminalId, Role, Host)>,
+        cx: &mut Context<Self>,
+    ) {
         if missing.is_empty() {
             return;
         }

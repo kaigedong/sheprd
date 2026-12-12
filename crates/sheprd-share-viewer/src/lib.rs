@@ -4,6 +4,7 @@
 //! host services.
 mod error;
 pub mod guest;
+pub mod rich;
 
 #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
 mod browser;

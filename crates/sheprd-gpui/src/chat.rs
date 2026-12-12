@@ -33,6 +33,7 @@ pub(crate) mod effects;
 mod existing;
 mod glide;
 mod harnesses;
+mod home;
 mod link;
 mod list;
 pub(crate) mod main_ci;

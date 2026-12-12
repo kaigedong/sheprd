@@ -13,13 +13,10 @@ use axum::{
 };
 use serde::{Deserialize, Serialize};
 use sheprd_github::pull_request::Input;
-use sheprd_vcs::{
-    checkpoint::Error as CheckpointError,
-    git::{
-        Action, Error as GitError,
-        claim::{self, Resolved},
-        perform_now,
-    },
+use sheprd_vcs::git::{
+    Action, Error as GitError,
+    claim::{self, Resolved},
+    perform_now,
 };
 
 /// The longest commit message a phone may send, as `sheprd-vcs` allows.
@@ -36,8 +33,6 @@ pub(crate) enum Error {
     NoBranch,
     #[error("this workspace is not in a Git checkout")]
     NoRepository,
-    #[error("local checkpoints require a Linux or macOS host")]
-    UnsupportedCheckpoints(#[source] sheprd_vcs::Error),
     #[error("{0}")]
     Vcs(#[source] sheprd_vcs::Error),
     #[error("the Git change stopped unexpectedly")]
@@ -48,23 +43,9 @@ pub(crate) enum Error {
 impl Error {
     pub(crate) fn status(&self) -> StatusCode {
         match self {
-            Self::Demo | Self::NoBranch | Self::NoRepository | Self::UnsupportedCheckpoints(_) => {
-                StatusCode::CONFLICT
-            }
+            Self::Demo | Self::NoBranch | Self::NoRepository => StatusCode::CONFLICT,
             Self::Vcs(sheprd_vcs::Error::Git(GitError::CommitMessage)) => StatusCode::BAD_REQUEST,
-            Self::Vcs(sheprd_vcs::Error::Checkpoint(CheckpointError::Missing)) => {
-                StatusCode::NOT_FOUND
-            }
-            Self::Vcs(sheprd_vcs::Error::Checkpoint(
-                CheckpointError::Branch
-                | CheckpointError::Busy
-                | CheckpointError::Checkout
-                | CheckpointError::Unborn,
-            )) => StatusCode::CONFLICT,
-            Self::Vcs(
-                sheprd_vcs::Error::Git(GitError::Busy)
-                | sheprd_vcs::Error::Checkpoint(CheckpointError::Claimed),
-            ) => StatusCode::TOO_MANY_REQUESTS,
+            Self::Vcs(sheprd_vcs::Error::Git(GitError::Busy)) => StatusCode::TOO_MANY_REQUESTS,
             // Listed on a branch it has left, or no longer in Git at all.
             Self::Vcs(sheprd_vcs::Error::Git(
                 GitError::NotCheckout | GitError::OtherBranch { .. },
@@ -169,10 +150,5 @@ pub(super) async fn blocking<T: Send + 'static>(
     tokio::task::spawn_blocking(work)
         .await
         .map_err(|_| Error::Worker)?
-        .map_err(|error| match error {
-            sheprd_vcs::Error::Checkpoint(CheckpointError::Script(
-                sheprd_client::Error::ScriptUnsupported,
-            )) => Error::UnsupportedCheckpoints(error).into(),
-            _ => Error::Vcs(error).into(),
-        })
+        .map_err(|error| Error::Vcs(error).into())
 }

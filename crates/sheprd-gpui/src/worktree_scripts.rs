@@ -4,8 +4,8 @@
 //! [`config`]); this client keeps which of those files the user trusts (see
 //! [`trust`]). The setup script runs when a new worktree is created, the run
 //! script from the workspace menu, and the archive script before a checkout is
-//! removed. Every script runs in a new, focused tab of its checkout (see
-//! [`launch`]), never in the background, and only once the user has reviewed
+//! removed. Every script runs in a new tab of its checkout (see [`launch`])
+//! only once the user has reviewed
 //! and trusted that exact file for that repository on that host.
 //!
 //! Before a setup reads its checkout's file, the ignored files the main
@@ -14,13 +14,16 @@
 //!
 //! One script starts at a time. Its job is fenced by the selection epoch and
 //! connection generation it began under, like a menu action, so a reply from
-//! a replaced connection never opens a tab or types into one.
+//! a replaced connection never opens a tab or types into one. For a chat
+//! launch the captured host, connection target and workspace fence the job
+//! while the originating chat stays in front (see [`chat`]).
 //!
 //! A workspace the app keeps for Herdr 2 runs the same scripts in tabs of
 //! herdr-core terminals; see [`kept`].
 // i18n: migrated
 
 mod background_line;
+mod chat;
 mod config;
 mod error;
 mod include;
@@ -28,6 +31,7 @@ mod kept;
 mod launch;
 mod trust;
 
+pub(crate) use chat::{ChatSetup, SETUP_LABEL};
 pub(crate) use config::{Config, PATH as CONFIG_PATH, checkout_removed, read as read_config};
 pub(crate) use error::Error;
 pub(crate) use kept::{ARCHIVE_LABEL, Kept};
@@ -124,6 +128,7 @@ enum Step {
 
 pub(crate) struct Job {
     launch: Launch,
+    tracked: Option<chat::Tracked>,
     step: Step,
     /// Stops a remote read once nothing waits for it; also the job's identity.
     cancel: Arc<AtomicBool>,
@@ -181,6 +186,7 @@ impl SheprdWindow {
             )?)
         };
         self.worktree_script = Some(Job {
+            tracked: None,
             launch,
             step,
             cancel: Arc::new(AtomicBool::new(false)),
@@ -204,6 +210,7 @@ impl SheprdWindow {
             return Err(Error::Busy.into());
         }
         self.worktree_script = Some(Job {
+            tracked: None,
             launch,
             step: Step::Reading,
             cancel: Arc::new(AtomicBool::new(false)),
@@ -222,10 +229,15 @@ impl SheprdWindow {
         let Some(checkout) = job.launch.checkout.clone() else {
             return;
         };
-        let target = self.endpoints[self.selected_endpoint]
-            .connection
-            .target
-            .clone();
+        let target = job.tracked.as_ref().map_or_else(
+            || {
+                self.endpoints[self.selected_endpoint]
+                    .connection
+                    .target
+                    .clone()
+            },
+            |tracked| tracked.target.clone(),
+        );
         // Herdr 1 names a kept checkout's main checkout for its scripts;
         // here Git does, as for the kept workspace's other worktree work.
         let resolve = job.launch.kept() && checkout.root.is_none();
@@ -271,7 +283,7 @@ impl SheprdWindow {
         result: crate::Result<Option<Config>>,
         cx: &mut Context<Self>,
     ) {
-        if !self.worktree_script_current() {
+        if !self.worktree_script_current(cx) {
             return self.fail_worktree_script(crate::Error::StaleConnection, cx);
         }
         let Some(job) = &self.worktree_script else {
@@ -282,13 +294,18 @@ impl SheprdWindow {
             Ok(config) => config.filter(|config| config.scripts.get(kind).is_some()),
             // A setup nobody asked for stays quiet where no file can be read,
             // or every worktree on that host would report it.
-            Err(crate::Error::WorktreeScripts(Error::UnsupportedHost)) if !requested => {
+            Err(crate::Error::WorktreeScripts(Error::UnsupportedHost))
+                if !requested && job.tracked.is_none() =>
+            {
                 self.worktree_script = None;
                 return;
             }
             Err(error) => return self.fail_worktree_script(error, cx),
         };
         let Some(config) = config else {
+            if let Some(tracked) = &job.tracked {
+                tracked.tell(Ok(None));
+            }
             self.worktree_script = None;
             if requested {
                 self.show_flash(
@@ -333,7 +350,7 @@ impl SheprdWindow {
         config: &Config,
         cx: &mut Context<Self>,
     ) -> crate::Result<()> {
-        if !self.worktree_script_current() {
+        if !self.worktree_script_current(cx) {
             return Err(crate::Error::StaleConnection);
         }
         let Some(job) = &mut self.worktree_script else {
@@ -346,6 +363,14 @@ impl SheprdWindow {
         };
         if job.launch.kept() {
             let (launch, script) = (job.launch.clone(), script.to_owned());
+            if let Some(tracked) = job.tracked.take() {
+                let result = tracked.run(self, &launch, &script, cx);
+                if let Err(error) = &result {
+                    tracked.tell(Err(error.localize()));
+                }
+                self.worktree_script = None;
+                return result;
+            }
             self.worktree_script = None;
             return self.open_kept_script_tab(&launch, &script, cx);
         }
@@ -371,6 +396,9 @@ impl SheprdWindow {
         let Some(job) = self.worktree_script.take() else {
             return;
         };
+        if let Some(tracked) = &job.tracked {
+            tracked.tell(Err(error.localize()));
+        }
         // Kept on screen rather than flashed: a broken file needs reading.
         self.local_error = Some(fl!(
             "worktree-scripts-not-started",
@@ -380,8 +408,11 @@ impl SheprdWindow {
         cx.notify();
     }
 
-    fn worktree_script_current(&self) -> bool {
+    fn worktree_script_current(&self, cx: &App) -> bool {
         self.worktree_script.as_ref().is_some_and(|job| {
+            if let Some(tracked) = &job.tracked {
+                return tracked.scope(self, &job.launch, cx).is_ok();
+            }
             let endpoint = job.launch.endpoint
                 == (
                     self.selection_epoch,
@@ -407,7 +438,7 @@ impl SheprdWindow {
         if self.worktree_script.is_none() {
             return;
         }
-        if !self.worktree_script_current() {
+        if !self.worktree_script_current(cx) {
             if self.menu.page == Some(Page::WorktreeScript) {
                 self.dismiss_menu(window, cx);
             }
@@ -629,7 +660,7 @@ impl SheprdWindow {
             return;
         };
         let (grant, config) = (launch.grant(config), config.clone());
-        let opened = if self.worktree_script_current() {
+        let opened = if self.worktree_script_current(cx) {
             cx.default_global::<Trust>().grant(grant);
             self.open_worktree_script_tab(&config, cx)
         } else {
@@ -648,11 +679,14 @@ impl SheprdWindow {
         if !self.worktree_script_armed(std::time::Instant::now()) {
             return;
         }
-        let current = self.worktree_script_current();
+        let current = self.worktree_script_current(cx);
         let Some(job) = self.worktree_script.take() else {
             return;
         };
         self.dismiss_menu(window, cx);
+        if current && let Some(tracked) = &job.tracked {
+            tracked.tell(Ok(None));
+        }
         if job.launch.kind != ScriptKind::Archive {
             return;
         }
@@ -745,7 +779,11 @@ impl SheprdWindow {
             .filter(|other| *other != kind)
             .filter_map(|other| Some((other, config.scripts.get(other)?)))
             .collect();
-        let host = &self.endpoints[self.selected_endpoint].label;
+        let host = self
+            .endpoints
+            .iter()
+            .find(|endpoint| endpoint.id == launch.endpoint_id)
+            .map_or(&launch.endpoint_id, |endpoint| &endpoint.label);
         div()
             .debug_selector(|| "worktree-script-trust".into())
             .child(
