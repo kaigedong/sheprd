@@ -269,6 +269,7 @@ final class HomeListController: UIViewController, UITableViewDelegate {
             }
             return builder.state(
                 sections, sort: feed.sort, folded: model.collapsed.home.contains,
+                showsComputer: model.shownComputers.count > 1,
                 unpaired: machines.filter { $0.status == .revoked }.map(\.computer),
                 announcement: model.announcements.shown, now: .now,
                 pullRequest: GitHubDirect.shared.badge(for:)

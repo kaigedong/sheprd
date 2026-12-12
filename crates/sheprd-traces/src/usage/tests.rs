@@ -220,7 +220,96 @@ fn usage_replicates_to_peers_and_filters_by_machine() {
     let only_a = Query::ending(Range::Month, NOW, 0, Some(host("a").id));
     assert_eq!(b.usage_summary(&only_a).unwrap().totals, from_a.totals);
     let other = Query::ending(Range::Month, NOW, 0, Some(host("c").id));
-    assert_eq!(b.usage_summary(&other).unwrap().totals.processed, 0);
+    let filtered = b.usage_summary(&other).unwrap();
+    assert_eq!(filtered.totals.processed, 0);
+    assert_eq!(filtered.machines, from_a.machines);
+}
+
+#[test]
+fn usage_counts_a_session_once_across_days_models_and_speeds_in_each_span() {
+    let dir = tempfile::tempdir().unwrap();
+    claude_session(dir.path());
+    let mut store = Store::in_memory().unwrap();
+    index(
+        &mut store,
+        &host("box"),
+        &[claude_root(dir.path())],
+        &Redactor::new(None),
+        NOW,
+    )
+    .unwrap();
+    let query = Query::ending(Range::Month, NOW, -8 * 3_600_000, None);
+    let day = 86_400_000;
+    let previous = query.previous();
+    // Add a second model across local midnight in each span, plus two
+    // out-of-range replies. Only the current span has the two original speeds.
+    for (seq, at) in [
+        previous.since,
+        previous.since + day - 1,
+        previous.since + day,
+        previous.until + 1,
+        query.since,
+        query.since + day - 1,
+        query.since + day,
+        query.until + 1,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        store
+            .connection
+            .execute(
+                "INSERT INTO usage SELECT session_id, ?1, ?2, 'claude-haiku-5-5',
+                 'standard', 100, 0, 0, 0, 0, 0 FROM sessions",
+                rusqlite::params![seq as i64 + 100, at],
+            )
+            .unwrap();
+    }
+    let summary = store.usage_summary(&query).unwrap();
+    assert_eq!(summary.previous.sessions, 1);
+    assert_eq!(summary.previous.processed, 300);
+    assert_eq!(summary.previous.active, 2);
+    assert_eq!(summary.totals.sessions, 1);
+    assert_eq!(summary.totals.active, 3);
+    assert_eq!(summary.totals.processed, 3675);
+    assert_eq!(summary.series[0].agents[0].tokens, 200);
+    assert_eq!(summary.series[1].agents[0].tokens, 100);
+    assert_eq!(summary.sessions.len(), 1);
+    assert_eq!(summary.sessions[0].tokens, summary.totals.processed);
+    assert!((summary.sessions[0].cost - summary.totals.cost.total()).abs() < 1e-9);
+}
+
+#[test]
+fn the_credit_estimate_reads_only_this_computers_replies() {
+    let dir = tempfile::tempdir().unwrap();
+    claude_session(dir.path());
+    let (mut a, mut b) = (Store::in_memory().unwrap(), Store::in_memory().unwrap());
+    let roots = [claude_root(dir.path())];
+    index(&mut a, &host("a"), &roots, &Redactor::new(None), NOW).unwrap();
+    for _ in 0..100 {
+        let request = a.sync_request("B").unwrap();
+        let copy = crate::sync::decode(&crate::sync::encode(&request).unwrap()).unwrap();
+        let response = b.sync_respond(copy).unwrap();
+        if !a.sync_complete("B", &request, response, NOW).unwrap() {
+            break;
+        }
+    }
+    let replies = a.local_replies(0, 10).unwrap();
+    assert_eq!(replies.len(), 2);
+    assert!(replies[0].at < replies[1].at, "oldest first");
+    assert!(replies.iter().all(|reply| reply.session == "s1"));
+    assert_eq!(replies[0].speed, Speed::Fast);
+    assert_eq!(replies[1].tokens.cache_read, 2000);
+    assert_eq!(a.local_replies(0, 1).unwrap(), replies[1..], "the newest");
+    assert!(
+        b.local_replies(0, 10).unwrap().is_empty(),
+        "a peer's replies"
+    );
+
+    let ledger = crate::credit::Ledger::in_memory(NOW).unwrap();
+    let estimate = crate::credit::learn(&a, &ledger, NOW).unwrap();
+    assert_eq!(estimate.provider("claude").unwrap().per_dollar, None);
+    assert_eq!(estimate.session("s1").unwrap().replies, 2);
 }
 
 #[test]

@@ -84,13 +84,14 @@ struct NewWorkspaceFrom: View {
             } footer: {
                 Text(shell ? "Opening adds the worktree to Sheprd; nothing is created." : "The computer fetches the pull request's branch first.")
             }
-            Section("Opens in") {
-                Picker("Opens in", selection: .constant(shell ? 1 : 0)) {
+            Section("Starts with") {
+                Picker("Starts with", selection: .constant(shell ? 1 : 0)) {
                     Text("Chat").tag(0)
                     Text("Terminal").tag(1)
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
+                Toggle("Create in background", isOn: .constant(!shell))
             }
             if !shell {
                 Section("Agent") {

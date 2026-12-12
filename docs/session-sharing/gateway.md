@@ -272,9 +272,11 @@ and an unrecognized dial key. After a previously live session loses access,
 the UI names both revocation and host disconnection as possible reasons.
 A guest trusts the relay origin to deliver the viewer code. No transcript or
 credential is written to browser storage. The renderer creates text and
-formatting nodes only, including for links, raw HTML and image syntax.
+formatting nodes only, including for links, raw HTML and image syntax. The
+same holds for the rich elements of an agent's reply: an action button copies
+its link instead of following it.
 
-The relay binary embeds all six static assets. After changing the Rust guest,
+The relay binary embeds all seven static assets. After changing the Rust guest,
 use the repository toolchain with the `wasm32-unknown-unknown` target and
 the wasm-bindgen CLI version in Cargo.lock, then regenerate the two checked-in
 generated assets with `scripts/build-share-viewer.sh`. The normal binary and

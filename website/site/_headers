@@ -36,3 +36,19 @@
 /relay/*
   Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src https://api.digitalocean.com https://raw.githubusercontent.com https://*.sslip.io; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
   Referrer-Policy: no-referrer
+
+/ios-changelog.json
+  Content-Type: application/json; charset=utf-8
+  Cache-Control: public, max-age=300
+
+/android-changelog.json
+  Content-Type: application/json; charset=utf-8
+  Cache-Control: public, max-age=300
+
+/ios-changelog.json.signed
+  Content-Type: application/octet-stream
+  Cache-Control: public, max-age=300
+
+/android-changelog.json.signed
+  Content-Type: application/octet-stream
+  Cache-Control: public, max-age=300

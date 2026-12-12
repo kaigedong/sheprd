@@ -10,6 +10,7 @@ mod error;
 pub mod gateway;
 pub mod link;
 mod model;
+pub mod open;
 mod projection;
 pub(crate) mod remote;
 pub(crate) mod service;

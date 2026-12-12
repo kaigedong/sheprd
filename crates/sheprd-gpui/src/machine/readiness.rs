@@ -1,6 +1,6 @@
 //! Desktop readiness tracking for Linux virtual machines.
 //!
-//! Linux guests do not use the macOS setup guide. Instead, once a Linux VM
+//! The Linux setup guide shares this probe. Once a Linux VM
 //! starts running, Sheprd probes `agent::hello` until the guest reports
 //! `capabilities.desktop_ready`, then marks the machine ready on disk so saved
 //! images inherit readiness and UI/CLI surfaces can report provisioning vs.
@@ -36,6 +36,17 @@ struct Watch {
 thread_local! {
     static WATCHES: RefCell<HashMap<Name, Watch>> = RefCell::new(HashMap::new());
     static NEXT_GENERATION: Cell<u64> = const { Cell::new(0) };
+}
+
+/// Keep the guide on the optional image step when the user shuts down to
+/// save. A new boot or deletion replaces the watch.
+pub(super) fn desktop_reported(name: &Name) -> bool {
+    WATCHES.with(|watches| {
+        watches
+            .borrow()
+            .get(name)
+            .is_some_and(|watch| watch.marked_on_disk)
+    })
 }
 
 /// Current live readiness for `name`.

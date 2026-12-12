@@ -80,6 +80,7 @@ mod overlay;
 mod pane_menu;
 mod pane_name;
 mod pasted;
+mod pending_drafts;
 mod phases;
 mod pinned;
 mod prepared;
@@ -102,6 +103,7 @@ mod session;
 mod shared_drafts;
 mod shortcut_marks;
 mod shortcuts;
+mod sign_in;
 mod space_title;
 mod start;
 mod start_background;
@@ -146,6 +148,7 @@ const TYPED_HERE: sheprd_chat_protocol::Origin = sheprd_chat_protocol::Origin {
     guest: None,
     spoken: false,
     suggests: true,
+    shortcuts: Vec::new(),
 };
 
 fn epoch(n: u128) -> uuid::Uuid {

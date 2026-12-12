@@ -10,6 +10,7 @@
   <meta property="og:description" content="A live, read-only, end-to-end encrypted agent conversation shared with Sheprd.">
   <meta property="og:type" content="website">
   <meta name="twitter:card" content="summary">
+  <script src="rich.js"></script>
   <script src="viewer.js"></script>
   <link rel="stylesheet" href="viewer.css">
 </head>
@@ -38,6 +39,10 @@
         </svg>
         <span>View only</span>
       </span>
+      <button id="continue" type="button" hidden title="Open this conversation in Sheprd and keep working on it with your own agent" class="inline-flex items-center gap-1.5 h-7 px-2.5 rounded-lg bg-accent hover:bg-accent-hover text-white text-[12px] font-medium whitespace-nowrap transition-colors cursor-pointer">
+        <span class="text-[13px] leading-none" aria-hidden="true">✳</span>
+        <span>Continue<span class="hidden sm:inline"> in Sheprd</span></span>
+      </button>
       <span id="badge" role="status" class="inline-flex items-center gap-1.5 text-[12px] font-medium px-2.5 py-0.5 rounded-full whitespace-nowrap"></span>
       <button id="theme-toggle" type="button" title="Toggle light or dark theme" aria-label="Toggle light or dark theme" class="w-7 h-7 rounded-lg flex items-center justify-center text-muted hover:text-ink hover:bg-elevated transition-colors cursor-pointer">
         <svg class="icon-sun w-4 h-4" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -56,6 +61,13 @@
       </button>
     </div>
   </header>
+
+  <div id="continue-note" hidden role="status" class="shrink-0 bg-accent-soft border-b border-hairline px-3 sm:px-4 py-2 text-[12.5px] text-ink flex items-center justify-between gap-3">
+    <p class="min-w-0"><strong class="font-semibold">Sheprd didn't open.</strong> If you don't have it yet, <a href="https://sheprd.org" target="_blank" rel="noopener noreferrer" class="font-medium text-accent-ink underline underline-offset-2">get Sheprd at sheprd.org</a>, then click <strong class="font-semibold">Continue in Sheprd</strong> again. This link works until it expires.</p>
+    <button id="continue-note-close" type="button" title="Dismiss" aria-label="Dismiss" class="w-6 h-6 shrink-0 rounded-md flex items-center justify-center text-muted hover:text-ink hover:bg-elevated transition-colors cursor-pointer">
+      <svg class="w-3 h-3" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg>
+    </button>
+  </div>
 
   <div id="scope" hidden class="shrink-0 bg-accent-soft border-b border-hairline px-3 sm:px-4 py-1.5 text-[12px] text-accent-ink flex items-center justify-between gap-2 flex-wrap">
     <div class="flex items-center gap-1.5 min-w-0">
@@ -103,6 +115,7 @@
             <div class="h-px flex-1 bg-hairline"></div>
           </div>
           <div id="conversation" class="flex flex-col"></div>
+          <div id="next-steps" hidden class="rich-next-row"></div>
           <div id="working-row" hidden class="flex min-w-0">
             <div class="w-[22px] flex-none flex flex-col items-center select-none">
               <div class="w-px h-2 bg-rail"></div>

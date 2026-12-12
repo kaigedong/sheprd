@@ -1,6 +1,6 @@
 /* Sheprd explainer kit: quiet components for interactive explainers and
    UI mockups an agent shows beside its terminal. Sheprd serves this file
-   at /.herdr/kit.css to local pages, with theme.css carrying the user's
+   at /.sheprd/kit.css to local pages, with theme.css carrying the user's
    theme. Opened anywhere else, the defaults below apply. */
 @import url("theme.css");
 

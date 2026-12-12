@@ -43,6 +43,11 @@ class Triggers(changes.GitFixture):
         patterns = push_paths(CI)
         for path in ("crates/sheprd-gpui/src/app.rs", "assets/icon.png", ".cargo/config.toml",
                      "scripts/release/common.sh", ".github/workflows/ci.yml", "Cargo.toml", "Cargo.lock",
+                     ".github/workflows/release.yml", ".github/workflows/nix.yml",
+                     ".github/actions/sign-artifacts/action.yml", "scripts/install-linux-deps.sh",
+                     "scripts/test-updater.py", "scripts/release/dispatch.sh",
+                     "scripts/release/tests/test_release.py", "scripts/release/check-commit-messages.py",
+                     "scripts/check-sorted.py", ".github/workflows/android.yml",
                      "rust-toolchain.toml", "rustfmt.toml", ".rustfmt.toml", "clippy.toml", ".clippy.toml",
                      "justfile", "mise.toml", "cliff.toml", "skills/herdr-mods/SKILL.md",
                      "website/site/relays.json", "website/site/relays.json.asc",

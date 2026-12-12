@@ -2,7 +2,8 @@
 //! leverage, with a barcode drawn from its days. Every string is made here
 //! from numbers and fixed words, so nothing needs escaping.
 
-use super::svg::{mark, worked_days};
+use super::svg::worked_days;
+use crate::card::{mark, paper};
 use crate::habits::{
     Summary, date,
     share::{grouped, hours, per_day, period, persona},
@@ -25,7 +26,7 @@ pub(super) fn draw(summary: &Summary) -> String {
     let _ = write!(
         out,
         r#"<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewBox="0 0 {W} {H}" font-family="monospace"><rect width="{W}" height="{H}" fill="{DESK}"/><path d="{}" fill="{PAPER}"/>"#,
-        paper(60., 1290.)
+        paper((LEFT, RIGHT), (60., 1290.))
     );
     let totals = &summary.totals;
     mark(&mut out, (W / 2., 140., 26.), INK, 5.);
@@ -116,37 +117,6 @@ pub(super) fn draw(summary: &Summary) -> String {
         W / 2.
     );
     out
-}
-
-/// The slip's outline: straight sides, torn (zigzag) top and bottom.
-fn paper(top: f32, bottom: f32) -> String {
-    let (tooth, depth) = (20., 12.);
-    let mut path = format!("M{LEFT} {}", top + depth);
-    let mut x = LEFT;
-    while x < RIGHT {
-        let _ = write!(
-            path,
-            " L{} {top} L{} {}",
-            x + tooth / 2.,
-            x + tooth,
-            top + depth
-        );
-        x += tooth;
-    }
-    let _ = write!(path, " L{RIGHT} {}", bottom - depth);
-    let mut x = RIGHT;
-    while x > LEFT {
-        let _ = write!(
-            path,
-            " L{} {bottom} L{} {}",
-            x - tooth / 2.,
-            x - tooth,
-            bottom - depth
-        );
-        x -= tooth;
-    }
-    path.push_str(" Z");
-    path
 }
 
 fn centered(out: &mut String, y: f32, size: u32, bold: bool, text: &str) {

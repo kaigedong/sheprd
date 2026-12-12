@@ -168,3 +168,53 @@ fn a_diff_carries_binary_changes_so_it_applies() {
         [0u8, 9, 9, 9, 0, 254, 7]
     );
 }
+
+#[test]
+fn a_restore_puts_files_back_and_can_itself_be_undone() {
+    let temp = tempfile::tempdir().unwrap();
+    let main = temp.path().join("main");
+    fs::create_dir(&main).unwrap();
+    git(&main, &["init", "-q", "-b", "main"]);
+    fs::write(main.join("edit.txt"), "one\n").unwrap();
+    git(&main, &["add", "-A"]);
+    git(&main, &["commit", "-q", "-m", "base"]);
+    let key = git(
+        &main,
+        &["rev-parse", "--path-format=absolute", "--git-common-dir"],
+    );
+    let checkout = Checkout::new(Host::Local, key.trim(), Some("main")).unwrap();
+    fs::write(main.join("edit.txt"), "second version\n").unwrap();
+    let saved = create(&checkout, "saved", isolated).unwrap().unwrap();
+    fs::write(main.join("edit.txt"), "third and different\n").unwrap();
+    fs::write(main.join("new.txt"), "fresh\n").unwrap();
+
+    restore(&checkout, &saved, isolated).unwrap();
+    assert_eq!(
+        fs::read_to_string(main.join("edit.txt")).unwrap(),
+        "second version\n"
+    );
+    assert!(
+        !main.join("new.txt").exists(),
+        "a file it did not have goes"
+    );
+    let listed = list(&checkout, isolated).unwrap();
+    assert_eq!(
+        listed[0].label, "Before restoring a checkpoint",
+        "the state before the restore is kept"
+    );
+    assert!(matches!(
+        restore(&checkout, "../heads/main", isolated),
+        Err(crate::Error::Checkpoint(Error::Missing))
+    ));
+
+    // The caller holds the checkout's claim, as the host's remote control
+    // does: the script must not refuse it for holding its own lock.
+    fs::write(main.join("edit.txt"), "changed again\n").unwrap();
+    let held = crate::git::claim::resolve(main.to_str().unwrap(), "main").unwrap();
+    let _held = crate::git::claim::claim(&held).unwrap();
+    restore(&checkout, &saved, isolated).unwrap();
+    assert_eq!(
+        fs::read_to_string(main.join("edit.txt")).unwrap(),
+        "second version\n"
+    );
+}

@@ -73,6 +73,45 @@ public enum NextStep {
 
         /// The main suggestion.
         public var text: String { texts.first ?? "" }
+
+        /// The suggestions as the chat offers them, with `shortcuts`, the
+        /// person's text shortcuts, resolving those that name one
+        /// (`shortcut:ID`): best first, without any naming a shortcut
+        /// `shortcuts` lacks, so possibly empty.
+        public func suggestions(shortcuts: [TextShortcut]) -> [Suggestion] {
+            texts.compactMap { Suggestion(text: $0, shortcuts: shortcuts) }
+        }
+    }
+
+    /// One suggestion as a button offers it: words to send as written, or
+    /// one of the person's text shortcuts, shown by its label and sending
+    /// its whole text.
+    public struct Suggestion: Hashable, Identifiable, Sendable {
+        /// The `::next` line's text, unique within its offer.
+        public var id: String
+        /// What the button shows.
+        public var label: String
+        /// What the button sends.
+        public var text: String
+        /// The id of the shortcut it sends, whose use sending it records.
+        public var shortcut: String?
+
+        /// `text` as a button offers it: a `shortcut:ID` naming one of
+        /// `shortcuts` as that shortcut, one naming none as `nil`, and any
+        /// other text as itself.
+        public init?(text: String, shortcuts: [TextShortcut]) {
+            id = text
+            guard let named = ShortcutHint.shortcutID(in: text) else {
+                label = text
+                self.text = text
+                shortcut = nil
+                return
+            }
+            guard let found = shortcuts.first(where: { $0.id == named }) else { return nil }
+            label = found.label
+            self.text = found.text
+            shortcut = found.id
+        }
     }
 
     /// The suggestions `transcript` offers: the last agent message's, when

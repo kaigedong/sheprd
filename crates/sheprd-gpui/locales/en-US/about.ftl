@@ -1,12 +1,17 @@
-# The About box. "Herdr", "herdr.dev", and "GitHub" are names and stay as
-# written, as do the author's name and the license.
+# The About box. "Sheprd", "GitHub", web addresses, the author's name, and
+# the license are names and stay as written.
 
-# $version is the app's version, such as "0.42.0".
+# $version is the app's version, such as "20261211.2".
 about-version = Version { $version }
-about-summary = Native workspace for terminals and AI agents, powered by Herdr and herdr-core.
-about-unaffiliated = An independent project, not affiliated with or endorsed by herdr.dev.
-# The link to the app's own site.
+# After the version when the app follows beta releases.
+about-beta = Beta
+# The link tiles: a title, then a line under it.
 about-website = Website
+about-source = Source
+about-whats-new = What's new
+about-whats-new-detail = Release notes for this version
+# A build from source has no release notes of its own; the tile lists them all.
+about-all-releases = Notes for every release
 # A worktree build's pull request: $number is its number.
 about-pull-request = PR #{ $number }
 about-ok = OK

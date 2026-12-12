@@ -392,7 +392,7 @@ fn handle_connection(stream: &mut TcpStream, shared: &Shared) {
 }
 
 fn kit_or_bridge_asset(path: &str, shared: &Shared) -> Option<(Vec<u8>, &'static str)> {
-    if path == "/.herdr/bridge.js" {
+    if kit::kit_file(path) == Some("bridge.js") {
         return Some((
             BRIDGE_JS.as_bytes().to_vec(),
             "text/javascript; charset=utf-8",
@@ -404,8 +404,8 @@ fn kit_or_bridge_asset(path: &str, shared: &Shared) -> Option<(Vec<u8>, &'static
 fn handle_get(stream: &mut impl Write, path: &str, method: Method, shared: &Shared) {
     let head_only = method == Method::Head;
 
-    // Root-relative kit & bridge paths (`/.herdr/kit.css`, `/.herdr/kit.js`,
-    // `/.herdr/theme.css`, `/.herdr/bridge.js`) used by local pages.
+    // Root-relative kit & bridge paths (`/.sheprd/kit.css`, `kit.js`,
+    // `theme.css`, `bridge.js`, also under `/.herdr/`) used by local pages.
     if let Some((body, content_type)) = kit_or_bridge_asset(path, shared) {
         let _ = write_response(stream, 200, content_type, &[], &body, head_only);
         return;
@@ -439,7 +439,7 @@ fn handle_get(stream: &mut impl Write, path: &str, method: Method, shared: &Shar
     };
 
     let request_path = format!("/{subpath}");
-    // Allow token-relative kit/bridge requests too (`/p/<token>/.herdr/...`).
+    // Allow token-relative kit/bridge requests too (`/p/<token>/.sheprd/...`).
     if let Some((body, content_type)) = kit_or_bridge_asset(&request_path, shared) {
         let _ = write_response(stream, 200, content_type, &[], &body, head_only);
         return;
@@ -465,7 +465,7 @@ fn handle_post(stream: &mut impl Write, request: &super::http::Request, shared: 
         let _ = write_response(stream, 404, "text/plain", &[], b"", false);
         return;
     };
-    let Some((token, ".herdr/send")) = rest.split_once('/') else {
+    let Some((token, ".sheprd/send" | ".herdr/send")) = rest.split_once('/') else {
         let _ = write_response(stream, 404, "text/plain", &[], b"", false);
         return;
     };

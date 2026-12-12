@@ -397,10 +397,15 @@ fn extras(row: &ChatRow, transcript: &Transcript) -> Markup {
 }
 
 /// An agent's reply: its Markdown, with each row of action buttons drawn
-/// as links styled as buttons, the first the primary one.
+/// as links styled as buttons, the first the primary one. A button whose
+/// link has expired draws muted and opens nothing; one that expires later
+/// names when (`data-expires`), and `app.js` mutes it then.
 pub(super) fn agent_text(text: &str) -> Markup {
     use crate::push::directives::{Segment, segments};
     let segments = segments(text, super::safe_href);
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.as_secs());
     // Each segment is parsed alone; the whole reply's link definitions let
     // a `[label][ref]` resolve across a row of buttons.
     let whole = (segments.len() > 1).then(|| pulldown_cmark::Parser::new_ext(text, super::OPTIONS));
@@ -413,8 +418,14 @@ pub(super) fn agent_text(text: &str) -> Markup {
                 Segment::Markdown(text) => (super::markdown_with(&text, defs)),
                 Segment::Buttons(row) => div class="action-row" {
                     @for (index, button) in row.iter().enumerate() {
-                        a class={ "action-btn" @if index == 0 { " action-btn-primary" } }
-                            href=(button.url) target="_blank" rel="noopener noreferrer" { (button.label) }
+                        @if button.expired(now) {
+                            span class="action-btn action-btn-expired" aria-disabled="true"
+                                title="This link has expired" { (button.label) }
+                        } @else {
+                            a class={ "action-btn" @if index == 0 { " action-btn-primary" } }
+                                href=(button.url) target="_blank" rel="noopener noreferrer"
+                                data-expires=[button.expires] { (button.label) }
+                        }
                     }
                 },
             }

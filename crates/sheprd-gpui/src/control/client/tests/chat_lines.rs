@@ -30,3 +30,10 @@ fn a_chat_pane_reads_as_one_line() {
         "w1:p1  Claude  working (reconnecting)  terminal"
     );
 }
+
+#[test]
+fn chat_help_explains_the_single_tab_launch() {
+    let text = help::usage(Some("chat"));
+    assert!(text.contains("--new-space NAME"));
+    assert!(text.contains("only tab"));
+}

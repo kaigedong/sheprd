@@ -7,7 +7,9 @@
 //! burst of `ssh` processes never all start on one frame. Relay hosts sign in
 //! with Sheprd's own key and never wait here.
 
+use super::super::Wait;
 use std::sync::{Condvar, Mutex, PoisonError};
+use std::time::Instant;
 
 /// Masters signing in at once. Logins needing no touch take well under a
 /// second each, so even dozens of hosts are all up within a few seconds.
@@ -50,5 +52,30 @@ impl Drop for Turn<'_> {
         let mut busy = self.0.busy.lock().unwrap_or_else(PoisonError::into_inner);
         *busy = busy.saturating_sub(1);
         self.0.freed.notify_one();
+    }
+}
+
+/// Track pauses separately for each command waiting on the same login.
+pub(super) struct Budget {
+    wait: Wait,
+    queued_since: Option<Instant>,
+}
+
+impl Budget {
+    pub(super) fn new(wait: Wait) -> Self {
+        Self {
+            wait,
+            queued_since: None,
+        }
+    }
+
+    pub(super) fn deadline(&mut self, now: Instant, queued: bool) -> Instant {
+        if self.wait.turns_excused {
+            if let Some(since) = self.queued_since.take() {
+                self.wait.until += now.saturating_duration_since(since);
+            }
+            self.queued_since = queued.then_some(now);
+        }
+        self.wait.until
     }
 }

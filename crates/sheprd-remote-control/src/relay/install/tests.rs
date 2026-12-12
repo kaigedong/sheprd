@@ -67,9 +67,16 @@ fn links_are_given_on_the_nearest_relay_that_serves_them() {
     relays.set_rtt(&far, Some(Duration::from_millis(80)));
     relays.set_rtt(&near, Some(Duration::from_millis(20)));
     relays.set_rtt(&plain, Some(Duration::from_millis(1)));
+    let before = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
     let link = relays
         .install_link("a-App.ipa", &app, 4, Duration::ZERO)
         .unwrap();
+    // The deadline is the one the relay keeps: an hour from opening.
+    let expires = link.expires.unwrap();
+    assert!((before + WINDOW.as_secs()..=before + WINDOW.as_secs() + 5).contains(&expires));
     let secret = URL_SAFE_NO_PAD.encode(relays.install_secret("a-App.ipa"));
     let route = relays.keys.route();
     assert_eq!(

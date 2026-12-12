@@ -1,6 +1,8 @@
 @import "tailwindcss";
+@import "./rich.css";
 @source "../assets/index.html";
 @source "../assets/viewer.js";
+@source "../assets/rich.js";
 
 :root {
   color-scheme: light;

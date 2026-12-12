@@ -30,6 +30,7 @@ mod host_theme;
 #[cfg(any(windows, test))]
 mod integrity;
 mod limits;
+pub mod link;
 mod liveness;
 mod local_network;
 pub mod local_path;

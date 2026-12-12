@@ -50,6 +50,13 @@ pub(crate) fn meta_data(name: &Name, identity: &[u8]) -> String {
 /// `apt-get` installation runs on a clean post-resize boot after cloud-init's
 /// first-boot online `growpart`/`resize2fs` and GRUB hardening.
 pub(crate) fn provision_user_data(name: &Name) -> String {
+    // On QEMU's unaccelerated virtio-vga, the EGL fallback can leave
+    // stale regions on the scanout even after Sway has finished painting.
+    let renderer = if cfg!(target_os = "linux") {
+        "export WLR_RENDERER=pixman"
+    } else {
+        ""
+    };
     let agent_b64 = base64::engine::general_purpose::STANDARD.encode(LINUX_AGENT_PY);
     let stream_b64 = base64::engine::general_purpose::STANDARD.encode(LINUX_STREAM_PY);
     let wayland_b64 = base64::engine::general_purpose::STANDARD.encode(LINUX_WAYLAND_PY);
@@ -108,31 +115,56 @@ write_files:
     content: |
       [Unit]
       Description=Sheprd Linux Wayland guest agent
-      After=default.target
 
       [Service]
       Type=simple
       ExecStart=/usr/local/bin/sheprd-machine-agent
       Restart=always
       RestartSec=1
-
-      [Install]
-      WantedBy=default.target
   - path: /home/sheprd/.config/sway/config
     permissions: '0644'
     content: |
       set $mod Mod4
       xwayland enable
       output * bg #1d2026 solid_color
-      default_border pixel 2
+      workspace_layout tabbed
+      default_border pixel 1
       bindsym $mod+Return exec foot
+      bindsym $mod+b exec epiphany-browser
       bindsym $mod+Shift+q kill
       exec systemctl --user import-environment DISPLAY WAYLAND_DISPLAY SWAYSOCK XDG_CURRENT_DESKTOP XDG_SESSION_TYPE && systemctl --user restart sheprd-machine-agent.service
-      exec foot
+      exec waybar
+      exec epiphany-browser
+  - path: /home/sheprd/.config/waybar/config
+    permissions: '0644'
+    content: |
+      {{
+        "layer": "top",
+        "modules-left": ["custom/web", "custom/terminal"],
+        "modules-right": ["clock"],
+        "custom/web": {{ "format": "Web", "on-click": "epiphany-browser", "tooltip-format": "Super+B" }},
+        "custom/terminal": {{ "format": "Terminal", "on-click": "foot", "tooltip-format": "Super+Enter" }}
+      }}
+  - path: /home/sheprd/.config/waybar/style.css
+    permissions: '0644'
+    content: |
+      window#waybar {{ background: #1d2026; color: #f4f5fa; font: 14px sans-serif; }}
+      #custom-web, #custom-terminal, #clock {{ padding: 6px 14px; }}
+      #custom-web:hover, #custom-terminal:hover {{ background: #394151; }}
   - path: /home/sheprd/.bash_profile
     permissions: '0644'
     content: |
-      if [ -z "${{WAYLAND_DISPLAY:-}}" ] && [ "$(tty)" = "/dev/tty1" ] && command -v sway >/dev/null 2>&1; then
+      if [ -z "${{WAYLAND_DISPLAY:-}}" ] && [ "$(tty)" = "/dev/tty1" ]; then
+        if [ ! -f /var/lib/sheprd/provisioned ]; then
+          echo "Setting up the Sheprd desktop. This can take several minutes."
+          systemctl is-system-running --wait >/dev/null
+          if [ ! -f /var/lib/sheprd/provisioned ]; then
+            echo "Desktop setup incomplete. Check sudo journalctl -u sheprd-provision"
+            echo "Retry with sudo systemctl restart sheprd-provision"
+            return
+          fi
+        fi
+        {renderer}
         export WLR_NO_HARDWARE_CURSORS=1
         export XDG_SESSION_TYPE=wayland
         export XDG_CURRENT_DESKTOP=sway
@@ -156,16 +188,14 @@ write_files:
         exit 0
       fi
       export DEBIAN_FRONTEND=noninteractive
+      echo "Refreshing Ubuntu package lists..." >/dev/tty1
       apt-get update
+      echo "Installing Wayland, XWayland and GNOME Web..." >/dev/tty1
       apt-get install -y --no-install-recommends \
-        sway xwayland grim wtype foot epiphany-browser \
+        sway xwayland grim wtype foot epiphany-browser waybar librsvg2-common \
         fonts-noto-core fonts-noto-cjk fonts-noto-color-emoji \
         dbus-user-session seatd libglib2.0-bin
-      mkdir -p /home/sheprd/.config/systemd/user/default.target.wants
-      ln -sf /home/sheprd/.config/systemd/user/sheprd-machine-agent.service \
-        /home/sheprd/.config/systemd/user/default.target.wants/sheprd-machine-agent.service
-      chown -R sheprd:sheprd /home/sheprd
-      loginctl enable-linger sheprd || true
+      echo "Starting the desktop..." >/dev/tty1
       su - sheprd -c 'dbus-run-session -- gsettings set org.gnome.Epiphany ask-for-default false' || true
       touch /var/lib/sheprd/provisioned
       systemctl disable sheprd-provision.service || true
@@ -184,7 +214,9 @@ write_files:
       ExecStart=/usr/local/sbin/sheprd-provision.sh
 
       [Install]
-      WantedBy=multi-user.target
+      # cloud-final runs after multi-user.target. Pulling this service into
+      # multi-user.target would create a cycle and skip the post-resize install.
+      WantedBy=cloud-init.target
 runcmd:
   - [udevadm, control, --reload-rules]
   - [udevadm, trigger, --subsystem-match=virtio-ports]

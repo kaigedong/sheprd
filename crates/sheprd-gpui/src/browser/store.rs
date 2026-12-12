@@ -18,7 +18,9 @@ pub(crate) mod spaces;
 
 #[cfg(feature = "rex")]
 pub(crate) use herdr_app::rex_space_id;
-pub(crate) use herdr_app::{HerdrSpace, HerdrSpaces, HerdrTab, herdr_app_id, is_herdr_app};
+pub(crate) use herdr_app::{
+    HerdrSpace, HerdrSpaces, HerdrTab, herdr_app_id, is_herdr_app, is_t3, t3_id,
+};
 pub(crate) use kept::{
     MAX_HOST_WORKSPACES, MAX_WORKSPACES, Refused, WorkspacePromotion, is_kept_id,
 };

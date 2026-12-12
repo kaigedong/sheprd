@@ -6,9 +6,11 @@ use super::{
     directives::{next_steps, without_directives, wizzes},
     plain::{plain, verdict_first},
 };
+use crate::control::shortcuts::TextShortcuts;
 use serde::{Deserialize, Serialize};
 use sheprd_chat_protocol::{
     Change, EntryKind, NoticeLevel, Permission, Status, Transcript, TurnEnd, TurnSummary,
+    next_step, shortcut_hint,
 };
 
 /// The most characters of chat text an excerpt shows.
@@ -161,6 +163,23 @@ impl Notification {
             return self;
         }
         Self { pr, ..self }
+    }
+
+    /// With each suggestion that names a text shortcut (`::next
+    /// shortcut:ID`) replaced by the text of the one in `shortcuts`, which
+    /// a notification's button sends: dropped when this computer holds no
+    /// such shortcut or its text is too long for a button.
+    pub(crate) fn with_shortcuts(mut self, shortcuts: &TextShortcuts) -> Self {
+        self.next = next_step::collect(self.next.iter().filter_map(|step| {
+            if shortcut_hint::shortcut_id(step).is_some() {
+                shortcuts
+                    .named_by(step)
+                    .map(|shortcut| shortcut.text.trim())
+            } else {
+                Some(step.as_str())
+            }
+        }));
+        self
     }
 
     /// A commit or tag waits for this device's signature: request `id` on

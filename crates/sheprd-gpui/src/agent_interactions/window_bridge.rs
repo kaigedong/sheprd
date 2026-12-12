@@ -139,7 +139,7 @@ impl SheprdWindow {
         cx: &mut Context<Self>,
     ) {
         if let Some(pane) = self.chats.pane_mut(pane_id) {
-            let origin = Some(pane.target.origin());
+            let origin = Some(pane.target.origin(cx));
             let _ = pane.send(Command::Prompt {
                 attachments: Vec::new(),
                 origin,

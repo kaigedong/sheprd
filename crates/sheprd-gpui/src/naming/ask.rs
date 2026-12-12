@@ -50,7 +50,7 @@ impl SheprdWindow {
             .entries
             .last()
             .map(|entry| entry.id);
-        let origin = Some(pane.target.origin());
+        let origin = Some(pane.target.origin(cx));
         let sent = pane.send(Command::Prompt {
             attachments: Vec::new(),
             origin,

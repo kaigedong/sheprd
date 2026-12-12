@@ -22,12 +22,27 @@ private struct AgentRowFooter: View {
     var showsComputer: Bool
     var showsWorkspace: Bool
     var showsPullRequest: Bool
+    var line: ChatStatusLine?
 
-    private var place: Text? {
-        RowPlace.place(
-            workspace: showsWorkspace ? workspace : nil,
-            computer: showsComputer ? computerName : nil
-        )
+    @ViewBuilder private var metadata: some View {
+        if showsWorkspace || showsComputer {
+            HStack(spacing: 0) {
+                if showsWorkspace {
+                    RowPlace.workspace(workspace)
+                        .accessibilityValue(!showsPullRequest && workspace.merged ? "Pull request merged" : "")
+                }
+                if showsComputer {
+                    if showsWorkspace { Text(" · ").foregroundStyle(.tertiary) }
+                    RowPlace.computer(computerName).layoutPriority(1)
+                }
+            }
+            .font(appFont.font(for: .caption))
+            .lineLimit(1)
+        }
+        Spacer(minLength: 0)
+        if showsBadge {
+            WorkspacePullRequestBadge(workspace: workspace).fixedSize()
+        }
     }
 
     private var showsBadge: Bool {
@@ -35,18 +50,10 @@ private struct AgentRowFooter: View {
     }
 
     var body: some View {
-        if place != nil || showsBadge {
-            HStack(alignment: .center, spacing: 6) {
-                if let place {
-                    place
-                        .font(appFont.font(for: .caption))
-                        .lineLimit(1)
-                        .accessibilityValue(showsWorkspace && !showsPullRequest && workspace.merged ? "Pull request merged" : "")
-                }
-                Spacer(minLength: 4)
-                if showsBadge {
-                    WorkspacePullRequestBadge(workspace: workspace).fixedSize()
-                }
+        if showsWorkspace || showsComputer || showsBadge || line != nil {
+            HStack(spacing: 6) {
+                metadata
+                if let line { StatusLine(line: line).layoutPriority(1) }
             }
             .padding(.top, 1)
         }
@@ -117,9 +124,7 @@ struct ChatRowLabel: View {
 
     var body: some View {
         let line = item.statusLine
-        // Pure typographic hierarchy: title + time, status line, full-width
-        // preview, and a quiet worktree · host footer with the pull request
-        // pill.
+        // Keep the title and preview full width. The footer carries the clock.
         VStack(alignment: .leading, spacing: 3) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 RowMarkdownText.text(title).lineLimit(RowLines.clamped(titleLines))
@@ -137,7 +142,6 @@ struct ChatRowLabel: View {
                     }
                 }
             }
-            StatusLine(line: line)
             detail
                 .font(appFont.font(for: .subheadline))
                 .foregroundStyle(item.unread ? .primary : .secondary)
@@ -149,7 +153,7 @@ struct ChatRowLabel: View {
                 tags: item.workspace.rowLabels(agent: item.chat.labels),
                 showsComputer: showsComputer,
                 showsWorkspace: showsWorkspace,
-                showsPullRequest: showsPullRequest
+                showsPullRequest: showsPullRequest, line: line
             )
             if let action = line.action { StatusActionButton(item: item, action: action) }
         }

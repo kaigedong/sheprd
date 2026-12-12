@@ -34,6 +34,7 @@ async fn crawler_only_receives_a_static_landing_page_on_a_websocket_relay() {
         for path in [
             "",
             "viewer.js",
+            "rich.js",
             "worker.js",
             "guest.js",
             "guest_bg.wasm",

@@ -41,11 +41,15 @@ server = [
     "dep:rustls",
     "dep:sheprd-apns",
     "sheprd-relay/client",
+    # `share-open` dials a live share's route as its browser guest does.
+    "sheprd-relay/client-ws",
+    "dep:sheprd-share-viewer",
     "dep:sheprd-terminal",
     "dep:sheprd-tunnel",
     "dep:sheprd-library",
     "dep:sheprd-traces",
     "dep:sheprd-usage",
+    "dep:sheprd-vcs",
     "dep:socket2",
     "dep:sysinfo",
     "dep:time",
@@ -134,12 +138,15 @@ rustls         = { optional = true, workspace = true }
 sheprd-backend = { optional = true, workspace = true }
 sheprd-core-client.workspace = true
 sheprd-session = { optional = true, workspace = true }
+# `share-open`: the shared-session guest protocol the browser viewer runs.
+sheprd-share-viewer = { optional = true, workspace = true }
 sheprd-terminal = { optional = true, workspace = true }
 sheprd-tmux = { optional = true, workspace = true }
 sheprd-tunnel  = { features = ["tokio"], optional = true, workspace = true }
 sheprd-library = { optional = true, workspace = true }
 sheprd-traces  = { features = ["card"], optional = true, workspace = true }
 sheprd-usage   = { optional = true, workspace = true }
+sheprd-vcs     = { optional = true, workspace = true }
 socket2        = { optional = true, workspace = true }
 # This computer's CPU and memory, shown above its workspaces on a phone.
 sysinfo        = { optional = true, workspace = true }

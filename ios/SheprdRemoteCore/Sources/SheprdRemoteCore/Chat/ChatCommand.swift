@@ -6,9 +6,11 @@ public enum ChatCommand: Encodable, Hashable, Sendable {
     /// `attachments` are ids the daemon gave uploaded pictures, never paths.
     /// `spoken` says the person said it aloud and hears the answer read
     /// aloud. Its origin also says this app shows a `::next` suggestion as
-    /// a button (`suggests`); the daemon keeps only those two from the
-    /// origin the phone sends.
-    case prompt(text: String, attachments: [String] = [], spoken: Bool = false)
+    /// a button (`suggests`), and names `shortcuts`, the person's text
+    /// shortcuts it shows a `::next shortcut:ID` suggestion as
+    /// (`ShortcutHint.hints(for:)`); the daemon keeps only those three from
+    /// the origin the phone sends.
+    case prompt(text: String, attachments: [String] = [], spoken: Bool = false, shortcuts: [ShortcutHint] = [])
     /// Ends the running turn and declines its questions; the queue is held
     /// until a prompt in it is sent now or withdrawn.
     case cancel
@@ -67,12 +69,12 @@ public enum ChatCommand: Encodable, Hashable, Sendable {
     }
     enum ValueKeys: String, CodingKey { case type, id, value }
     enum AttachmentKeys: String, CodingKey { case path }
-    enum OriginKeys: String, CodingKey { case device, via, spoken, suggests }
+    enum OriginKeys: String, CodingKey { case device, via, spoken, suggests, shortcuts }
 
     public func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         switch self {
-        case let .prompt(text, attachments, spoken):
+        case let .prompt(text, attachments, spoken, shortcuts):
             try c.encode("prompt", forKey: .command)
             try c.encode(text, forKey: .text)
             var list = c.nestedUnkeyedContainer(forKey: .attachments)
@@ -86,6 +88,7 @@ public enum ChatCommand: Encodable, Hashable, Sendable {
             try origin.encode("other", forKey: .via)
             if spoken { try origin.encode(true, forKey: .spoken) }
             try origin.encode(true, forKey: .suggests)
+            if !shortcuts.isEmpty { try origin.encode(shortcuts, forKey: .shortcuts) }
         case .cancel:
             try c.encode("cancel", forKey: .command)
         case let .answer(permission, option):

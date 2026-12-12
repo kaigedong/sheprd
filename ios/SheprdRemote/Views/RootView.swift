@@ -22,6 +22,7 @@ struct RootView: View {
     @State private var workspacesQuery = ""
     /// The Search tab's words, typed in the tab bar's field.
     @State private var searchQuery = ""
+    @FocusState private var searchFocused: Bool
     @State private var selection: Route?
     @State private var windowWidth: CGFloat = 0
     @State private var window = WindowState()
@@ -356,12 +357,12 @@ struct RootView: View {
                     .connectionToast(pairing: $window.pairing)
             }
             if showsTabs {
-                // The search role, with the tab view searchable below, sets it
-                // apart beside the tabs on iOS 26 and 27 alike.
+                // Let destinations hide the bar themselves. Hiding it on the
+                // entire stack moves Search into the navigation bar on Back
+                // from Library, where the first tap only moves it back down.
                 Tab("Search", systemImage: "magnifyingglass", value: RootTab.search, role: .search) {
                     NavigationStack(path: $searchPath) { SearchTab(path: $searchPath, query: $searchQuery).makesRoomForConnectionToast().withRoutes() }
                         .pushesRoutes(onto: $searchPath, tracking: $searchRoutes)
-                        .slidesTabBar(hidden: !searchPath.isEmpty)
                         .connectionToast(pairing: $window.pairing)
                 }
             }
@@ -371,7 +372,11 @@ struct RootView: View {
         // with the keyboard up, as Photos does, and its close button folds
         // it back into the tabs.
         .searchable(text: $searchQuery, prompt: "Chats, workspaces, pull requests, issues")
+        .searchFocused($searchFocused)
         .tabViewSearchActivation(.searchTabSelection)
+        .onChange(of: tab) { _, selected in
+            searchFocused = selected == .search && searchPath.isEmpty
+        }
         // The large Search title stays over the field's results.
         .searchPresentationToolbarBehavior(.avoidHidingContent)
         // Ask and New Workspace in the bar above the tabs, under the thumb; not

@@ -20,6 +20,14 @@ pub enum ChatOp {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         prompt: Option<String>,
     },
+    /// Start the chat as the only tab of a new background space.
+    NewSpace {
+        label: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        agent: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        prompt: Option<String>,
+    },
     /// Moves a pane's terminal agent into a chat in the same pane and
     /// conversation: stops its CLI, then continues its session in the chat.
     Convert {
@@ -123,6 +131,14 @@ impl ChatOp {
             Self::New {
                 prompt: Some(_), ..
             } => BRIEF_WAIT_SECONDS,
+            Self::NewSpace { prompt, .. } => {
+                super::work::SPACE_CREATE_WAIT_SECONDS
+                    + if prompt.is_some() {
+                        BRIEF_WAIT_SECONDS
+                    } else {
+                        0
+                    }
+            }
             Self::Switch { agent: Some(_), .. } | Self::Switch { model: Some(_), .. } => {
                 SWITCH_WAIT_SECONDS
             }
@@ -207,6 +223,10 @@ pub enum Reply {
     /// The chat's tab was asked for; it attaches once its program reports.
     Started {
         agent: String,
+    },
+    /// The first tab has opened and has a pane key.
+    Space {
+        space: Box<super::work::SpaceInfo>,
     },
     /// The agent is moving into a chat, which attaches once it has stopped
     /// and the program reports.

@@ -1,22 +1,17 @@
-//! What each published release changed in this app, for the App Updates
-//! dialog. A beta's notes list everything since the last stable release
-//! (`scripts/release/generate-changelog.sh`), so consecutive betas repeat each
-//! other: a release's own changes are its notes less those of every older one.
+//! App Updates shows the latest stable release and, on the beta channel,
+//! one entry for everything since it. Beta notes are cumulative
+//! (`scripts/release/generate-changelog.sh`) and promotion keeps the tag.
 //!
 //! Notes come from GitHub and no signature covers them, so they are text to
 //! show and nothing more.
 
 use super::{
-    Error, HISTORY_LIMIT, HISTORY_MAX_PAGES, HISTORY_URL, Release, RequestProfile, Result,
-    UpdateChannel, page_url, parse_history, read_bounded, repository, request_exact,
+    Error, HISTORY_LIMIT, HISTORY_MAX_PAGES, HISTORY_URL, LATEST_URL, METADATA_LIMIT, Release,
+    RequestProfile, Result, UpdateChannel, page_url, parse_history, parse_release, read_bounded,
+    repository, request_exact,
 };
 use std::{collections::HashSet, sync::atomic::AtomicBool};
 
-/// How many releases are listed, newest first.
-const LISTED: usize = 20;
-/// Once this many are known, no further page is asked for: each is over a
-/// megabyte, most of it Android releases' files.
-const ENOUGH: usize = 8;
 /// The most changes one release lists. A stable release can fold in months.
 const MAX_CHANGES: usize = 200;
 /// The longest change shown; commit subjects are far shorter.
@@ -45,7 +40,7 @@ pub struct Change {
     pub text: String,
 }
 
-/// One published release and what it alone changed in this app.
+/// The stable release or the combined changes through the newest beta.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ReleaseChanges {
     /// The calendar version, without `v`.
@@ -92,75 +87,105 @@ fn collect(
     channel: UpdateChannel,
     mut fetch: impl FnMut(&str, usize) -> Result<Vec<u8>>,
 ) -> Result<Vec<ReleaseChanges>> {
-    let mut releases: Vec<((u64, u64), Release)> = Vec::new();
-    let mut ended = false;
+    let mut known = HashSet::new();
+    if channel == UpdateChannel::Stable {
+        let stable = parse_release(&fetch(LATEST_URL, METADATA_LIMIT)?)?;
+        return Ok(vec![changes(stable, [], &mut known)]);
+    }
+
+    let mut betas = Vec::new();
+    let mut stable = None;
     for page in 1..=HISTORY_MAX_PAGES {
         let listing = match fetch(&page_url(HISTORY_URL, page), HISTORY_LIMIT)
             .and_then(|bytes| parse_history(&bytes))
         {
             Ok(listing) => listing,
-            // What earlier pages listed is still worth showing.
-            Err(_) if !releases.is_empty() => break,
+            Err(_) if stable.is_some() || !betas.is_empty() => break,
             Err(error) => return Err(error),
         };
-        ended = listing.is_empty();
-        // GitHub lists a day's releases by tag as text, so `.99` comes before
-        // `.131` and one day can span pages: a day is whole only once a page
-        // reaches an earlier one.
+        if listing.is_empty() {
+            break;
+        }
+        // GitHub sorts same-day tags as text (.99 before .131). Finish the
+        // stable release's day before deciding which betas came after it.
         let mut earliest_day = u64::MAX;
-        for release in listing {
+        for mut release in listing {
             let Some(version) = release.published() else {
                 continue;
             };
             earliest_day = earliest_day.min(version.0);
-            // A stable release's notes already hold its betas' changes; a
-            // release published meanwhile moves the pages along.
-            if (channel == UpdateChannel::Beta || !release.prerelease)
-                && releases.iter().all(|(known, _)| *known != version)
-            {
-                releases.push((version, release));
+            release.assets = Vec::new();
+            if release.prerelease {
+                betas.push((version, release));
+            } else if stable.as_ref().is_none_or(|(latest, _)| version > *latest) {
+                stable = Some((version, release));
             }
         }
-        if ended || whole(&mut releases, earliest_day) {
+        if stable
+            .as_ref()
+            .is_some_and(|((day, _), _)| earliest_day < *day)
+        {
             break;
         }
     }
-    if releases.is_empty() {
+    // Frequent automatic builds can push production beyond the page limit.
+    // Keep the cumulative beta notes even if the separate lookup fails.
+    if stable.is_none()
+        && let Ok(release) =
+            fetch(LATEST_URL, METADATA_LIMIT).and_then(|bytes| parse_release(&bytes))
+        && let Some(version) = super::parse_version(&release.version)
+    {
+        stable = Some((version, release));
+    }
+    let mut listed = Vec::with_capacity(2);
+    // A beta built before promotion may still repeat the promoted changes.
+    if let Some((version, release)) = stable {
+        betas.retain(|(beta, _)| *beta > version);
+        listed.push(changes(release, [], &mut known));
+    }
+    betas.sort_by_key(|(version, _)| std::cmp::Reverse(*version));
+    let mut betas = betas.into_iter().map(|(_, release)| release);
+    if let Some(newest) = betas.next() {
+        listed.insert(0, changes(newest, betas, &mut known));
+    }
+    if listed.is_empty() {
         return Err(Error::NoPublishedRelease);
     }
-    releases.sort_by_key(|(version, _)| *version);
-    let mut known = HashSet::new();
-    let mut listed = Vec::with_capacity(releases.len());
-    for (index, (_, release)) in releases.into_iter().enumerate() {
-        let beta = release.prerelease;
-        let changes = own_changes(release, &mut known);
-        // Nothing older was read to tell which of an oldest beta's notes are
-        // its own, so it serves only to compare the next one with.
-        if index > 0 || ended || !beta {
-            listed.push(changes);
-        }
-    }
-    listed.reverse();
-    listed.truncate(LISTED);
     Ok(listed)
 }
 
-/// Whether more than [`ENOUGH`] releases are known, one more than enough for
-/// the oldest to be compared with, and every day down to that one's has been
-/// read in full, the last page having reached `earliest_day`.
-fn whole(releases: &mut [((u64, u64), Release)], earliest_day: u64) -> bool {
-    releases.sort_by_key(|(version, _)| std::cmp::Reverse(*version));
-    releases
-        .get(ENOUGH)
-        .is_some_and(|((day, _), _)| earliest_day < *day)
+/// Use the newest build's identity for the link and date. Count and cap
+/// changes only after combining all the notes in the section.
+fn changes(
+    release: Release,
+    earlier: impl IntoIterator<Item = Release>,
+    known: &mut HashSet<String>,
+) -> ReleaseChanges {
+    let mut changes = Vec::new();
+    for notes in std::iter::once(release.body)
+        .chain(earlier.into_iter().map(|r| r.body))
+        .flatten()
+    {
+        append_changes(&notes, known, &mut changes);
+    }
+    // Notes that fold in several tags repeat each heading.
+    changes.sort_by_key(|change| change.kind);
+    let omitted = changes.len().saturating_sub(MAX_CHANGES);
+    changes.truncate(MAX_CHANGES);
+    ReleaseChanges {
+        version: release.version.trim_start_matches('v').to_owned(),
+        beta: release.prerelease,
+        published: release
+            .published_at
+            .and_then(|at| chrono::DateTime::parse_from_rfc3339(&at).ok())
+            .map(|at| at.timestamp()),
+        changes,
+        omitted,
+    }
 }
 
-/// `release`'s changes that no older release listed, adding all of its own
-/// to `known`.
-fn own_changes(release: Release, known: &mut HashSet<String>) -> ReleaseChanges {
-    let body = release.body.unwrap_or_default();
+fn append_changes(body: &str, known: &mut HashSet<String>, changes: &mut Vec<Change>) {
     let mut kind = None;
-    let mut changes = Vec::new();
     for line in body.lines() {
         if let Some(heading) = line.strip_prefix('#') {
             kind = match heading.trim_start_matches('#').trim() {
@@ -182,20 +207,6 @@ fn own_changes(release: Release, known: &mut HashSet<String>) -> ReleaseChanges 
             continue;
         };
         changes.push(Change { kind, text });
-    }
-    // Notes that fold in several tags repeat each heading.
-    changes.sort_by_key(|change| change.kind);
-    let omitted = changes.len().saturating_sub(MAX_CHANGES);
-    changes.truncate(MAX_CHANGES);
-    ReleaseChanges {
-        version: release.version.trim_start_matches('v').to_owned(),
-        beta: release.prerelease,
-        published: release
-            .published_at
-            .and_then(|at| chrono::DateTime::parse_from_rfc3339(&at).ok())
-            .map(|at| at.timestamp()),
-        changes,
-        omitted,
     }
 }
 

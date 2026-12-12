@@ -5,8 +5,9 @@ Writing scripts:
   check FILE                 Load a script and print its plan, or what is wrong
   steps                      List the steps a script can call
   samples                    List built-in sample automations
-  install-sample ID --repo PATH
-                             Copy a sample script into PATH/.herdr/automations and register it
+  install-sample ID [--repo PATH]
+                             Copy a sample into PATH/.herdr/automations and register PATH,
+                             or into the personal folder to run on every registered repository
 
 Running them on this host:
   approve FILE [--hash H]    Approve a script's exact text after reading its plan
@@ -24,8 +25,10 @@ Running them on this host:
                              Tokens, CPU and memory
   personal put|remove NAME [--sha256 H]
                              Write (from stdin) or remove a synced personal script
+  caps tokens-per-day N       Cap the tokens all scripts on this host use per day
   repo add|remove|list [PATH]
-                             Repositories whose .herdr/automations are loaded
+                             Repositories automations run on: their .herdr/automations
+                             are loaded, and personal scripts go through them
   watch                      A live dashboard; Ctrl-C to leave
 
 The daemon:

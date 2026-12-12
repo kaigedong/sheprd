@@ -10,6 +10,7 @@ fn screen(frame_size: (u32, u32), tall: bool) -> LiveScreen<'static> {
         placeholder: "".into(),
         notice: None,
         action: None,
+        ring: None,
     }
 }
 

@@ -206,6 +206,7 @@ class AppRepository(private val context: Context) {
 
     private val creationPrefs = context.getSharedPreferences("sheprd_new_workspace", Context.MODE_PRIVATE)
 
+    /** Whether this phone stays on its current screen after New Workspace. */
     var createWorkspaceInBackground: Boolean
         get() = creationPrefs.getBoolean("background", false)
         set(value) { creationPrefs.edit().putBoolean("background", value).apply() }

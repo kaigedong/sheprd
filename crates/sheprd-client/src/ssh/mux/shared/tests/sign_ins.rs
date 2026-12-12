@@ -1,5 +1,8 @@
 use super::*;
-use crate::ssh::mux::{Wait, shared::signin::SIGN_INS};
+use crate::ssh::mux::{
+    Wait,
+    shared::signin::{Budget, SIGN_INS},
+};
 
 #[test]
 fn many_hosts_sign_in_a_few_at_a_time() {
@@ -46,53 +49,38 @@ echo $$ > "$pid"; : > "$socket"; exec sleep 30"#,
     assert!(peak > 1, "hosts still sign in side by side");
 }
 
-/// Logins that take a moment each, one at a time: the last host's turn
-/// comes after its command's whole explicit budget, but not after the usual
-/// wait, which does not count the time its login waits for a turn.
+#[test]
+fn a_login_is_queued_only_while_waiting_for_a_sign_in_slot() {
+    let (_, fixture) = fake("turns", READY);
+    let registry = Registry::with_sign_ins(fixture.dir.join("ssh"), IDLE, 1);
+    thread::scope(|scope| {
+        let turn = registry.sign_ins.enter();
+        let login = scope.spawn(|| open_shared(&registry, Lane::Quick));
+        wait_until(|| registry.lock().values().any(|host| host.queued));
+        assert_eq!(fixture.starts(), 0);
+        drop(turn);
+        let channel = login.join().unwrap();
+        assert!(!registry.lock()[&channel.key].queued);
+    });
+}
+
 #[test]
 fn a_login_waiting_for_its_turn_does_not_use_up_the_usual_wait() {
-    let (_, fixture) = fake(
-        "turns",
-        r#"sleep 0.4; echo $$ > "$pid"; : > "$socket"; exec sleep 30"#,
-    );
-    let program = fixture.dir.join("ssh");
-    let open = |registry: &Arc<Registry>, excused: bool| {
-        thread::scope(|scope| {
-            let handles: Vec<_> = (0..3)
-                .map(|index| {
-                    scope.spawn(move || {
-                        let wait = Wait {
-                            until: Instant::now() + Duration::from_millis(1000),
-                            turns_excused: excused,
-                        };
-                        registry.open_with_keys(
-                            &format!("turn-{excused}-{index}"),
-                            HostKeys::Verify,
-                            Lane::Quick,
-                            wait,
-                            || false,
-                        )
-                    })
-                })
-                .collect();
-            handles
-                .into_iter()
-                .map(|handle| handle.join().unwrap())
-                .collect::<Vec<_>>()
-        })
-    };
+    // Drive the same queue transitions as the registry without depending
+    // on three ssh processes starting within a one-second window.
+    let wait = Wait::usual();
+    let mut usual = Budget::new(wait);
+    let mut strict = Budget::new(wait.until.into());
+    let remaining = Duration::from_secs(1);
+    let queued = wait.until - remaining;
+    let later = wait.until + WAIT;
+    let admitted = later + WAIT;
 
-    let strict = Registry::with_sign_ins(&program, IDLE, 1);
-    let opened = open(&strict, false);
-    assert!(
-        opened.iter().any(|open| matches!(open, Open::Timeout)),
-        "an explicit budget counts the wait for a turn: {opened:?}"
-    );
-
-    let usual = Registry::with_sign_ins(&program, IDLE, 1);
-    let opened = open(&usual, true);
-    assert!(
-        opened.iter().all(|open| matches!(open, Open::Shared(_))),
-        "the usual wait does not: {opened:?}"
-    );
+    for (now, waiting) in [(queued, true), (later, true), (admitted, false)] {
+        assert_eq!(strict.deadline(now, waiting), wait.until);
+        assert_eq!(usual.deadline(now, waiting), now + remaining);
+    }
+    // Once admitted, the clock must run again.
+    let expired = admitted + remaining + POLL;
+    assert_eq!(usual.deadline(expired, false), admitted + remaining);
 }

@@ -113,7 +113,7 @@ impl SheprdWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> (Div, AnyElement) {
-        let look = layout::for_config(&self.config, self.fill());
+        let look = layout::for_config(&self.config, self.fill()).fit(width);
         let rows = layout_for(self.config.layout.mode);
         // The row a workspace menu was opened for keeps looking hovered while
         // the pointer is over the menu.
@@ -198,7 +198,7 @@ impl SheprdWindow {
         let heading_look = look;
         let look = layout::SidebarLook {
             group_indent: if grouped {
-                scaled(font, HOST_ARROW_WIDTH) + look.density.host_gap()
+                look.group_step(scaled(font, HOST_ARROW_WIDTH), look.density.host_gap())
             } else {
                 0.
             },

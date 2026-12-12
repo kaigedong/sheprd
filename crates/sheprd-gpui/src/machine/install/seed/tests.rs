@@ -81,7 +81,13 @@ fn provision_user_data_hardens_grub_and_configures_wayland_desktop() {
     assert!(user.contains("GRUB_TIMEOUT=0"));
     assert!(user.contains("GRUB_RECORDFAIL_TIMEOUT=0"));
     assert!(user.contains("fsck.repair=yes"));
+    assert!(!user.contains("console=hvc0"));
     assert!(user.contains("WLR_NO_HARDWARE_CURSORS=1"));
+    let (profile, _) = user.split_once("exec sway").unwrap();
+    assert_eq!(
+        profile.contains("export WLR_RENDERER=pixman"),
+        cfg!(target_os = "linux")
+    );
     assert!(user.contains("sway xwayland grim wtype foot epiphany-browser"));
     assert!(user.contains("fonts-noto-cjk fonts-noto-color-emoji"));
     assert!(user.contains("org.gnome.Epiphany ask-for-default false"));
@@ -91,10 +97,27 @@ fn provision_user_data_hardens_grub_and_configures_wayland_desktop() {
     assert!(user.contains("/usr/local/lib/sheprd-machine-agent/wayland.py"));
     assert!(user.contains("sheprd-machine-agent.service"));
     assert!(user.contains("import-environment DISPLAY WAYLAND_DISPLAY SWAYSOCK"));
+    assert!(
+        user.lines()
+            .any(|line| line.trim() == "exec epiphany-browser")
+    );
+    assert!(user.contains("exec waybar"));
+    assert!(user.contains("waybar librsvg2-common"));
+}
+
+#[test]
+fn post_resize_install_runs_after_cloud_final_without_a_target_cycle() {
+    let user = provision_user_data(&name("dev-box"));
+    // Ubuntu orders cloud-final after multi-user. A target implicitly waits
+    // for its wanted services. Let cloud-init.target pull us in instead.
+    assert!(user.contains("After=network-online.target cloud-final.service"));
+    assert!(user.contains("WantedBy=cloud-init.target"));
+    assert!(!user.contains("WantedBy=multi-user.target"));
+    // Sway starts the user service once its display environment is ready.
+    assert!(user.contains("&& systemctl --user restart sheprd-machine-agent.service"));
+    assert!(!user.contains("WantedBy=default.target"));
     // Non-blocking start prevents deadlocking cloud-final.service with After=cloud-final.service.
     assert!(user.contains("[systemctl, enable, --now, --no-block, sheprd-provision.service]"));
-    // Does not pass console=hvc0 when serial console is unattached.
-    assert!(!user.contains("console=hvc0"));
 }
 
 #[test]

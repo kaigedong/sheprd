@@ -29,7 +29,7 @@ impl SheprdWindow {
                             .child(fl!("menu-chrome-install"))
                             .on_click(|_, _, cx| {
                                 cx.stop_propagation();
-                                cx.open_url(crate::about::WEBSITE);
+                                cx.open_url(crate::constants::HERDR_WEBSITE);
                             }),
                     )
                     .child(

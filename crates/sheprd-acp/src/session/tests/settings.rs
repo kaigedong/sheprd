@@ -148,3 +148,18 @@ fn usage_carries_its_cost() {
     assert_eq!(usage.percent(), 25);
     assert_eq!(usage.cost.unwrap().micros, 420_000);
 }
+
+#[test]
+fn each_prompt_keeps_its_model_and_thinking_level_for_the_credit_ledger() {
+    let mut harness = configured();
+    crate::credit::tests::take();
+    prompt(&mut harness, 0, "go");
+    let recorded = crate::credit::tests::take();
+    assert_eq!(recorded.len(), 1);
+    let turn = &recorded[0];
+    assert_eq!(turn.session, "s1");
+    assert_eq!(turn.agent, harness.transcript().agent);
+    assert_eq!(turn.model.as_deref(), Some("opus"));
+    assert_eq!(turn.effort.as_deref(), Some("high"));
+    assert!(turn.at > 0);
+}

@@ -1,5 +1,9 @@
 (() => {
   let fragment = location.hash.slice(1);
+  // The link Sheprd opens to continue the conversation. Kept only while it
+  // can still work: the worker takes `fragment` once joined, and this copy
+  // is dropped as soon as the link is revoked, expires, or the page goes.
+  let continueLink = "";
   // A link with a card names it after /share/; the viewer lives beside it.
   const landing = location.origin + location.pathname.replace(/[^/]*$/, "");
   history.replaceState(null, "", location.pathname);
@@ -179,10 +183,45 @@
     return btn;
   }
 
+  // Text an agent sets larger or smaller (`:big[text]`), as Sheprd's chat
+  // draws it (crates/sheprd-gpui/src/chat/rich/size.rs): only these steps,
+  // a span ends with its paragraph, and spans nest eight deep at most.
+  // Each step's size against the prose, whatever it sits in.
+  const SIZES = { small: 0.85, big: 1.35, huge: 2, giant: 3 };
+  const MAX_SIZE_DEPTH = 8;
+  // How far a span's closing bracket is looked for, and how many openings a
+  // paragraph may try, so crafted runs of `:big[` stay linear.
+  const MAX_SIZE_SCAN = 4096;
+  const MAX_SIZE_TRIES = 64;
+
+  // The step `text` opens at `at` (`:big[`), with where its text starts.
+  function sizeOpening(text, at) {
+    const before = at > 0 ? text[at - 1] : "";
+    if (before && (/[\p{L}\p{N}]/u.test(before) || before === "/")) return null;
+    for (const name of Object.keys(SIZES)) {
+      if (text.startsWith(name, at + 1) && text[at + 1 + name.length] === "[") {
+        return { name, start: at + name.length + 2 };
+      }
+    }
+    return null;
+  }
+
+  // Where the span whose text starts at `start` closes: its `]`, else the
+  // paragraph's end, as while it streams. -1 when neither is in reach.
+  function sizeClose(text, start) {
+    let depth = 1;
+    const end = Math.min(text.length, start + MAX_SIZE_SCAN);
+    for (let j = start; j < end; j += 1) {
+      if (text[j] === "[") depth += 1;
+      else if (text[j] === "]" && --depth === 0) return j;
+    }
+    return end === text.length ? end : -1;
+  }
+
   // Linear-time O(N) safe inline Markdown renderer with monotonic lookahead
   // cursors so crafted delimiter runs (e.g. 250k `[` chars) never backtrack.
   // Never creates <a>, <img>, or raw HTML nodes.
-  function renderInline(parent, text) {
+  function renderInline(parent, text, depth = 0, budget = { tries: MAX_SIZE_TRIES }, scale = 1) {
     const len = text.length;
     const MAX_LINK_LABEL = 512;
     const MAX_LINK_URL = 1024;
@@ -219,7 +258,26 @@
 
     while (i < len) {
       const ch = text[i];
-      if (ch === "`") {
+      if (ch === ":" && depth < MAX_SIZE_DEPTH && budget.tries > 0) {
+        const opening = sizeOpening(text, i);
+        if (opening) {
+          budget.tries -= 1;
+          const close = sizeClose(text, opening.start);
+          if (close !== -1) {
+            flush(i);
+            const span = document.createElement("span");
+            span.className = `text-size-${opening.name}`;
+            // Relative to the prose, not to an enclosing span.
+            const size = SIZES[opening.name];
+            span.style.fontSize = `${size / scale}em`;
+            renderInline(span, text.slice(opening.start, close), depth + 1, budget, size);
+            parent.appendChild(span);
+            i = close + 1;
+            plainStart = i;
+            continue;
+          }
+        }
+      } else if (ch === "`") {
         nextTick = findOnLine("`", i + 1, nextTick);
         const lim = lineLimit(i + 1);
         if (nextTick !== -1 && nextTick < lim && nextTick > i + 1) {
@@ -749,6 +807,13 @@
     let historyLoading = false;
     let historyFailed = false;
     const entryJson = new WeakMap();
+    // Effects play once, as a reply arrives while the guest watches: an
+    // entry's id maps to how many of its bubbles have played, and the
+    // replies whose screen effect and wizz played. A page loaded, paged, or
+    // reconnected shows its replies at rest.
+    const bubblesPlayed = new Map();
+    const screensPlayed = new Set();
+    let effectsReady = false;
 
     // The host only updates the live window: a tool outside it that has not
     // finished would show "Running" forever, so it says it is not followed.
@@ -761,6 +826,9 @@
     }
 
     function resetHistory() {
+      bubblesPlayed.clear();
+      screensPlayed.clear();
+      effectsReady = false;
       older = [];
       olderFull = false;
       epochShown = null;
@@ -880,6 +948,10 @@
 
     function clearConversation() {
       conversationEl.replaceChildren();
+      // The suggestions are the conversation's text too.
+      const nextSteps = byId("next-steps");
+      nextSteps.replaceChildren();
+      nextSteps.hidden = true;
       rendered.clear();
       expandedTools.clear();
       markdownSourceBlocks.clear();
@@ -988,6 +1060,11 @@
       byId("join").textContent = isStatic ? "Open snapshot" : "Join session";
       byId("join-chips").hidden = name !== "join";
       byId("join-mode-chip").textContent = isStatic ? "Static snapshot" : "Live updates";
+      if (!["join", "connecting", "live", "snapshot", "reconnecting", "ended"].includes(name)) {
+        continueLink = "";
+      }
+      byId("continue").hidden = !continueLink;
+      if (!continueLink) byId("continue-note").hidden = true;
 
       const hasTranscript = rendered.size > 0;
       const showTranscript =
@@ -1221,19 +1298,41 @@
       } else {
         const prose = document.createElement("div");
         prose.className = "prose-entry text-[14.5px] leading-[1.6] text-ink";
-        renderMarkdown(prose, kind.text || "", {
+        const markdownOpts = {
           epoch: ctx.epoch,
           entryId: entry.id,
           blockCounter: { count: 0 },
           markdownSourceBlocks,
           depth: 0
-        });
+        };
+        const rich = kind.type === "agent" ? kind.rich : null;
+        if (rich && window.SheprdRich) {
+          prose.classList.add("flex", "flex-col", "gap-3");
+          const played = bubblesPlayed.get(entry.id) || 0;
+          let bubble = 0;
+          window.SheprdRich.render(
+            prose,
+            rich,
+            (node, text) => renderMarkdown(node, text, markdownOpts),
+            index => {
+              if (rich.blocks[index].type !== "bubble") return false;
+              bubble += 1;
+              return ctx.playing && bubble > played && !window.SheprdRich.reducedMotion.matches;
+            }
+          );
+          bubblesPlayed.set(entry.id, Math.max(played, bubble));
+        } else {
+          renderMarkdown(prose, kind.text || "", markdownOpts);
+        }
         body.appendChild(prose);
 
         if (kind.type === "agent" && (kind.text || "").trim()) {
           const foot = document.createElement("div");
           foot.className = "flex items-center gap-2 -ml-1.5 opacity-70 hover:opacity-100 transition-opacity";
-          foot.appendChild(copyButton(() => kind.text || "", "Copy", true));
+          // What the reply shows, without the lines only Sheprd reads.
+          foot.appendChild(
+            copyButton(() => (rich && window.SheprdRich ? window.SheprdRich.plain(rich) : kind.text) || "", "Copy", true)
+          );
           body.appendChild(foot);
         }
       }
@@ -1398,14 +1497,24 @@
         }
 
         mutated = true;
+        const playing = effectsReady && !prepended && currentState === "live";
         const nextEl = buildEntryElement(entry, {
           epoch: epochShown,
           agent: agentName,
           side: thisSide,
           speaker,
           hasPrev,
-          hasNext
+          hasNext,
+          playing
         });
+        const rich = entry.kind.type === "agent" && entry.kind.rich;
+        if (rich && (rich.screen || rich.wizz) && !screensPlayed.has(entry.id)) {
+          screensPlayed.add(entry.id);
+          if (playing && window.SheprdRich) {
+            if (rich.screen) window.SheprdRich.screen(scroller.parentElement, rich.screen);
+            if (rich.wizz) window.SheprdRich.wizz(scroller.parentElement);
+          }
+        }
         if (existing) {
           existing.el.replaceWith(nextEl);
         } else {
@@ -1413,6 +1522,15 @@
           conversationEl.insertBefore(nextEl, refNode);
         }
         rendered.set(entry.id, { signature, el: nextEl });
+      }
+
+      if (!prepended) effectsReady = true;
+      const latest = visible[visible.length - 1];
+      if (window.SheprdRich) {
+        window.SheprdRich.next(
+          byId("next-steps"),
+          !isWorking && latest && latest.kind.type === "agent" && latest.kind.rich ? latest.kind.rich.next : null
+        );
       }
 
       const workingRow = byId("working-row");
@@ -1478,12 +1596,36 @@
       fragment = "";
     };
 
+    // Opens Sheprd with this link. A browser without Sheprd stays on the
+    // page, so after a moment it says where to get it; leaving the page
+    // (Sheprd or the browser's prompt taking focus) cancels that.
+    let continueTimer = null;
+    function continueInSheprd() {
+      if (!continueLink) return;
+      byId("continue-note").hidden = true;
+      clearTimeout(continueTimer);
+      const left = () => clearTimeout(continueTimer);
+      addEventListener("blur", left, { once: true });
+      continueTimer = setTimeout(() => {
+        removeEventListener("blur", left);
+        if (continueLink && document.visibilityState === "visible" && document.hasFocus()) {
+          byId("continue-note").hidden = false;
+        }
+      }, 1500);
+      location.href = `sheprd://share?link=${encodeURIComponent(continueLink)}`;
+    }
+    byId("continue").onclick = continueInSheprd;
+    byId("continue-note-close").onclick = () => {
+      byId("continue-note").hidden = true;
+    };
+
     function invitation() {
       stopWorker();
       clearTimers();
       expiryMs = null;
       createdMs = null;
       isStatic = looksStatic(fragment);
+      continueLink = fragment && fragment.length + landing.length < 8192 ? `${landing}#${fragment}` : "";
       byId("expiry").textContent = isStatic ? "Available after opening" : "Available after joining";
       byId("expiry-exact").hidden = true;
       state(fragment && fragment.length + landing.length < 8192 ? "join" : "invalid");

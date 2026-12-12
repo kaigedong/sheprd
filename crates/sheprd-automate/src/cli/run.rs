@@ -180,6 +180,7 @@ fn json(command: &Command) -> bool {
         | Command::Disable { json, .. }
         | Command::Enable { json, .. }
         | Command::InstallSample { json, .. }
+        | Command::SetTokensPerDay { json, .. }
         | Command::InstallService { json }
         | Command::Log { json, .. }
         | Command::Pause { json, .. }
@@ -204,6 +205,15 @@ fn json(command: &Command) -> bool {
 fn answer(command: &Command, paths: &Paths) -> Result<Answer> {
     match command {
         Command::Help => Answer::of(super::HELP, &Value::Null),
+        Command::SetTokensPerDay { tokens, .. } => {
+            crate::settings::set_tokens_per_day(&paths.settings(), *tokens)?;
+            Answer::done(
+                format!(
+                    "tokens per day capped at {tokens}; the daemon applies it within 30 seconds"
+                ),
+                None,
+            )
+        }
         Command::Version => Answer::of(
             format!("sheprd-automate {}", daemon::version()),
             &Value::Null,
@@ -282,6 +292,7 @@ fn needs_write_store(command: &Command) -> bool {
         | Command::InstallService { .. }
         | Command::UninstallService { .. }
         | Command::Help
+        | Command::SetTokensPerDay { .. }
         | Command::Version
         | Command::Samples { .. }
         | Command::Steps { .. }
@@ -518,7 +529,10 @@ fn with_store(command: &Command, paths: &Paths) -> Result<Answer> {
             };
             Answer::done(message, None)
         }
-        Command::InstallSample { id, repo, .. } => install_sample(&store, id, repo),
+        Command::InstallSample { id, repo, .. } => {
+            let (message, _) = super::sample::install(paths, &store, id, repo.as_deref())?;
+            Answer::done(message, None)
+        }
         Command::InstallService { .. } => {
             let exe = std::env::current_exe().map_err(Error::io("herdr-automate"))?;
             let described = service::describe(&exe, paths)?;
@@ -553,52 +567,10 @@ fn with_store(command: &Command, paths: &Paths) -> Result<Answer> {
         | Command::Samples { .. }
         | Command::Steps { .. }
         | Command::Check { .. }
+        | Command::SetTokensPerDay { .. }
         | Command::Serve
         | Command::Watch => Answer::of("", &Value::Null),
     }
-}
-
-fn install_sample(store: &Store, id: &str, repo: &Path) -> Result<Answer> {
-    let sample =
-        sheprd_automation::samples::find(id).ok_or_else(|| Error::UnknownSample(id.to_owned()))?;
-    let repo = std::fs::canonicalize(repo).map_err(Error::io(repo))?;
-    if !repo.join(".git").exists() {
-        return Err(Error::NotRepository(repo));
-    }
-    let dir = crate::paths::repository_scripts(&repo);
-    std::fs::create_dir_all(&dir).map_err(Error::io(&dir))?;
-    let dest = dir.join(sample.filename);
-    if dest.exists() {
-        return Err(Error::SampleExists(dest));
-    }
-    std::fs::write(&dest, sample.source).map_err(Error::io(&dest))?;
-    let repo_text = repo.to_string_lossy().into_owned();
-    let now = now();
-    store.add_repo(&repo_text, now)?;
-    let source = Source::read(&dest)?;
-    let plan = Plan::build(&source, Limits::default());
-    let fingerprint = plan
-        .as_ref()
-        .ok()
-        .map(|plan| crate::fingerprint::Fingerprint::of(&source, plan, Some(&repo)));
-    let canonical = std::fs::canonicalize(&dest).unwrap_or(dest);
-    let path_text = canonical.to_string_lossy().into_owned();
-    let row = scan::row(
-        &source,
-        plan.as_ref(),
-        fingerprint.as_ref(),
-        path_text.clone(),
-        Some(&repo),
-        now,
-    );
-    store.put_script(&row)?;
-    Answer::done(
-        format!(
-            "installed sample {} at {path_text}; review and approve it before it runs",
-            sample.name
-        ),
-        None,
-    )
 }
 
 /// A script path as the store knows it.
@@ -696,16 +668,19 @@ fn repo(store: &Store, action: &RepoAction) -> Result<Answer> {
                 None,
             )
         }
-        RepoAction::Remove(path) => {
-            let text = std::fs::canonicalize(path)
-                .map(|repo| repo.to_string_lossy().into_owned())
-                .unwrap_or_else(|_| path.to_string_lossy().into_owned());
-            let message = if store.remove_repo(&text)? {
-                format!("removed {text}")
-            } else {
-                format!("{text} was not added")
-            };
-            Answer::done(message, None)
+        RepoAction::Remove(paths) => {
+            let mut messages = Vec::new();
+            for path in paths {
+                let text = std::fs::canonicalize(path)
+                    .map(|repo| repo.to_string_lossy().into_owned())
+                    .unwrap_or_else(|_| path.to_string_lossy().into_owned());
+                messages.push(if store.remove_repo(&text)? {
+                    format!("removed {text}")
+                } else {
+                    format!("{text} was not added")
+                });
+            }
+            Answer::done(messages.join("; "), None)
         }
     }
 }

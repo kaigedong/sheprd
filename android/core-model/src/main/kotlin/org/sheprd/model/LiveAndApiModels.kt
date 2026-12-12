@@ -253,7 +253,12 @@ sealed class LiveEvent {
 
 /** Commands sent via `POST /api/chat/{pane}/command`. */
 sealed class ChatCommand {
-    data class Prompt(val text: String, val attachments: List<String> = emptyList()) : ChatCommand()
+    /** [shortcuts]: the person's text shortcuts an agent may suggest by id ([TextShortcuts.hints]). */
+    data class Prompt(
+        val text: String,
+        val attachments: List<String> = emptyList(),
+        val shortcuts: List<ShortcutHint> = emptyList(),
+    ) : ChatCommand()
     data object Cancel : ChatCommand()
     data class Answer(val permission: Long, val option: String) : ChatCommand()
     data class AnswerQuestion(val permission: Long, val answers: List<String>) : ChatCommand()
@@ -283,11 +288,22 @@ sealed class ChatCommand {
                     for (id in attachments) add(buildJsonObject { put("path", id) })
                 })
                 // The daemon sets the device and connection itself; `suggests` says this app
-                // shows an agent's `::next` suggestion as a button.
+                // shows an agent's `::next` suggestion as a button, and `shortcuts` which of the
+                // person's text shortcuts it may suggest as `::next shortcut:ID`.
                 put("origin", buildJsonObject {
                     put("device", "phone_app")
                     put("via", "other")
                     put("suggests", true)
+                    if (shortcuts.isNotEmpty()) {
+                        put("shortcuts", buildJsonArray {
+                            for (hint in shortcuts.take(ShortcutHint.MAX_HINTS)) {
+                                add(buildJsonObject {
+                                    put("id", hint.id)
+                                    put("title", hint.title)
+                                })
+                            }
+                        })
+                    }
                 })
             }
 

@@ -32,6 +32,10 @@ pub enum Region {
     /// so the host paints it over the whole window, outside its layout. It takes
     /// no clicks of its own.
     Overlay,
+    /// The right-hand panel beside the terminals: each mod's section placed
+    /// there and the changed files, as the status bar holds mods' items.
+    /// While a host mounts it, the main body leaves it out.
+    Panel,
     Sidebar,
     /// The workspaces heading and sidebar toggle over the list or rail.
     SidebarTitle,
@@ -71,6 +75,10 @@ pub struct Sizes {
     /// Room kept on the main view's right for the mod or changes panel, so
     /// the floated title bar end stays over the tab strip instead of covering it.
     pub header_right: f32,
+    /// The width the right-hand panel takes while it opens, shows or closes,
+    /// or zero while it is closed or covered; a host that mounts
+    /// [`Region::Panel`] gives it this much.
+    pub panel: f32,
     /// How far down the main view the tab strip starts: under the in-window
     /// menu bar, whose end carries the window controls, where it is shown.
     pub header_top: f32,
@@ -114,7 +122,12 @@ impl SheprdWindow {
                 0.
             },
             header: crate::titlebar::HEIGHT,
-            header_right: self.mod_panel_inset(width),
+            // The panel is the host's then, beside the main view, not in it.
+            header_right: if self.hosted_panel {
+                0.
+            } else {
+                self.mod_panel_inset(width)
+            },
             header_top: if self.menu_bar_shown() && !self.zen_layout() && !self.hosted_menu_bar {
                 self.application_bar_height(window)
             } else {
@@ -128,6 +141,7 @@ impl SheprdWindow {
             } else {
                 0.
             },
+            panel: self.mod_panel_inset(width),
             sidebar_region: self.sidebar_mode() != SidebarMode::Expanded
                 || !self.device_footer_shown()
                 || self
@@ -160,6 +174,23 @@ impl SheprdWindow {
     }
 
     pub(crate) fn render_region(
+        &mut self,
+        region: Region,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let content = self.region_content(region, window, cx);
+        // A region sits outside the main body, whose root handles Tab and
+        // Escape for the chrome regions (`chrome_focus_key`); without its own
+        // listener, Escape would leave focus in a panel or bar it reached.
+        div()
+            .size_full()
+            .capture_key_down(cx.listener(Self::chrome_focus_key))
+            .child(content)
+            .into_any_element()
+    }
+
+    fn region_content(
         &mut self,
         region: Region,
         window: &mut Window,
@@ -205,7 +236,7 @@ impl SheprdWindow {
                 .child(self.sidebar_header(window, cx))
                 .into_any_element(),
             Region::MenuBar => {
-                self.note_hosted_menu_bar(cx);
+                self.note_hosted(Hosted::MenuBar, cx);
                 if crate::menus::IN_WINDOW && !self.zen_layout() {
                     self.region_root()
                         .child(self.render_application_bar(window, cx))
@@ -225,6 +256,23 @@ impl SheprdWindow {
                 let mut root = root.child(AnyView::from(self.mark_layer.clone()));
                 self.append_overlays(&mut root, window, cx);
                 root.into_any_element()
+            }
+            Region::Panel => {
+                self.note_hosted(Hosted::Panel, cx);
+                // An activity section or a mod app covers the body, and the
+                // panel goes with it, as in the classic window.
+                let slide = (self.activity_section().is_none() && self.mod_app().is_none())
+                    .then(|| self.mod_panel_slide(window, cx))
+                    .flatten();
+                match slide {
+                    Some(slide) => self
+                        .region_root()
+                        .flex()
+                        .justify_end()
+                        .child(slide)
+                        .into_any_element(),
+                    None => Empty.into_any_element(),
+                }
             }
             Region::Sidebar => self.render_sidebar_region(window, cx),
             Region::SidebarTitle if self.activity_bar_leads() => self
@@ -295,32 +343,45 @@ impl SheprdWindow {
 
     /// Notes that the host drew `Region::MenuBar` in the current frame.
     pub(crate) fn note_hosted_menu_bar(&mut self, cx: &mut Context<Self>) {
-        self.hosted_menu_bar_seen.set(true);
-        if !self.hosted_menu_bar {
-            self.hosted_menu_bar = true;
+        self.note_hosted(Hosted::MenuBar, cx);
+    }
+
+    /// Notes that the host drew `region` in the current frame, so the main
+    /// body leaves it to the host from now on.
+    fn note_hosted(&mut self, region: Hosted, cx: &mut Context<Self>) {
+        let (hosted, seen) = region.of(self);
+        seen.set(true);
+        if !*hosted {
+            *hosted = true;
             cx.notify();
         }
     }
 
-    /// Per-frame hosted sweeps: forget chats that left the screen and clear
-    /// `hosted_menu_bar` if a reloaded layout stopped rendering `Region::MenuBar`.
-    pub(super) fn hosted_frame_sweeps(&self, cx: &mut Context<Self>) -> [AnyElement; 2] {
+    /// Per-frame hosted sweeps: forget chats that left the screen, and clear
+    /// `hosted_menu_bar` or `hosted_panel` if a reloaded layout stopped
+    /// rendering `Region::MenuBar` or `Region::Panel`.
+    pub(super) fn hosted_frame_sweeps(&self, cx: &mut Context<Self>) -> [AnyElement; 3] {
         [
             self.chat_turns_sweep(cx).into_any_element(),
-            self.hosted_menu_bar_sweep(cx).into_any_element(),
+            self.hosted_sweep(Hosted::MenuBar, cx).into_any_element(),
+            self.hosted_sweep(Hosted::Panel, cx).into_any_element(),
         ]
     }
 
-    fn hosted_menu_bar_sweep(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let seen = self.hosted_menu_bar_seen.clone();
+    fn hosted_sweep(&self, region: Hosted, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let seen = match region {
+            Hosted::MenuBar => self.hosted_menu_bar_seen.clone(),
+            Hosted::Panel => self.hosted_panel_seen.clone(),
+        };
         let view = cx.entity().downgrade();
         gpui::canvas(
             |_, _, _| {},
             move |_, _, _, cx| {
                 let mounted = seen.replace(false);
                 let _ = view.update(cx, |this, cx| {
-                    if this.hosted_menu_bar != mounted {
-                        this.hosted_menu_bar = mounted;
+                    let (hosted, _) = region.of(this);
+                    if *hosted != mounted {
+                        *hosted = mounted;
                         cx.notify();
                     }
                 });
@@ -375,6 +436,23 @@ impl SheprdWindow {
             root.extend([self.render_menu(window, cx).into_any_element()]);
         }
         root.extend(self.render_tour(window, cx));
+    }
+}
+
+/// A region the main body draws itself until a host mounts it.
+#[derive(Clone, Copy)]
+enum Hosted {
+    MenuBar,
+    Panel,
+}
+
+impl Hosted {
+    /// Whether the host draws it, and whether it did this frame.
+    fn of(self, view: &mut SheprdWindow) -> (&mut bool, &std::cell::Cell<bool>) {
+        match self {
+            Self::MenuBar => (&mut view.hosted_menu_bar, &view.hosted_menu_bar_seen),
+            Self::Panel => (&mut view.hosted_panel, &view.hosted_panel_seen),
+        }
     }
 }
 

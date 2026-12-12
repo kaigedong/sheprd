@@ -124,6 +124,14 @@ struct YouSummaryTests {
         #expect(YouCardDesign.grid.demoResource == "you-card-demo-grid")
     }
 
+    @Test func aCardWithoutItsDesignHeaderWasDrawnClassic() {
+        // Computers from before the designs name none and draw Classic.
+        #expect(YouCardDesign.drawn(nil) == .classic)
+        #expect(YouCardDesign.drawn("receipt") == .receipt)
+        #expect(YouCardDesign.drawn("story") == .story)
+        #expect(YouCardDesign.drawn("poster") == .classic)
+    }
+
     @Test func namesCommandsAndDevices() {
         #expect(YouFormat.commandName("NewWorktree") == "New Worktree")
         #expect(YouFormat.commandName("ToggleSidebar") == "Toggle Sidebar")

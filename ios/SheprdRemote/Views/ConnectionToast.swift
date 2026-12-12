@@ -146,13 +146,15 @@ private struct ConnectionToastHost: ViewModifier {
     @State private var space = ConnectionToastSpace()
 
     func body(content: Content) -> some View {
+        let hasInput = (window?.typing ?? 0) > 0
+        // A chat or terminal may be in the other iPad column. Reserve
+        // space outside navigation so neither toolbar nor input is covered.
         content
             .environment(space)
+            .creationNoticesAbove(when: hasInput)
             .overlay(alignment: .bottom) {
                 VStack(spacing: 0) {
-                    // New workspaces being made share the slot, and stay
-                    // away from chats and terminals as it does.
-                    if (window?.typing ?? 0) == 0 {
+                    if !hasInput {
                         AnnouncementToast()
                         CreationToast()
                     }

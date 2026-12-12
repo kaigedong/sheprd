@@ -8,11 +8,11 @@ use std::io::{BufRead, BufReader, Read, Write};
 pub(super) const MAX_HEADER_BYTES: usize = 16 * 1024;
 /// Maximum number of request headers accepted.
 pub(super) const MAX_HEADERS: usize = 64;
-/// Maximum `POST` body accepted for `/.herdr/send`.
+/// Maximum `POST` body accepted for `/.sheprd/send` (or `/.herdr/send`).
 pub(super) const MAX_POST_BYTES: usize = MAX_MESSAGE_BYTES;
 
 // i18n: data
-const BRIDGE_TAG: &str = r#"<script src="/.herdr/bridge.js"></script>"#;
+const BRIDGE_TAG: &str = r#"<script src="/.sheprd/bridge.js"></script>"#;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Method {
@@ -189,7 +189,7 @@ pub(super) fn from_the_web(
 }
 
 /// Requires `POST` requests to declare `application/json`, preventing simple
-/// cross-origin HTML form submissions from reaching `/.herdr/send`.
+/// cross-origin HTML form submissions from reaching `/.sheprd/send`.
 pub(super) fn is_json_content_type(request: &Request) -> bool {
     let mut values = request.header_values("content-type");
     let Some(value) = values.next() else {
@@ -202,14 +202,14 @@ pub(super) fn is_json_content_type(request: &Request) -> bool {
     media_type.eq_ignore_ascii_case("application/json")
 }
 
-/// Injects `<script src="/.herdr/bridge.js"></script>` into local HTML files so
-/// `window.sheprd` is ready before `/.herdr/kit.js` and the page's own scripts,
+/// Injects `<script src="/.sheprd/bridge.js"></script>` into local HTML files so
+/// `window.sheprd` is ready before `/.sheprd/kit.js` and the page's own scripts,
 /// matching wry's initialization script on macOS and Windows.
 pub(super) fn inject_bridge(html: Vec<u8>) -> Vec<u8> {
     let Ok(text) = std::str::from_utf8(&html) else {
         return html;
     };
-    if text.contains("/.herdr/bridge.js") {
+    if text.contains("/.sheprd/bridge.js") || text.contains("/.herdr/bridge.js") {
         return html;
     }
     let insert_at = find_head_open_end(text)

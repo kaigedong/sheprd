@@ -159,6 +159,9 @@ impl Host {
     /// The prelude every script starts with: strict mode, a `PATH` that finds
     /// user-installed tools in a non-interactive SSH shell, and `herdr_cli`
     /// bound to this host's session, or refusing when it cannot be reached.
+    /// Linuxbrew joins `PATH` only on Linux hosts that have it: where `/home`
+    /// is an autofs mount, each lookup of a missing `/home/linuxbrew` asks the
+    /// automounter for it and floods the host's logs.
     fn prelude(&self) -> String {
         let session = self
             .session
@@ -183,7 +186,7 @@ impl Host {
         format!(
             r#"set -eu
 {home}herdr_linuxbrew=
-case "$(uname -s)" in Linux) herdr_linuxbrew=/home/linuxbrew/.linuxbrew/bin:;; esac
+case "$(uname -s)" in Linux) [ -d /home/linuxbrew/.linuxbrew/bin ] && herdr_linuxbrew=/home/linuxbrew/.linuxbrew/bin:;; esac
 PATH="$HOME/.local/bin:$HOME/.local/share/mise/shims:$HOME/.bun/bin:$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:$herdr_linuxbrew$HOME/.nix-profile/bin:$PATH"
 export PATH
 {herdr_cli}
@@ -814,6 +817,47 @@ mod tests {
             .unwrap(),
             ["sh"]
         );
+    }
+
+    #[test]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    fn linuxbrew_joins_the_path_only_on_linux_hosts_that_have_it() {
+        let linuxbrew = std::path::Path::new("/home/linuxbrew/.linuxbrew/bin").is_dir();
+        for os in ["Darwin", "Linux"] {
+            let home = tempfile::tempdir().unwrap();
+            let bin = home.path().join("bin");
+            std::fs::create_dir_all(&bin).unwrap();
+            let uname = bin.join("uname");
+            std::fs::write(
+                &uname,
+                format!("#!/bin/sh\n: > \"$HOME/probed\"\necho {os}\n"),
+            )
+            .unwrap();
+            std::fs::set_permissions(&uname, std::os::unix::fs::PermissionsExt::from_mode(0o755))
+                .unwrap();
+            let mut host = Host::new(&ConnectTarget::Local).unwrap();
+            // The OS probe runs before the prelude adds ~/.local/bin.
+            let initial_path = format!("{}:/usr/bin:/bin", bin.display());
+            host.env = vec![
+                ("HOME".into(), home.path().to_string_lossy().into_owned()),
+                ("PATH".into(), initial_path.clone()),
+            ];
+            let path = host
+                .capture("printf '%s' \"$PATH\"", &AtomicBool::new(false))
+                .unwrap();
+            assert!(
+                home.path().join("probed").exists(),
+                "{os}: fake uname was skipped"
+            );
+            let path = String::from_utf8(path).unwrap();
+            assert_eq!(
+                path.split(':')
+                    .any(|dir| dir == "/home/linuxbrew/.linuxbrew/bin"),
+                os == "Linux" && linuxbrew,
+                "{os}: {path}"
+            );
+            assert!(path.ends_with(&initial_path), "{os}: {path}");
+        }
     }
 
     /// A local program gets the directories it was looked up in as its

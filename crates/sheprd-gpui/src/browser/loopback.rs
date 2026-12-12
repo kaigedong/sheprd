@@ -3,7 +3,7 @@
 //!
 //! Each opened local file gets an unguessable 256-bit in-memory token at
 //! `/p/<token>/<entry>` that expires when the app quits. `sheprd.send` posts to
-//! `/p/<token>/.herdr/send` and queues a [`PendingResult`] that the user must
+//! `/p/<token>/.sheprd/send` and queues a [`PendingResult`] that the user must
 //! explicitly confirm in Sheprd before anything reaches an agent.
 
 mod http;
@@ -74,7 +74,7 @@ impl Loopback {
         server.register(page)
     }
 
-    /// Updates the served `/.herdr/theme.css` when the window's theme changes.
+    /// Updates the served `/.sheprd/theme.css` when the window's theme changes.
     pub(crate) fn set_theme(&mut self, theme: &crate::config::Theme) {
         let key = kit::theme_key(theme);
         if self.theme_key == key && !self.theme_css.is_empty() {

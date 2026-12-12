@@ -36,7 +36,7 @@ class CreationTrackerTests {
     fun `older host keeps the issue link on the phone only`() = runTest {
         val issue = NewWorkspaceRequest.IssueTask("luma/atlas", 42, "0".repeat(32))
         val tracker = tracker(statuses = ArrayDeque())
-        assertTrue(tracker.start("mac", request, origin = "", issue = issue))
+        assertTrue(tracker.start("mac", request, origin = null, issue = issue))
         val item = tracker.items.value.single()
         assertEquals(null, item.request.task)
         assertEquals(issue, item.issue)
@@ -54,10 +54,12 @@ class CreationTrackerTests {
             },
             statuses = ArrayDeque(listOf({ CreationStatus("done", created = Created(workspace = "w", pane = "p")) })),
         )
-        assertTrue(tracker.start("mac", request.copy(task = task), origin = ""))
+        assertTrue(tracker.start("mac", request.copy(task = task), origin = null))
         assertEquals(task.creationId, tracker.items.value.single().remote)
         advanceTimeBy(501L)
         assertTrue(tracker.items.value.single().outcome is CreationOutcome.Ready)
+        assertEquals(task, tracker.items.value.single().issue)
+        assertFalse(tracker.items.value.single().shouldOpen("HOME", sheetShown = false))
         assertEquals(1, posts)
     }
 
@@ -82,6 +84,37 @@ class CreationTrackerTests {
         val ready = tracker.items.value.single().outcome as CreationOutcome.Ready
         assertEquals("p1", ready.created.pane)
         assertFalse(tracker.items.value.single().offered)
+    }
+
+    @Test
+    fun `background stays manual through retry even on the same screen`() = runTest {
+        val created = Created(workspace = "w", pane = "p")
+        val statuses = ArrayDeque<() -> CreationStatus>(
+            listOf({ CreationStatus("failed", error = "busy") }, { CreationStatus("done", created = created) }),
+        )
+        val tracker = tracker(statuses = statuses)
+        var remembered = false
+        tracker.start("mac", request, origin = null) { remembered = true }
+        advanceTimeBy(501L)
+        tracker.retry(tracker.items.value.single().id, "HOME")
+        advanceTimeBy(501L)
+        val ready = tracker.items.value.single()
+        assertTrue(remembered)
+        assertEquals(CreationOutcome.Ready(created), ready.outcome)
+        assertFalse(ready.shouldOpen("HOME", sheetShown = false))
+        tracker.offer(ready.id, created)
+        advanceTimeBy(1_001L)
+        assertTrue(tracker.items.value.isEmpty())
+    }
+
+    @Test
+    fun `an older computer can offer a background workspace before its pane is ready`() = runTest {
+        val tracker = tracker(statuses = ArrayDeque())
+        val created = Created(workspace = "w")
+        tracker.made("mac", request, origin = null, created = created)
+        val item = tracker.items.value.single()
+        assertEquals(CreationOutcome.Ready(created), item.outcome)
+        assertFalse(item.shouldOpen("", sheetShown = false))
     }
 
     @Test
@@ -232,7 +265,9 @@ class CreationTrackerTests {
         tracker.made("mac", request, "HOME", Created(pane = "p1"))
         val item = tracker.items.value.single()
         assertEquals(CreationOutcome.Ready(Created(pane = "p1")), item.outcome)
-        assertEquals("HOME", item.origin)
+        assertTrue(item.shouldOpen("HOME", sheetShown = false))
+        assertFalse(item.shouldOpen("HOME", sheetShown = true))
+        assertFalse(item.shouldOpen("WORKSPACES", sheetShown = false))
         assertFalse(item.offered)
     }
 }

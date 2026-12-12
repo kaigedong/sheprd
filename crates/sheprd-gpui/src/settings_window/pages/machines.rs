@@ -418,7 +418,10 @@ impl SettingsWindow {
             Self::save_machine_image,
         );
         let capabilities = listing.capabilities();
-        let has_guide = listing.guest.os == machine::metadata::GuestOs::Macos;
+        let has_guide = matches!(
+            listing.guest.os,
+            machine::metadata::GuestOs::Macos | machine::metadata::GuestOs::Linux
+        );
         let row = div().flex().flex_row().gap(px(6.));
         match (status, listing.saved) {
             (Status::Running, _) => row

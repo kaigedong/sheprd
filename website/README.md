@@ -33,8 +33,9 @@ To deploy by hand, run `just site-deploy` from a clean checkout of a commit on
 `origin/main`. It does what the workflow's `deploy` job does: generates the
 docs in a throwaway venv, then runs the command above against the sheprd.org
 project. Never run that `netlify deploy` alone: without the generated
-`site/docs/`, production loses <https://sheprd.org/docs/>. The recipe needs the
-`netlify` CLI, logged in with `netlify login` or given `NETLIFY_AUTH_TOKEN`
+`site/docs/`, production loses <https://sheprd.org/docs/>. The recipe needs OpenSSL 3 on PATH to verify both signed
+mobile feeds from production and the `netlify` CLI, logged in with
+`netlify login` or given `NETLIFY_AUTH_TOKEN`
 (`NETLIFY_SITE_ID` overrides the project). `--dry-run` does everything but the
 upload; `--allow-unpublished` deploys a dirty tree or a commit not on
 `origin/main`.
@@ -51,7 +52,10 @@ If `sign-relays` fails, for instance when the `relays` environment lacks
 `RELAYS_SIGNING_KEY`, the workflow still deploys the site, without
 `relays.json.sig`, and the run stays red. Clients then take the list through
 the committed `relays.json.asc`; fix the job and rerun the workflow to publish
-the signature.
+the signature. Manual deploys and CI deploys where feed generation or signing
+failed reuse the current production changelogs. If either signed file cannot
+be downloaded and verified, the deploy stops before upload. Run the website
+workflow to publish fresh signed notes.
 
 `herdrui/` is the separate Cloudflare Worker for herdrui.dev, and is not
 published by Netlify; see [`herdrui/README.md`](herdrui/README.md).
@@ -113,3 +117,38 @@ python3 -m http.server -d website/site 8000   # then open /docs/
 
 `docs.py --check` builds nothing and only reports problems; CI runs it and
 `tools/test_docs.py`.
+
+## Mobile changelogs
+
+Settings → Version reads `/ios-changelog.json.signed` or
+`/android-changelog.json.signed` on demand. Each file starts with a 64-byte
+Ed25519 signature over `sheprd-ios-changelog-v1` or `sheprd-android-changelog-v1`,
+a newline and the remaining JSON bytes. Only the protected `sign-relays` job
+uses the site key. Both apps verify downloads and cached files with the
+compiled-in public key before displaying plain text. Failed refreshes leave
+the last verified copy available offline. The adjacent `.json` files are
+for inspection.
+
+After TestFlight upload or Android publication, a separate job dispatches
+`site.yml` on main. The site generates both feeds before deploying, including
+on manual deployments. To preview locally with full history and tags, run
+`python3 -B website/tools/mobile_changelog.py website/site` from the repository
+root. Run `python3 -B site/tests/test_mobile_changelog.py` for offline tests.
+
+**When promoting a build to production**, prepend a record to the platform's
+array in [mobile-releases.json](mobile-releases.json). Use the store version
+(`version`), numeric build as a string (`build`), full main commit SHA
+(`source`) and publication day (`date`, YYYY-MM-DD). Use the TestFlight notes'
+Source line or the Android prerelease tag to find the commit. The original
+iOS 1.0 build is from [upload 45743826193](https://github.com/sheprd-labs/sheprd/actions/runs/45743826193).
+Without a date the source commit's day is shown. A store promotion does not
+create a Git tag automatically. Merging the record refreshes the site,
+including on phones running the same binary that was promoted.
+
+The generator shows up to 20 production releases. It collects platform
+changes since the preceding production commit, using TestFlight's subject
+parser. All later beta changes appear once, newest first. Counts use distinct
+main sources from Android APK tags or the last 1,000 successful iOS workflow
+runs. For the latest 1,000 runs of any status, successful TestFlight upload
+jobs also count even when a later job fails or is cancelled. Local uploads
+and reruns of one source do not increase the count.

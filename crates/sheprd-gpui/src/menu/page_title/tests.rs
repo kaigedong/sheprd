@@ -45,6 +45,7 @@ fn every_page_title_is_a_message_under_en_xa() {
             Page::Checkpoints,
             Page::CodeSearch,
             Page::ConfirmClose,
+            Page::ContinueShare,
             Page::DeviceRoute,
             Page::Devices,
             Page::DeviceTheme,

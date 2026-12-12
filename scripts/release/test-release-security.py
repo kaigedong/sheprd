@@ -58,8 +58,14 @@ class ReleaseTargets(unittest.TestCase):
                       jobs["checks-passed"])
         self.assertIn('test "$RESULT" = success && test "$SOURCE" = success || exit 1', jobs["checks-passed"])
         self.assertIn("SOURCE: ${{ needs.source-checks.result }}", jobs["checks-passed"])
-        self.assertIn('test "$CODE" = false && test "$RESULT" = skipped && test "$SOURCE" = skipped && test "$WINDOWS" = skipped', jobs["checks-passed"])
-        for name in ("source-checks", "checks", "windows", "build"):
+        self.assertIn('test "$CODE" = false && test "$RESULT" = skipped && test "$WINDOWS" = skipped', jobs["checks-passed"])
+        # Scripts alone run the source and script checks, which then must pass.
+        self.assertIn("SCRIPTS: ${{ needs.commits.outputs.scripts }}", jobs["checks-passed"])
+        self.assertIn('if [ "$SCRIPTS" = true ]; then\n'
+                      '              test "$SOURCE" = success || exit 1\n', jobs["checks-passed"])
+        self.assertIn('test "$SCRIPTS" = false && test "$SOURCE" = skipped || exit 1', jobs["checks-passed"])
+        self.assertIn("needs.commits.outputs.scripts == 'true'", jobs["source-checks"])
+        for name in ("checks", "windows", "build"):
             self.assertIn("needs.commits.outputs.code == 'true'", jobs[name])
         # Pull requests may run Linux alone (scripts/ci-scope.py); main and the
         # merge queue must run every platform, which the gate checks itself

@@ -108,6 +108,9 @@ pub(crate) struct CoreTerminalView {
     /// Cached cell painter invalidated only when painted terminal state changes.
     cells: Entity<cells::CellsView>,
     copy_mode: Option<copy_mode::CopyModeState>,
+    /// A chat covers the pane: its cells and ground are not painted, so on
+    /// macOS a page in the chat shows from beneath the window's drawing.
+    covered: bool,
     /// The history read whose text goes to the clipboard.
     copying: Option<history::Reading>,
     /// The selection whose copy landed, to be said on the next poll.
@@ -233,6 +236,7 @@ impl CoreTerminalView {
             bounds: None,
             cells,
             copy_mode: None,
+            covered: false,
             copying: None,
             copied: None,
             dropped: std::cell::Cell::new(false),
@@ -397,6 +401,17 @@ impl CoreTerminalView {
     /// render, which follows the window's, so it needs no notify.
     pub(crate) fn set_pane(&mut self, pane: Option<PaneLook>) {
         self.pane = pane;
+    }
+
+    /// Whether a chat covers the whole view; read by this frame's render,
+    /// as [`Self::set_pane`] is.
+    pub(crate) fn set_covered(&mut self, covered: bool) {
+        self.covered = covered;
+    }
+
+    #[cfg(test)]
+    pub(crate) fn covered(&self) -> bool {
+        self.covered
     }
 
     /// The frame to paint: a veiled pane's with its cursor hidden.
@@ -731,15 +746,17 @@ impl Render for CoreTerminalView {
             .min_h_0()
             .min_w_0()
             .overflow_hidden()
-            .child(
-                self.cells.clone().cached(
-                    StyleRefinement::default()
-                        .absolute()
-                        .top_0()
-                        .left_0()
-                        .size_full(),
-                ),
-            )
+            .when(!self.covered, |body| {
+                body.child(
+                    self.cells.clone().cached(
+                        StyleRefinement::default()
+                            .absolute()
+                            .top_0()
+                            .left_0()
+                            .size_full(),
+                    ),
+                )
+            })
             .child(
                 canvas(
                     move |bounds, _, cx| fitting.update(cx, |view, _| view.fit(bounds)),
@@ -804,7 +821,7 @@ impl Render for CoreTerminalView {
             .min_h_0()
             .min_w_0()
             .size_full()
-            .bg(self.look.background)
+            .when(!self.covered, |root| root.bg(self.look.background))
             // A hand marks the verified link a click opens.
             .when(on_link, |root| root.cursor_pointer())
             .when_some(pane, |root, pane| {

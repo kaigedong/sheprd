@@ -15,6 +15,8 @@ final class Fleet {
     struct Machine: Identifiable {
         var computer: Computer
         var status: LinkStatus = .connecting
+        /// Changes even when a reconnect reaches the same address.
+        var connectionID: UUID?
         var lastKnownStatus: LinkStatus?
         var home: Home?
         /// `home` came from the cache and the link has not refreshed it.
@@ -882,14 +884,11 @@ final class Fleet {
             // A race is over once the link is up or down: the addresses
             // still trying lost to the winner, which may then have failed.
             if status != .connecting, attempts[device]?.byOrigin.values.contains(.trying) == true { attempts[device]?.settle() }
-            if case .online = status {
+            if case let .online(origin) = status {
+                machines[index].connectionID = UUID()
                 onOnline?(machines[index].computer)
                 reportFailures(of: device)
-            }
-            // Over a path it already trusts, the phone learns the
-            // computer's relays and sends its keys for them; through a
-            // relay, it only refreshes their order and labels.
-            if case let .online(origin) = status {
+                // Learn relays directly, only refresh their order and labels through a relay.
                 enrollRelay(device, direct: origin != relayOrigins[device])
             }
             // A computer out of reach may be reached through another.

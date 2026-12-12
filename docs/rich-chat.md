@@ -793,7 +793,7 @@ card. Linux under Wayland cannot show pages inside the window, so there
 the app quits.
 
 A page that loads by itself has no network: a content security policy keeps
-it to inline code, `data:` and `blob:` URLs, and the `/.herdr/` kit, and it
+it to inline code, `data:` and `blob:` URLs, and the `/.sheprd/` kit, and it
 cannot navigate away from its own page, so it reaches no host nobody chose.
 **Show page** and **Render webpage** load a page with network, as a local
 browser tab gets. A live page starts 420 points tall, then fits its content between 96 and 900
@@ -1081,6 +1081,13 @@ differences:
 The phone web app draws neither, so `phone.md` does not mention them and only
 `phone-app.md`, which follows it for the iPhone and iPad app, does.
 
+A [shared session's web page](session-sharing/implementation.md) draws sizes,
+bubble effects, interaction cards, action buttons, and the latest reply's
+suggested next messages, and plays screen effects and wizz for replies that
+arrive while a guest watches. Its buttons copy their links rather than open
+them, and its sign-in, code, and secret cards leave out what only the owner
+should see.
+
 In the iPhone and iPad app and the desktop chat, an agent's answer may also
 link a screen of its own computer, so the person opens a workspace, worktree,
 tab, or agent the agent just made with a tap or a click: `sheprd://workspace/WORKSPACE`,
@@ -1151,6 +1158,31 @@ plan](ios-app-plan.md#notifications-exactly)). `more` is dropped before
 notification, so the other suggestions take whatever buttons the main
 suggestion, Reply, and Open PR leave.
 
+#### Suggesting a text shortcut
+
+A suggestion may name one of the person's [text shortcuts](#messages-and-controls)
+instead of spelling a message out, as `::next shortcut:ID`. Its chip shows
+the shortcut's title and sends its whole text, so a long prompt the person
+keeps for a recurring step fits in one tap. Sending it counts as a use, as
+picking it from the composer does, so the shortcuts the person sends from
+suggestions rise in the list the agent hears next.
+
+- The desktop app, the iPhone and iPad app, and the Android app send the
+  shortcuts they show this way with each prompt, in the origin's
+  `shortcuts`: each one's `id` and `title`, never its text, pinned first and
+  then most used, ten at most (`sheprd_chat_protocol::shortcut_hint`). The
+  daemon keeps a phone's list, bounded, as it keeps `suggests`.
+- The agent's note lists them in a `<shortcuts>` block with the first
+  prompt that carries them, and again only when the list changes; a prompt
+  from a device that sends none after one that did says to write each
+  `::next` in words. `sheprd chat shortcuts --json` gives the agent each
+  one's text when it wants to read it.
+- `ID` is 1 to 64 letters, digits, `-`, `_`, or `.`. A client that holds no
+  shortcut with that id leaves the suggestion out.
+- A finished turn's push replaces a shortcut suggestion with the
+  shortcut's text from the daemon's copy, and drops it when the daemon holds
+  no such shortcut or its text is longer than a suggestion may be.
+
 ### Action buttons
 
 When a reply hands the person something to open, such as an over-the-air
@@ -1177,6 +1209,13 @@ the apps mirror it:
   spaces or parentheses and is at most 2,048 bytes. Any other line shows as
   written.
 - A reply draws at most 8 buttons; later button lines show as links.
+- A link that stops working at a known time ends with its expiry in UTC,
+  right after the `)`:
+  `::button[Install with OTA](https://example.com/ota/abc){expires=2026-12-11T18:42:00Z}`.
+  From then on the button draws muted with a dashed outline and opens
+  nothing, on every client, without the reply changing. Any other suffix
+  makes the line show as written. `sheprd phone share` prints such a line
+  for an app's install link, which the relay closes an hour later.
 - A destination the client would not open from prose shows as a link, not a
   button: the web app opens only `http(s)` and `mailto:`.
 
@@ -1267,6 +1306,9 @@ agent for a `::next` line when the next message is obvious. It goes with
 every such message, since the person may switch to a client without the
 button at any message. An older client omits the field and its agent is
 never asked.
+When that origin also names the person's text shortcuts, the note follows
+`suggest.md` with a `<shortcuts>` block listing them, once and again when
+the list changes, so the agent can [suggest one](#suggesting-a-text-shortcut).
 The transcript shows only the person's words, and keeps what went ahead of
 them in the user entry's optional `note`: the note and, on a live prompt, a
 handed-over conversation; on a replay or a restored log, the note alone. The
@@ -1301,10 +1343,13 @@ chat](#moving-a-terminal-agent-into-a-chat)): its earlier messages were
 written in a terminal, and the block tells it that it now runs in a chat. A
 restored chat learns from the notes it replays what the agent last heard.
 
-The block asks the agent, when the person wants another agent started, in
-a new workspace, tab, or worktree, to start a chat like this one with
-`sheprd chat new --pane PANE`, not the agent's terminal command. Run from a
-chat, with no agent named, the app starts the caller's own agent, and when
+For a new space in the same checkout the block tells the agent to use
+`sheprd chat new --new-space NAME --json`. This starts ACP as the first and
+only tab in the background and returns the workspace and pane IDs. An
+explicit `sheprd space create` starts a shell. Following that with
+`sheprd chat new --pane PANE` adds a second tab.
+
+Run from a chat, with no agent named, the app starts the caller's own agent, and when
 the agent is the caller's own it copies the chat's settings
 (`sheprd_chat_protocol::Settings`: the model, its settings, the thinking level,
 the mode, and auto-accepting) into the new tab's environment as

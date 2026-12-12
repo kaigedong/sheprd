@@ -50,8 +50,9 @@ and scripts list require the full binary on the host.
 namespace is independent of browser requests. Requests are limited to 4 KiB,
 replies to 16 KiB, and a window retains at most eight pending requests.
 The shim bounds each core read to 1 MiB and ten seconds while streaming.
-It waits at most 30 seconds overall (120 seconds for `worktree create --yes`,
-which the window answers only after Git), prints one answer, and removes its own
+It waits at most 30 seconds overall, 120 seconds for `worktree create --yes`,
+or 600 seconds when that creation also starts a chat with `--agent` and waits
+for worktree setup and prompt delivery. It prints one answer and removes its own
 request/reply labels on completion or cancellation. It never retries work.
 
 A new or replaced connection ignores the first list requested after that

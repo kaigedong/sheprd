@@ -672,7 +672,7 @@ fn send_to_existing_chat(
         let Some(pane) = view.chats.pane_mut(pane_id) else {
             return not_found(format!("Chat {pane_id} is no longer open"));
         };
-        let origin = Some(pane.target.origin());
+        let origin = Some(pane.target.origin(cx));
         if let Err(error) = pane.send(Command::Prompt {
             text: prompt,
             attachments,
@@ -895,7 +895,7 @@ fn try_deliver_to_new_chat(
             }
         }
         let pane_id = pane.target.pane_id.clone();
-        let origin = Some(pane.target.origin());
+        let origin = Some(pane.target.origin(cx));
         if let Err(error) = pane.send(Command::Prompt {
             text: prompt,
             attachments: resolved,

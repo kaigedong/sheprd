@@ -17,6 +17,7 @@ MAX_TAB_IDS = 64
 # dialog answers once Git is done, as the full CLI waits for it.
 WAIT = 30
 CREATE_WAIT = 120
+CHAT_CREATE_WAIT = 600
 BACKENDS = ("herdr", "herdr-core", "tmux", "t3code")
 EXIT = {"usage": 2, "invalid_url": 2, "not_found": 5, "workspace_not_found": 5,
         "no_window": 5, "window_busy": 6, "busy": 6, "tab_limit": 6,
@@ -113,6 +114,7 @@ def parse(arguments):
         raise Unsupported("This command needs the full Sheprd CLI binary on the host")
     if family == "worktree":
         verb = args.pop(0) if args else "status"
+        agent, prompt = None, None
         base, backend, cwd, yes = None, None, None, False
         if verb == "create":
             rest, iterator = [], iter(args)
@@ -130,6 +132,14 @@ def parse(arguments):
                     backend = next(iterator, "") if arg == "--backend" else arg.split("=", 1)[1]
                     if backend not in BACKENDS:
                         raise ValueError("--backend needs one of " + ", ".join(BACKENDS))
+                elif arg == "--agent" or arg.startswith("--agent="):
+                    agent = next(iterator, "") if arg == "--agent" else arg.split("=", 1)[1]
+                    if not agent:
+                        raise ValueError("--agent needs a chat agent")
+                elif arg == "--prompt" or arg.startswith("--prompt="):
+                    prompt = next(iterator, "") if arg == "--prompt" else arg.split("=", 1)[1]
+                    if not prompt.strip() or len(prompt.encode()) > 16384:
+                        raise ValueError("--prompt needs text up to 16 KiB")
                 elif arg == "--yes":
                     yes = True
                 elif arg.startswith("-"):
@@ -139,6 +149,12 @@ def parse(arguments):
             args = rest
         if verb == "create" and len(args) <= 1:
             operation = {"op": "kept_create", "branch": args[0] if args else None}
+            if agent is not None:
+                operation["agent"] = agent
+            if prompt is not None:
+                if agent is None:
+                    raise ValueError("--prompt needs --agent")
+                operation["prompt"] = prompt
             if base is not None:
                 operation["base"] = base
             if cwd is not None:
@@ -364,13 +380,19 @@ def output(response, as_json):
     return 4 if nothing else 0
 
 
+def wait_seconds(operation):
+    if not operation.get("yes"):
+        return WAIT
+    return CHAT_CREATE_WAIT if operation.get("agent") else CREATE_WAIT
+
+
 def run(arguments):
     if "--help" in arguments or "-h" in arguments:
         print("""Remote Herdr 2 work and tab commands [--json] [--window ID]:
   tab [list]                                   (scoped to this workspace and host)
   tab close-finished [ID...] [--dry-run]       (closes only definitively finished tabs)
   worktree [status|mute|unmute|list|open|delete]
-  worktree create [BRANCH] [--base REF] [--cwd DIR] [--backend NAME] [--yes]
+  worktree create [BRANCH] [--base REF] [--cwd DIR] [--backend NAME] [--agent NAME [--prompt TEXT]] [--yes]
                                                (--yes creates without the dialog;
                                                --cwd picks another repository)
   notes [list|get|set TEXT|clear]              (list is restricted to this host)
@@ -381,7 +403,7 @@ def run(arguments):
   teleport --to HOST
   fan-out PROMPT [--agent KIND[:COUNT]]...
 Dialogs only prepare work; confirm in Sheprd. A request waits at most 30s,
-or 120s for worktree create --yes.
+120s for worktree create --yes, or 600s with --agent.
 After timeout or cancellation check the app before retrying: no retry is sent.
 Requires python3 and a window driving this terminal on its saved host.
 Checkpoint reads/diffs and scripts list need the full CLI on this host.""")
@@ -401,8 +423,7 @@ Checkpoint reads/diffs and scripts list need the full CLI on this host.""")
     nonce = secrets.token_hex(16)
     key, reply = "sheprd-work-" + nonce, "sheprd-work-reply-" + nonce
     claim = "sheprd-work-claim-" + nonce
-    creating = json.loads(request)["operation"].get("yes", False)
-    deadline = time.monotonic() + (CREATE_WAIT if creating else WAIT)
+    deadline = time.monotonic() + wait_seconds(json.loads(request)["operation"])
 
     def call(*args, cleanup=False):
         command = [core, *args]

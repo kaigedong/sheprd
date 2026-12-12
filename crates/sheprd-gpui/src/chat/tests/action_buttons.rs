@@ -185,3 +185,20 @@ fn an_ssh_chats_file_button_reads_as_inert_text(cx: &mut gpui::TestAppContext) {
     cx.run_until_parked();
     assert_eq!(cx.opened_url().as_deref(), Some("https://example.com/"));
 }
+
+#[test]
+fn a_button_keeps_when_its_link_expires() {
+    let (prepared, _) = visual::message(
+        "::button[Install](https://x.test/ota){expires=2026-12-11T18:42:05Z}\n::button[Open](https://y.test)",
+    );
+    let Body::Message(parts) = &*prepared.body(EntryId(1)).unwrap() else {
+        panic!("not a message");
+    };
+    let Some(Part::Buttons(row)) = parts.first() else {
+        panic!("no button row: {parts:?}");
+    };
+    let expiries: Vec<_> = row.iter().map(|button| button.expires).collect();
+    assert_eq!(expiries, [Some(1_797_014_525), None]);
+    // A copy of the message holds the plain link, without the expiry.
+    assert_eq!(row[0].markdown(), "[Install](https://x.test/ota)");
+}

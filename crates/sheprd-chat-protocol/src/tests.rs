@@ -30,6 +30,7 @@ mod rail;
 mod revisions;
 mod sent_notes;
 mod settings;
+mod shortcut_hints;
 mod standing;
 mod switch;
 mod threads;

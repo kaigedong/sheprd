@@ -88,6 +88,33 @@ invitation envelope, admission proof encoding, relay challenge, hybrid tunnel,
 read schema and transcript reducer with the native implementation. The browser
 renders user, agent and opt-in tool text with an inert Markdown subset.
 
+An agent's reply also shows what a Sheprd chat draws beyond Markdown
+([Rich chat](../rich-chat.md#text-size-and-effects)). The worker reads each
+reply with the guest's `rich` module, which applies the shared
+`sheprd_chat_protocol` rules for directives, suggested next messages and
+action buttons, and `rich.js` draws the result: text sizes, bubble effects,
+interaction cards, button rows, and the latest reply's suggested next
+messages. Screen effects and wizz play only for replies that arrive while the
+guest watches; a page joined, paged back, or reconnected shows them at rest,
+and reduced motion stops them. A guest only watches, so suggestions and a
+question's choices are not actions, and a button shows its label and host and
+copies its link rather than opening it; one past its expiry draws muted and
+does nothing. Sign-in, one-time code, and secret
+cards keep their title and prose but never carry their link, code, key, or
+destination to the page.
+
+**Continue in Sheprd** in the page's header opens
+`sheprd://share?link=…` with the whole link, fragment included. To offer it
+after Join, the page keeps its own copy of the link in memory, and drops it
+once the link is revoked, expires, fails, or the page goes away. Sheprd reads
+the conversation itself with `sheprd-remote-control share-open`, which takes the
+link on standard input and joins as another guest, so the owner's viewer count
+includes it while it reads. If the page is still in front 1.5 seconds after the
+click, it says where to get Sheprd. On Windows and Linux the browser passes the link
+as a process argument, which other accounts can list, so a link that would
+start the app starts a fresh copy without arguments instead, hands it the
+link over the control socket, and exits.
+
 For local acceptance, install Python Playwright and its Chromium browser, then
 run `python scripts/test-share-viewer.py` from the repository root. Set
 `CHROMIUM` to use an existing Chromium executable. The fixture uses temporary

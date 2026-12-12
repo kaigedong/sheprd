@@ -228,34 +228,38 @@ impl SheprdWindow {
     /// which Herdr would never list: a new tab there, or a split of one of
     /// its tabs. Says so when it would.
     pub(super) fn refuse_herdr_app(&mut self, purpose: &Purpose, cx: &gpui::App) -> bool {
-        let refused = match purpose {
-            Purpose::Tab { workspace, .. } => is_herdr_app(workspace),
-            Purpose::Split { tab, .. } => is_herdr_app_tab(*tab, cx),
+        let space = match purpose {
+            Purpose::Tab { workspace, .. } => Some(workspace.clone()).filter(|id| is_herdr_app(id)),
+            Purpose::Split { tab, .. } => external_space(*tab, cx),
         };
-        if refused {
-            self.core_terminals.herdr_app_refused = true;
+        if let Some(space) = &space {
+            self.core_terminals.herdr_app_refused = Some(owner(space));
         }
-        refused
+        space.is_some()
     }
 
     /// Whether `tab` is one of Herdr's; says so when it is, as a change to
     /// it was asked for.
     pub(super) fn refuse_herdr_app_tab(&mut self, tab: TabId, cx: &mut Context<Self>) -> bool {
-        let refused = is_herdr_app_tab(tab, cx);
-        if refused {
-            self.show_flash(Flash::warning(fl!("core-terminals-herdr-app-owned")), cx);
-        }
-        refused
+        let Some(space) = external_space(tab, cx) else {
+            return false;
+        };
+        let text = match owner(&space) {
+            Owner::Herdr => fl!("core-terminals-herdr-app-owned"),
+            Owner::T3 => fl!("core-terminals-t3-owned"),
+        };
+        self.show_flash(Flash::warning(text), cx);
+        true
     }
 
     /// Says once that a change to one of Herdr's spaces was refused.
     pub(super) fn flash_herdr_app_refused(&mut self, cx: &mut Context<Self>) {
-        if std::mem::take(&mut self.core_terminals.herdr_app_refused) {
-            self.show_flash(
-                Flash::warning(fl!("core-terminals-herdr-app-read-only")),
-                cx,
-            );
-        }
+        let text = match self.core_terminals.herdr_app_refused.take() {
+            Some(Owner::Herdr) => fl!("core-terminals-herdr-app-read-only"),
+            Some(Owner::T3) => fl!("core-terminals-t3-read-only"),
+            None => return,
+        };
+        self.show_flash(Flash::warning(text), cx);
     }
 }
 
@@ -292,9 +296,31 @@ fn mirror(state: &mut HostRead, scope: &Scope, cx: &mut gpui::App) -> bool {
 
 /// Whether `tab` is one of the Herdr desktop app's.
 pub(super) fn is_herdr_app_tab(tab: TabId, cx: &gpui::App) -> bool {
+    external_space(tab, cx).is_some()
+}
+
+/// The store id of the externally owned space or tab `tab` mirrors.
+fn external_space(tab: TabId, cx: &gpui::App) -> Option<String> {
     (cx.try_global::<Store>())
         .and_then(|store| store.get(tab))
-        .is_some_and(crate::browser::Tab::is_herdr_app)
+        .filter(|tab| tab.is_herdr_app())
+        .and_then(|tab| tab.space.clone())
+}
+
+/// Who owns a mirrored space, to name in a refusal.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Owner {
+    /// The Herdr desktop app, or a Rex server.
+    Herdr,
+    T3,
+}
+
+fn owner(id: &str) -> Owner {
+    if crate::browser::is_t3(id) {
+        Owner::T3
+    } else {
+        Owner::Herdr
+    }
 }
 
 /// Reads on a worker thread of its own, as the window's other herdr-core

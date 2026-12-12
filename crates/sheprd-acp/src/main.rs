@@ -10,6 +10,7 @@ mod claude;
 mod cli;
 mod codex;
 mod context;
+mod credit;
 mod display;
 mod error;
 mod files;

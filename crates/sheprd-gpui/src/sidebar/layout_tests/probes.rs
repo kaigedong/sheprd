@@ -4,18 +4,19 @@ use super::*;
 fn native_child_probe_reports_geometry_and_glyph_failures_without_panicking() {
     use crate::config::{Density, LayoutMode, Style};
     // Rounded rows move content in by the highlight's inset, the density's
-    // gap, on both edges.
+    // gap, on both edges. Worktrees step in as far as the default sidebar
+    // width allows.
     for (mode, left, width) in [
-        (LayoutMode::from(Density::Comfortable), 56., 163.),
-        (LayoutMode::from(Density::Normal), 44., 179.),
-        (LayoutMode::from(Density::Compact), 38., 187.),
+        (LayoutMode::from(Density::Comfortable), 49., 170.),
+        (LayoutMode::from(Density::Normal), 40., 183.),
+        (LayoutMode::from(Density::Compact), 34., 191.),
         (
             LayoutMode::new(Density::Comfortable, Style::Rounded),
-            64.,
-            147.,
+            57.,
+            154.,
         ),
-        (LayoutMode::new(Density::Normal, Style::Rounded), 50., 167.),
-        (LayoutMode::new(Density::Compact, Style::Rounded), 42., 179.),
+        (LayoutMode::new(Density::Normal, Style::Rounded), 46., 171.),
+        (LayoutMode::new(Density::Compact, Style::Rounded), 38., 183.),
     ] {
         let bounds = Bounds::new(point(px(left), px(100.)), size(px(width), px(16.)));
         let mut probe = PaintedText {

@@ -64,18 +64,22 @@ fn without_tags_the_list_is_as_it_was(cx: &mut gpui::TestAppContext) {
 }
 
 #[gpui::test]
-fn devices_list_in_sections_with_untagged_last(cx: &mut gpui::TestAppContext) {
+fn local_s_section_leads_then_the_rest_with_untagged_last(cx: &mut gpui::TestAppContext) {
     let (view, cx) = grouped_window(
         cx,
-        &[("ssh:a", &["work"]), ("ssh:c", &["personal", "work"])],
+        &[
+            ("local", &["work"]),
+            ("ssh:a", &["work"]),
+            ("ssh:c", &["personal", "work"]),
+        ],
     );
-    assert_eq!(listed(&view, cx), ["ssh:c", "ssh:a", "local", "ssh:b"]);
+    assert_eq!(listed(&view, cx), ["local", "ssh:a", "ssh:c", "ssh:b"]);
     let top =
         |cx: &mut gpui::VisualTestContext, selector| cx.debug_bounds(selector).unwrap().origin.y;
     let personal = top(cx, "device-tag-section-personal");
     let work = top(cx, "device-tag-section-work");
     let untagged = top(cx, "device-tag-section-");
-    assert!(personal < work && work < untagged);
+    assert!(work < personal && personal < untagged);
     // The list scrolled to the device on screen; the switch stays above it.
     assert!(top(cx, "device-tag-switch") < untagged);
 }
@@ -93,8 +97,8 @@ fn the_switch_narrows_the_list_and_keeps_the_device_on_screen(cx: &mut gpui::Tes
         view.read_with(cx, |view, _| view.device_tag_filter.clone()),
         Some("work".to_owned())
     );
-    // Local is on screen, so it stays, under its own section.
-    assert_eq!(listed(&view, cx), ["ssh:a", "ssh:c", "local"]);
+    // Local is on screen, so it stays, under its own section, which leads.
+    assert_eq!(listed(&view, cx), ["local", "ssh:a", "ssh:c"]);
     assert!(cx.debug_bounds("device-tag-section-personal").is_none());
 
     let all = cx.debug_bounds("device-tag-segment-").unwrap().center();
@@ -122,12 +126,20 @@ fn stepping_through_workspaces_follows_the_sections(cx: &mut gpui::TestAppContex
             .map(|index| view.endpoints[index].id.clone())
             .collect::<Vec<_>>()
     });
-    assert_eq!(hosts, ["ssh:c", "ssh:a", "local", "ssh:b"]);
+    // Local's section, Untagged here, leads.
+    assert_eq!(hosts, ["local", "ssh:b", "ssh:c", "ssh:a"]);
 }
 
 #[gpui::test]
 fn a_section_folds_and_unfolds_from_its_heading(cx: &mut gpui::TestAppContext) {
-    let (view, cx) = grouped_window(cx, &[("ssh:a", &["work"]), ("ssh:c", &["Work"])]);
+    let (view, cx) = grouped_window(
+        cx,
+        &[
+            ("local", &["work"]),
+            ("ssh:a", &["work"]),
+            ("ssh:c", &["Work"]),
+        ],
+    );
     // The list scrolled to the device on screen, past this heading.
     view.update(cx, |view, _| {
         view.sidebar_scroll[0].set_offset(gpui::Point::default())

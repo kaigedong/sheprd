@@ -37,6 +37,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.FolderOpen
+import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -83,7 +84,6 @@ import org.sheprd.model.Home
 import org.sheprd.model.NewOptions
 import org.sheprd.model.NewProjectRequest
 import org.sheprd.model.NewWorkspaceRequest
-import org.sheprd.model.PaneKey
 import org.sheprd.remote.system.prepareSharedImage
 import org.sheprd.remote.ui.chat.ClipboardPictures
 import org.sheprd.model.RecentWorkspace
@@ -92,6 +92,8 @@ import org.sheprd.remote.data.MachineLinkState
 import org.sheprd.remote.data.MachineState
 import org.sheprd.remote.ui.design.AgentIcon
 import org.sheprd.remote.ui.design.RepositoryAvatar
+import org.sheprd.remote.ui.design.SettingsItemPosition
+import org.sheprd.remote.ui.design.SettingsSwitchRow
 import org.sheprd.remote.ui.design.Tokens
 
 internal data class FolderDisplay(
@@ -183,10 +185,9 @@ fun NewWorkspaceSheet(
     /** Where the person stands, so the workspace opens by itself only if they stay. */
     origin: String = "",
     onDismiss: () -> Unit,
-    onCreated: (PaneKey?) -> Unit,
 ) {
     val state by fleet.state.collectAsState()
-    val settings by fleet.settings.collectAsState()
+    var createInBackground by remember { mutableStateOf(fleet.repository.createWorkspaceInBackground) }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
 
@@ -264,6 +265,7 @@ fun NewWorkspaceSheet(
 
     fun submit() {
         if (busy || selectedDevice.isEmpty() || folder.isBlank()) return
+        val autoOpenFrom = origin.takeUnless { createInBackground }
         busy = true
         error = null
         scope.launch {
@@ -323,22 +325,22 @@ fun NewWorkspaceSheet(
                 )
             }
             // The form closes once the computer accepts it; a toast follows
-            // each step and the workspace opens when it is made.
-            val background = fleet.startCreation(device, request, origin, onMade = remember)
-            if (background.getOrNull() == true) {
+            // each step and offers Open when staying on the current screen.
+            val accepted = fleet.startCreation(device, request, autoOpenFrom, onMade = remember)
+            if (accepted.getOrNull() == true) {
                 onDismiss()
                 return@launch
             }
-            background.exceptionOrNull()?.let {
+            accepted.exceptionOrNull()?.let {
                 error = it.message ?: "Could not create workspace"
                 busy = false
                 return@launch
             }
             // An older computer: wait for it here, as before.
-            fleet.createWorkspace(device, request).onSuccess { pane ->
+            fleet.createWorkspaceResult(device, request).onSuccess { created ->
                 remember()
-                onCreated(pane)
                 onDismiss()
+                fleet.creations.made(device, request, autoOpenFrom, created)
             }.onFailure {
                 error = it.message ?: "Could not create workspace"
                 busy = false
@@ -605,6 +607,19 @@ fun NewWorkspaceSheet(
                                     modifier = Modifier.fillMaxWidth(),
                                 )
                             }
+
+                            SettingsSwitchRow(
+                                icon = Icons.Default.Layers,
+                                tint = MaterialTheme.colorScheme.primary,
+                                title = "Create in background",
+                                checked = createInBackground,
+                                position = SettingsItemPosition.SINGLE,
+                                enabled = !busy,
+                                onCheckedChange = { enabled ->
+                                    createInBackground = enabled
+                                    fleet.repository.createWorkspaceInBackground = enabled
+                                },
+                            )
 
                             // Agent section — branded icon tiles matching iOS AgentGrid
                             options?.agents?.takeIf { it.isNotEmpty() }?.let { agents ->

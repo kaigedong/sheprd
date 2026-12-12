@@ -60,6 +60,12 @@ hide` hides it, and its left edge resizes it. Watch `focus` to describe the
 focused workspace: its `name`, `path`, and IDs to match against `agents` and
 `workspaces`.
 
+The Moonframe window shows the same sections, as it shows mods' status bar
+items: its layout places the panel with `ui.mount "panel"` (the stock
+`mods/panel`), right of the terminals and their title bar. Move that mount in
+your copy of the layout to put the panel elsewhere; see
+[Sheprd on Moonframe](moonframe.md).
+
 ### A chat right pane mod
 
 ```toml

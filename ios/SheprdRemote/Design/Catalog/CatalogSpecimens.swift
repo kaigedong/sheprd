@@ -149,6 +149,7 @@ struct SpecimenChat: View {
                 }
                 .padding(2)
                 .glassEffect(.regular, in: .rect(cornerRadius: Tokens.Radius.lg))
+                CreditLine(credit: DemoData.chatCredit(draft: ""))
             }
             .padding(.horizontal, Tokens.Space.l).padding(.bottom, Tokens.Space.m)
         }

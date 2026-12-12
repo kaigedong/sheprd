@@ -1,0 +1,12 @@
+chat-credit-per-prompt = { $amount }/프롬프트
+chat-credit-chat = 이 채팅 { $amount }
+chat-credit-hour = 최근 1시간 { $amount }
+chat-credit-hint-prompt = { $model }(으)로 프롬프트당 약 { $amount }
+chat-credit-hint-chat = 이 채팅 사용량: { $amount } (API 가격으로 { $dollars })
+chat-credit-hint-hour = 최근 1시간 사용량: { $amount }
+chat-credit-hint-measured = 플랜의 5시간 한도를 { $spans }개 구간에 걸쳐 측정했습니다.
+chat-credit-hint-partly = 플랜 평균은 { $spans }개 구간에서 측정했으며, 이 모델과 사고 수준은 아직 추정치입니다.
+chat-credit-hint-estimated = 플랜 사용량을 충분히 읽기 전까지는 API 가격으로 추정합니다.
+chat-credit-suggest-light = 가벼운 작업: { $model }(으)로 충분할 것 같습니다 (크레딧 { $factor }).
+chat-credit-suggest-deep = 깊은 작업: { $model }이(가) 더 나을 수 있습니다 (크레딧 { $factor }).
+chat-credit-suggest-use = { $model } 사용

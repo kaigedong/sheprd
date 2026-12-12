@@ -63,10 +63,48 @@ class CiChanges(GitFixture):
         for path in ("crates/sheprd-gpui/src/main.rs", "Cargo.lock", "Cargo.toml",
                      "assets/icon.png", "assets/icons/sheprd-icon-clean.png",
                      ".cargo/config.toml", "rust-toolchain.toml",
-                     "scripts/release/build.sh", ".github/workflows/ci.yml"):
+                     "scripts/install-linux-deps.sh", ".github/workflows/ci.yml"):
             self.base = self.git("rev-parse", "HEAD").strip()
             self.commit_path(path)
             self.assertEqual(self.detect(), "code=true", path)
+
+    def test_scripts_and_other_workflows_run_only_the_script_checks(self):
+        # Neither a release-tooling script nor another workflow is built by
+        # a native job, so a pull request changing one runs only the script checks.
+        for path in ("scripts/release/dispatch.sh", "scripts/release/package-linux.sh",
+                     "scripts/release/tests/test_release.py", "scripts/check-sorted.py",
+                     "scripts/screencast/screencast.py", ".github/workflows/android.yml",
+                     ".github/workflows/release.yml", ".github/actions/sign-artifacts/action.yml",
+                     ".claude/skills/gpui-mockup/scripts/wait.py"):
+            self.base = self.git("rev-parse", "HEAD").strip()
+            self.commit_path(path)
+            outputs = self.outputs()
+            self.assertEqual((outputs["code"], outputs["scripts"]), ("false", "true"), path)
+
+    def test_release_inputs_run_native_jobs_on_main(self):
+        # A merge changing what a release is made of publishes a beta, which
+        # needs the full CI run of that commit.
+        for path in ("scripts/release/package-linux.sh", ".github/workflows/release.yml",
+                     ".github/workflows/nix.yml", ".github/actions/sign-artifacts/action.yml"):
+            self.base = self.git("rev-parse", "HEAD").strip()
+            self.commit_path(path)
+            self.assertEqual(self.outputs("push")["code"], "true", path)
+            self.assertEqual(self.outputs("merge_group")["code"], "true", path)
+
+    def test_tooling_outside_releases_runs_no_native_jobs_on_main(self):
+        for path in ("scripts/release/dispatch.sh", "scripts/release/tests/test_release.py",
+                     "scripts/release/check-commit-messages.py", "scripts/check-sorted.py",
+                     ".github/workflows/android.yml", ".github/workflows/site.yml"):
+            self.base = self.git("rev-parse", "HEAD").strip()
+            self.commit_path(path)
+            self.assertEqual(self.outputs("push")["code"], "false", path)
+
+    def test_documentation_runs_no_script_checks(self):
+        for path in ("docs/updating.md", "scripts/release/README.md", ".claude/skills/release/SKILL.md"):
+            self.base = self.git("rev-parse", "HEAD").strip()
+            self.commit_path(path)
+            outputs = self.outputs()
+            self.assertEqual((outputs["code"], outputs["scripts"]), ("false", "false"), path)
 
     def test_files_crates_embed_or_test_trigger_native_jobs(self):
         # The app embeds the skills it installs, Markdown and all, and
@@ -87,6 +125,7 @@ class CiChanges(GitFixture):
 
     def test_manual_and_unknown_base_run_native_jobs(self):
         self.assertEqual(self.detect("workflow_dispatch"), "code=true")
+        self.assertEqual(self.outputs("workflow_dispatch")["scripts"], "true")
         self.assertEqual(self.detect("push", "0" * 40), "code=true")
 
     def test_push_checks_entire_range(self):

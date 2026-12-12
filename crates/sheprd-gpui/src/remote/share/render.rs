@@ -835,7 +835,7 @@ fn render_active_row(
         )
 }
 
-pub(super) fn segment(
+pub(in crate::remote) fn segment(
     theme: &Theme,
     id: impl Into<SharedString>,
     label: String,

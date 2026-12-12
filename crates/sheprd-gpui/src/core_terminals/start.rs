@@ -102,6 +102,15 @@ pub(super) fn deliver(
     handed
 }
 
+impl Wanted {
+    pub(super) fn fallback_shell(&self) -> Option<(TerminalBackend, Option<PathBuf>)> {
+        // CLI space creation reports failure and forgets the empty space.
+        // Only interactive starts should leave a replacement shell behind.
+        (self.notify.is_none() && !self.spawn.argv.is_empty())
+            .then(|| (self.backend, self.spawn.cwd.clone()))
+    }
+}
+
 impl crate::SheprdWindow {
     /// Starts the wanted shell once the hub is connected.
     pub(super) fn start_core_shell(&mut self) {
@@ -127,19 +136,18 @@ impl crate::SheprdWindow {
         else {
             return;
         };
-        let Some(Wanted {
+        let Some(wanted) = terminals.wanted.remove(index) else {
+            return;
+        };
+        let fallback_shell = wanted.fallback_shell();
+        let Wanted {
             purpose,
             host,
             spawn,
             file,
-            backend: terminal_backend,
             notify,
-        }) = terminals.wanted.remove(index)
-        else {
-            return;
-        };
-        let fallback_shell =
-            (!spawn.argv.is_empty()).then(|| (terminal_backend, spawn.cwd.clone()));
+            ..
+        } = wanted;
         let (send, receive) = mpsc::sync_channel(1);
         let on = host.clone();
         let spawned = std::thread::Builder::new()

@@ -27,13 +27,13 @@ use std::{
     collections::BTreeMap,
     path::Path,
     sync::PoisonError,
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 
 /// How long a link stays open after the phone asks for it: room to tap
 /// Install, and for iOS to retry.
-pub(crate) const WINDOW: Duration = Duration::from_secs(60 * 60);
+pub(crate) const WINDOW: Duration = Duration::from_secs(crate::control::INSTALL_LINK_SECS);
 /// Links open at once; the oldest closes first.
 const MAX_OPEN: usize = 4;
 /// What the secret's derivation names, ahead of the file.
@@ -284,6 +284,12 @@ impl Relays {
         wait: Duration,
     ) -> Result<Link, Refusal> {
         let (route, secret, dial) = self.open_install_within(key, room).ok_or(Refusal::Full)?;
+        // The deadline the relay enforces starts now, before waiting for a
+        // relay to listen, so the link never claims to last longer.
+        let expires = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |since| since.as_secs())
+            .saturating_add(WINDOW.as_secs());
         let until = Instant::now() + wait;
         let relay = loop {
             if let Some(relay) = self.install_relay_for(&dial) {
@@ -309,6 +315,7 @@ impl Relays {
             install,
             title: app.title.clone(),
             version: app.version.clone(),
+            expires: Some(expires),
         })
     }
 

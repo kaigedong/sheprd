@@ -1,6 +1,6 @@
 //! `chat status`, `chat shortcuts`, `chat favorite`, `chat show`, `chat hide`,
 //! and `chat toggle`.
-use super::{Watches, in_window, not_found, socket};
+use super::{MainWindow, Watches, in_window, not_found, socket, window_for, work::spaces};
 use crate::chat::brief::Brief;
 use crate::control::protocol::{
     Call, Caller, ErrorCode, Response,
@@ -8,11 +8,6 @@ use crate::control::protocol::{
 };
 use gpui::App;
 use std::time::Duration;
-
-/// How long writing a brief's file, and copying it to the chat's host when
-/// the chat runs on another one, may take before `chat new` gives up.
-const BRIEF_WAIT: Duration =
-    Duration::from_secs(crate::control::protocol::chat::BRIEF_WAIT_SECONDS);
 
 pub(super) fn serve(call: Call<ChatOp>, cx: &mut App) -> Response {
     let Call { caller, op } = call;
@@ -26,7 +21,11 @@ pub(super) fn serve(call: Call<ChatOp>, cx: &mut App) -> Response {
             agent,
             pane,
             prompt: None,
-        } => start_new(&caller, agent, pane, None, cx).answer(cx),
+        } => start_new(&caller, agent, Destination::Tab(pane), None, cx).answer(cx),
+        ChatOp::NewSpace { .. } => Response::error(
+            ErrorCode::Failed,
+            "A new space is answered once its chat tab opens",
+        ),
         // Parked by `serve_parked` until its file is written.
         ChatOp::New {
             prompt: Some(_), ..
@@ -214,9 +213,39 @@ pub(super) fn serve(call: Call<ChatOp>, cx: &mut App) -> Response {
     }
 }
 
+#[derive(Clone)]
+enum Destination {
+    Tab(Option<String>),
+    Space(String),
+}
+
+struct Opening {
+    handle: MainWindow,
+    wait: spaces::KeptWait,
+}
+
+impl Opening {
+    fn poll(&self, cx: &mut App) -> Option<Response> {
+        let response = self
+            .handle
+            .update(cx, |view, window, cx| {
+                spaces::poll_kept(view, &self.wait, window, cx)
+            })
+            .unwrap_or_else(|_| Some(Response::error(ErrorCode::NoWindow, "The window closed")))?;
+        Some(match response {
+            Response::Work {
+                reply: crate::control::protocol::work::Reply::Space { space },
+            } => Response::Chat {
+                reply: Reply::Space { space },
+            },
+            other => other,
+        })
+    }
+}
+
 /// What `chat new` made of a request.
-#[derive(Debug)]
 enum Started {
+    Opening(Box<Opening>),
     Answered(Response),
     /// The chat runs on another host, which must first get a copy of the
     /// brief; it starts once it has one.
@@ -224,11 +253,22 @@ enum Started {
 }
 
 impl Started {
+    fn failed(error: crate::chat::StartError, brief: Option<&Brief>) -> Self {
+        if let crate::chat::StartError::BriefHost(target) = &error
+            && target.is_remote()
+            && let Some(brief) = brief.filter(|brief| brief.copy.is_none())
+        {
+            return Self::Copy(Box::new((brief.clone(), target.clone())));
+        }
+        Self::Answered(Response::error(start_code(&error), error.to_string()))
+    }
+
     /// The answer, for a start that cannot copy its brief anywhere: one
     /// that would need a copy is refused, and its brief deleted.
     fn answer(self, cx: &App) -> Response {
         match self {
             Self::Answered(response) => response,
+            Self::Opening(_) => unreachable!("space creation always waits for the first tab"),
             Self::Copy(copy) => {
                 let (brief, target) = *copy;
                 discard(Some(brief), cx);
@@ -245,7 +285,7 @@ impl Started {
 fn start_new(
     caller: &Caller,
     agent: Option<String>,
-    pane: Option<String>,
+    destination: Destination,
     mut brief: Option<Brief>,
     cx: &mut App,
 ) -> Started {
@@ -264,22 +304,27 @@ fn start_new(
         }
     };
     let own = callers_pane(caller);
-    let beside = pane.or_else(|| own.clone());
+    let handle = match window_for(caller, cx) {
+        Ok(handle) => handle,
+        Err(response) => {
+            discard(brief, cx);
+            return Started::Answered(response);
+        }
+    };
     let kept = brief.clone();
-    let mut copy_to = None;
-    let response = in_window(caller, cx, |view, _, cx| {
+    let result = handle.update(cx, |view, window, cx| {
         // A chat's agent asking for another chat gets one like its
         // own: the same agent, unless it names another, and then
         // the same settings too.
         let like = own.as_deref().and_then(|own| view.like_chat(own));
         let Some(agent) = named.or(like.as_ref().map(|(agent, _)| *agent)) else {
-            return Response::error(
+            return Started::Answered(Response::error(
                 ErrorCode::InvalidRequest,
                 format!(
                     "Name an agent ({}); only a chat's own agent may leave it out",
                     sheprd_chat_protocol::Agent::names()
                 ),
-            );
+            ));
         };
         // The brief is the asking chat's agent's, whatever agent it starts.
         if let Some(brief) = &mut brief {
@@ -289,6 +334,37 @@ fn start_new(
             .as_ref()
             .filter(|(own, _)| *own == agent)
             .map(|(_, settings)| settings);
+        let beside = match destination {
+            Destination::Tab(pane) => pane.or(own),
+            Destination::Space(label) => {
+                let space = match spaces::ChatSpace::plan(view, caller, label, cx) {
+                    Ok(space) => space,
+                    Err(response) => return Started::Answered(response),
+                };
+                view.chats.brief = brief;
+                // Prepare before saving a space. A remote brief may need a copy
+                // and a retry, and neither attempt should leave a placeholder.
+                let result = view
+                    .prepare_core_chat(agent, &space.host, carry)
+                    .map_err(|error| Started::failed(error, kept.as_ref()))
+                    .and_then(|spawn| {
+                        space
+                            .start(view, spawn, window, cx)
+                            .map_err(Started::Answered)
+                    });
+                view.chats.brief = None;
+                let wait = match result {
+                    Ok(wait) => wait,
+                    Err(answer) => return answer,
+                };
+                view.chats.last_started = Some(agent);
+                cx.notify();
+                return Started::Opening(Box::new(Opening {
+                    handle: handle.clone(),
+                    wait,
+                }));
+            }
+        };
         // A command outside a pane may use the core tab in the active group.
         let core = beside
             .is_none()
@@ -313,33 +389,22 @@ fn start_new(
         match started {
             Ok(()) => {
                 cx.notify();
-                Response::Chat {
+                Started::Answered(Response::Chat {
                     reply: Reply::Started {
                         agent: agent.name().into(),
                     },
-                }
+                })
             }
-            // Copied once, to the host it names, and only from here.
-            Err(crate::chat::StartError::BriefHost(target))
-                if kept.as_ref().is_some_and(|brief| brief.copy.is_none())
-                    && target.is_remote() =>
-            {
-                copy_to = Some(target);
-                Response::error(
-                    ErrorCode::Busy,
-                    "The brief is copied to the chat's host first",
-                )
-            }
-            Err(error) => Response::error(start_code(&error), error.to_string()),
+            Err(error) => Started::failed(error, kept.as_ref()),
         }
     });
-    if let Some((brief, target)) = kept.clone().zip(copy_to) {
-        return Started::Copy(Box::new((brief, target)));
-    }
-    if matches!(response, Response::Error { .. }) {
+    let started = result.unwrap_or_else(|_| {
+        Started::Answered(Response::error(ErrorCode::NoWindow, "The window closed"))
+    });
+    if matches!(started, Started::Answered(Response::Error { .. })) {
         discard(kept, cx);
     }
-    Started::Answered(response)
+    started
 }
 
 /// Deletes, off the UI thread, a brief no chat will read.
@@ -351,8 +416,8 @@ fn discard(brief: Option<Brief>, cx: &App) {
     }
 }
 
-/// [`serve`], parking `chat new --prompt` until its brief is written off
-/// the UI thread; the chat then starts as without one.
+/// Park a launch while its brief is written or copied, then wait for
+/// the first tab when the chat has a space of its own.
 pub(super) fn serve_parked(
     call: Call<ChatOp>,
     incoming: socket::Incoming,
@@ -378,24 +443,69 @@ pub(super) fn serve_parked(
     if let ChatOp::Switch { agent, model, pane } = op {
         return switch::serve_parked(caller, agent, model, pane, incoming, watches, cx);
     }
-    let ChatOp::New {
-        agent,
-        pane,
-        prompt: Some(prompt),
-    } = op
-    else {
-        incoming.respond(serve(Call { caller, op }, cx));
-        return;
+    let timeout = Duration::from_secs(op.wait_seconds());
+    let (agent, destination, prompt) = match op {
+        ChatOp::New {
+            agent,
+            pane,
+            prompt: Some(prompt),
+        } => (agent, Destination::Tab(pane), Some(prompt)),
+        ChatOp::NewSpace {
+            agent,
+            label,
+            prompt,
+        } => (agent, Destination::Space(label), prompt),
+        op => {
+            incoming.respond(serve(Call { caller, op }, cx));
+            return;
+        }
     };
-    if !valid_brief(&prompt) {
+    if prompt.as_deref().is_some_and(|text| !valid_brief(text)) {
         incoming.respond(Response::error(
             ErrorCode::InvalidRequest,
             format!("A brief is text of at most {MAX_BRIEF} bytes"),
         ));
         return;
     }
-    let parent = callers_pane(&caller).and_then(|key| {
-        let handle = super::window_for(&caller, cx).ok()?;
+    let written = prompt.map(|prompt| write_brief(&caller, prompt, cx));
+    let mut opening: Option<Box<Opening>> = None;
+    let mut copied: Option<brief_copy::Slot> = None;
+    let abandon = brief_copy::Abandon::default();
+    watches.add(
+        incoming,
+        timeout,
+        move |cx| {
+            if let Some(opening) = &opening {
+                return opening.poll(cx);
+            }
+            let brief = match copied.as_ref().or(written.as_ref()) {
+                None => None,
+                Some(slot) => match slot.take()? {
+                    Ok(brief) => Some(brief),
+                    Err(error) => return Some(brief_copy::refusal(&error)),
+                },
+            };
+            match start_new(&caller, agent.clone(), destination.clone(), brief, cx) {
+                Started::Copy(copy) if copied.is_none() => {
+                    let (brief, target) = *copy;
+                    copied = Some(brief_copy::copy(brief, target, abandon.flag(), cx));
+                    None
+                }
+                Started::Opening(wait) => {
+                    opening = Some(wait);
+                    None
+                }
+                started => Some(started.answer(cx)),
+            }
+        },
+        Response::error(ErrorCode::Timeout, "Timed out starting the chat"),
+        cx,
+    );
+}
+
+fn write_brief(caller: &Caller, prompt: String, cx: &mut App) -> brief_copy::Slot {
+    let parent = callers_pane(caller).and_then(|key| {
+        let handle = window_for(caller, cx).ok()?;
         handle
             .read_with(cx, |view, _| {
                 let pane = view.chats.pane(&key)?;
@@ -428,39 +538,7 @@ pub(super) fn serve_parked(
         },
         cx,
     );
-    let mut request = Some((caller, agent, pane));
-    let mut copied: Option<brief_copy::Slot> = None;
-    // Stops a copy under way once the request is answered or given up.
-    let abandon = brief_copy::Abandon::default();
-    watches.add(
-        incoming,
-        BRIEF_WAIT,
-        move |cx| {
-            let result = match &copied {
-                Some(slot) => slot.take()?,
-                None => written.take()?,
-            };
-            let (caller, agent, pane) = request.take()?;
-            let brief = match result {
-                Ok(brief) => brief,
-                Err(error) => return Some(brief_copy::refusal(&error)),
-            };
-            match start_new(&caller, agent.clone(), pane.clone(), Some(brief), cx) {
-                Started::Copy(copy) if copied.is_none() => {
-                    let (brief, target) = *copy;
-                    copied = Some(brief_copy::copy(brief, target, abandon.flag(), cx));
-                    request = Some((caller, agent, pane));
-                    None
-                }
-                started => Some(started.answer(cx)),
-            }
-        },
-        Response::error(
-            ErrorCode::Timeout,
-            "The brief did not reach its chat in time",
-        ),
-        cx,
-    );
+    written
 }
 
 /// The caller's own pane, as chats key it: its Herdr pane, or its

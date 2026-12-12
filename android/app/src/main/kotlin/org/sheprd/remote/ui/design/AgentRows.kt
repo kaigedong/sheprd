@@ -9,13 +9,11 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.material.icons.Icons
@@ -47,6 +45,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -114,27 +113,54 @@ fun AgentRowFooter(
     showsComputer: Boolean,
     showsWorkspace: Boolean,
     showsPullRequest: Boolean,
+    chat: Home.ChatRow? = null,
 ) {
     val placeParts = RowText.placeParts(computerName, workspace, showsWorkspace, showsComputer)
     val pr = if (showsPullRequest) workspace.pullRequest else null
     val unopened = if (showsPullRequest && pr == null) workspace.unopenedCommits?.takeIf { it > 0 } else null
     val hasBadge = pr != null || unopened != null
 
-    if (placeParts.isNotEmpty() || hasBadge) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            if (placeParts.isNotEmpty()) {
-                PlaceText(parts = placeParts, modifier = Modifier.weight(1f))
-            } else {
-                Spacer(Modifier.weight(1f))
-            }
-            if (pr != null) {
-                PullRequestPill(pr)
-            } else if (unopened != null) {
-                UnopenedPrPill(unopened)
+    if (placeParts.isNotEmpty() || hasBadge || chat != null) {
+        val labelSize = MaterialTheme.typography.labelSmall.fontSize
+        Layout(
+            modifier = Modifier.fillMaxWidth().padding(top = Tokens.Space.xxs),
+            content = {
+                Box { PlaceText(parts = placeParts.take(1)) }
+                Box {
+                    if (placeParts.size == 2) {
+                        Text(
+                            text = " · ${placeParts.last().text}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                Box {
+                    if (pr != null) PullRequestPill(pr)
+                    else if (unopened != null) UnopenedPrPill(unopened)
+                }
+                Box { if (chat != null) StatusLine(chat) }
+            },
+        ) { children, constraints ->
+            val loose = constraints.copy(minWidth = 0, minHeight = 0)
+            val gap = Tokens.Space.s.roundToPx()
+            val width = constraints.maxWidth
+            val status = children[3].measure(loose)
+            val badge = children[2].measure(loose)
+            val badgeSpace = badge.width + if (hasBadge && placeParts.isNotEmpty()) gap else 0
+            val host = children[1].measure(loose.copy(maxWidth = (width - badgeSpace).coerceAtLeast(0)))
+            val minimumName = if (placeParts.isEmpty()) 0 else (labelSize * 3).roundToPx()
+            val room = footerRoom(width, status.width, badgeSpace, host.width, minimumName, gap)
+            val name = children[0].measure(loose.copy(maxWidth = room.name))
+            val top = maxOf(name.height, host.height, badge.height, if (room.stacked) 0 else status.height)
+            val height = if (room.stacked) top + Tokens.Space.xxs.roundToPx() + status.height else top
+            layout(width, height) {
+                name.placeRelative(0, (top - name.height) / 2)
+                host.placeRelative(name.width, (top - host.height) / 2)
+                badge.placeRelative(room.end - badge.width, (top - badge.height) / 2)
+                status.placeRelative(width - status.width, if (room.stacked) height - status.height else (top - status.height) / 2)
             }
         }
     }
@@ -148,6 +174,16 @@ fun AgentRowFooter(
             tags.forEach { TagPill(it) }
         }
     }
+}
+
+internal data class FooterRoom(val end: Int, val name: Int, val stacked: Boolean)
+
+/** Protect the host and badge. Only the workspace gives up width to the clock. */
+internal fun footerRoom(width: Int, status: Int, badge: Int, host: Int, minimumName: Int, gap: Int): FooterRoom {
+    val metadata = badge + host + minimumName
+    val stacked = status > 0 && metadata > 0 && metadata + gap + status > width
+    val end = if (stacked || status == 0) width else (width - status - gap).coerceAtLeast(0)
+    return FooterRoom(end, (end - badge - host).coerceAtLeast(0), stacked)
 }
 
 /** Full-width preview line with an optional leading inline icon so wrapped lines use the full row width. */
@@ -289,8 +325,8 @@ internal fun AgentRowCard(
 
 /**
  * Compact chat row without a leading LLM logo: slim leading status rail,
- * title + inline unread dot + timestamp, a [StatusLine], full-width preview,
- * and a quiet metadata footer that collapses when grouped by workspace. A
+ * title + inline unread dot + timestamp, full-width preview, and a footer
+ * ending in [StatusLine]. Grouping by workspace hides the place labels. A
  * chat that waits for a sign-in, or whose agent can be restarted, has the
  * button for it: signing in is done in the chat, and [onRestart] restarts.
  */
@@ -376,8 +412,6 @@ fun ChatAgentRow(
                 }
             }
 
-            StatusLine(item.chat)
-
             IconPrefixedPreview(
                 icon = detailIcon,
                 text = detail.text,
@@ -393,6 +427,7 @@ fun ChatAgentRow(
                 showsComputer = showsComputer,
                 showsWorkspace = showsWorkspace,
                 showsPullRequest = showsPullRequest,
+                chat = item.chat,
             )
 
             val below = Modifier.padding(top = Tokens.Space.s)

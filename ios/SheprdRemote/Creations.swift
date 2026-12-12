@@ -4,10 +4,10 @@ import SwiftUI
 
 /// A new workspace its computer is making in the background
 /// (`POST /api/v2/creations`): the form closes as soon as the computer
-/// accepts it, and `CreationToast` follows each step until it opens.
+/// accepts it, and `CreationToast` follows each step until it is ready.
 struct PendingCreation: Identifiable, Equatable {
     enum Outcome: Equatable {
-        /// Made, but the person moved on meanwhile: it waits for a tap.
+        /// Made and waiting for an explicit tap on Open.
         case ready(Created)
         case failed(String)
     }
@@ -24,11 +24,18 @@ struct PendingCreation: Identifiable, Equatable {
     let tabTitle: String
     /// What the toast calls it: the workspace's name, else its branch or
     /// folder.
-    let name: String
+    var name: String {
+        let candidates: [String?] = [request.title, request.branch, URL(fileURLWithPath: request.cwd).lastPathComponent]
+        return candidates
+            .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .first { !$0.isEmpty } ?? "workspace"
+    }
     let started: Date
     /// `AppModel.navigations` when the form closed: the workspace opens by
     /// itself only if the person has not moved since.
     let navigations: Int
+    /// Captured at submission so a later choice cannot change this job or its retry.
+    var openAutomatically = true
     /// What the form was created with, remembered once it is made.
     let choices: RecentWorkspace.Made?
     var step: CreationStep
@@ -36,13 +43,12 @@ struct PendingCreation: Identifiable, Equatable {
     var waiting = false
     var outcome: Outcome?
     /// The person closed its toast while it was being made: it is followed
-    /// to the end only to remember its choices, or to give back a question.
+    /// to remember its choices, link its issue or give back a question.
     var closed = false
     /// Asked from the quick question composer, which gets its words back if
     /// it cannot be made.
     var question = false
     var issue: IssueRoute?
-    var stayHere = false
 
     /// It looks for what a search missed, rather than a quick question.
     var searches: Bool { request.find.map { $0.ask != true } ?? false }
@@ -90,7 +96,7 @@ extension AppModel {
     /// when the person asked, if that was a while before this call.
     func startCreation(
         _ request: NewWorkspaceRequest, device: String, tabTitle: String, choices: RecentWorkspace.Made? = nil, moves: Int? = nil,
-        question: Bool = false, pictures: [Data] = [], issue: IssueRoute? = nil, stayHere: Bool = false
+        question: Bool = false, pictures: [Data] = [], openAutomatically: Bool = true, issue: IssueRoute? = nil
     ) async throws -> Bool {
         let accepted: CreationAccepted
         do {
@@ -109,14 +115,11 @@ extension AppModel {
         if request.opens != .shell, !request.agent.isEmpty {
             recentAgent = request.agent
         }
-        let candidates: [String?] = [request.title, request.branch, URL(fileURLWithPath: request.cwd).lastPathComponent]
-        let named = candidates
-            .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .first { !$0.isEmpty } ?? "workspace"
         let item = PendingCreation(
             device: device, remote: accepted.id, request: request, pictures: pictures, tabTitle: tabTitle,
-            name: named, started: .now, navigations: moves ?? navigations, choices: choices, step: accepted.step,
-            question: question, issue: issue, stayHere: stayHere
+            started: .now, navigations: moves ?? navigations, openAutomatically: openAutomatically,
+            choices: choices, step: accepted.step,
+            question: question, issue: issue
         )
         creations.append(item)
         Task {
@@ -130,22 +133,17 @@ extension AppModel {
         return true
     }
 
-    func finishedIssue(_ issue: IssueRoute, created: Created, request: NewWorkspaceRequest,
-                       device: String, title: String, stayHere: Bool) {
-        let item = PendingCreation(device: device, remote: "", request: request, tabTitle: title,
-            name: request.title ?? title, started: .now, navigations: navigations, choices: nil,
-            step: .done, issue: issue, stayHere: stayHere)
-        creations.append(item)
-        finish(item.id, created)
-    }
-
     /// Opens a made workspace, or tries a failed one again.
     func act(on id: PendingCreation.ID) {
         guard let item = creations.first(where: { $0.id == id }) else { return }
         switch item.outcome {
         case let .ready(created):
             dismissCreation(id)
-            open(created, of: item, settled: true)
+            if created.pane == nil, let workspace = created.workspace {
+                pendingWorkspace = WorkspaceKey(device: item.device, workspace: workspace)
+            } else {
+                open(created, of: item, settled: true)
+            }
         case .failed:
             guard item.issue == nil else { return }
             dismissCreation(id)
@@ -155,7 +153,7 @@ extension AppModel {
                     // the prompt not go this time.
                     if try await startCreation(
                         item.request, device: item.device, tabTitle: item.tabTitle, choices: item.choices,
-                        question: item.question, pictures: item.pictures
+                        question: item.question, pictures: item.pictures, openAutomatically: item.openAutomatically
                     ) {
                         if item.question { quick.took(item.request.prompt) }
                     } else {
@@ -210,7 +208,7 @@ extension AppModel {
                 continue
             }
             if status.step == .done, let created = status.created {
-                finish(id, created)
+                finishCreation(id, created)
                 return
             }
             switch status.step {
@@ -231,15 +229,15 @@ extension AppModel {
         change(&creations[index])
     }
 
-    /// Opens it at once when the person is still where they asked from;
+    /// Opens it when requested and the person is still where they asked from;
     /// otherwise the toast offers it for a while.
-    private func finish(_ id: PendingCreation.ID, _ created: Created) {
+    func finishCreation(_ id: PendingCreation.ID, _ created: Created) {
         guard let item = creations.first(where: { $0.id == id }) else { return }
         if let choices = item.choices { remember(choices, asked: item.started) }
         noteAsked(created, of: item.request, device: item.device)
         if let issue = item.issue { rememberIssue(issue, created: created, device: item.device) }
         guard !item.closed else { return dismissCreation(id) }
-        if !item.stayHere && navigations == item.navigations {
+        if item.openAutomatically, navigations == item.navigations {
             dismissCreation(id)
             open(created, of: item)
             return
@@ -261,7 +259,7 @@ extension AppModel {
     /// its prompt and said what did not go.
     private func open(_ created: Created, of item: PendingCreation, settled: Bool = false) {
         if item.issue != nil, created.pane == nil, let workspace = created.workspace {
-            pendingRoute = .workspace(WorkspaceKey(device: item.device, workspace: workspace))
+            pendingWorkspace = WorkspaceKey(device: item.device, workspace: workspace)
             notice = "Worktree created. Open a chat there to continue."
             return
         }

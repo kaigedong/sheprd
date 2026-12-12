@@ -4,7 +4,9 @@ import Foundation
 /// `GET /api/v2/usage/activity` answers them
 /// (`crates/sheprd-traces/src/usage/summary.rs`). Times are Unix
 /// milliseconds and costs are USD at API prices; older computers answer 404.
-public struct UsageSummary: Decodable, Equatable, Sendable {
+/// Encodes to the same JSON, so the phone can post what it shows for the
+/// computer to draw as a cost card.
+public struct UsageSummary: Codable, Equatable, Sendable {
     /// How far back the summary reaches.
     public enum Range: String, CaseIterable, Codable, Identifiable, Sendable {
         case day = "24h"
@@ -110,7 +112,7 @@ public struct UsageSummary: Decodable, Equatable, Sendable {
 
 /// Tokens by type. `input` is only input read neither from nor into the
 /// cache; `reasoning` is part of `output`, not added to it.
-public struct UsageTokens: Decodable, Equatable, Sendable {
+public struct UsageTokens: Codable, Equatable, Sendable {
     public var input: Int64
     public var cacheWrite5m: Int64
     public var cacheWrite1h: Int64
@@ -159,7 +161,7 @@ public struct UsageTokens: Decodable, Equatable, Sendable {
 }
 
 /// Estimated cost by token type, in USD.
-public struct UsageCost: Decodable, Equatable, Sendable {
+public struct UsageCost: Codable, Equatable, Sendable {
     public var input: Double
     public var cacheWrite: Double
     public var cacheRead: Double
@@ -190,7 +192,7 @@ public struct UsageCost: Decodable, Equatable, Sendable {
 }
 
 /// The totals of a span.
-public struct UsageTotals: Decodable, Equatable, Sendable {
+public struct UsageTotals: Codable, Equatable, Sendable {
     public var tokens: UsageTokens
     /// Every token the model read or wrote.
     public var processed: Int64
@@ -272,7 +274,7 @@ public struct UsageTotals: Decodable, Equatable, Sendable {
 }
 
 /// One agent's use in a point of the series.
-public struct UsageAgentPoint: Decodable, Equatable, Sendable {
+public struct UsageAgentPoint: Codable, Equatable, Sendable {
     public var agent: String
     public var tokens: Int64
     public var cost: Double
@@ -285,7 +287,7 @@ public struct UsageAgentPoint: Decodable, Equatable, Sendable {
 }
 
 /// One bucket of the series, by agent; empty buckets have no agents.
-public struct UsagePoint: Decodable, Equatable, Sendable {
+public struct UsagePoint: Codable, Equatable, Sendable {
     public var start: Int64
     public var agents: [UsageAgentPoint]
 
@@ -308,7 +310,7 @@ public struct UsagePoint: Decodable, Equatable, Sendable {
 }
 
 /// One agent's, model's, machine's, or project's part of the range.
-public struct UsageShare: Decodable, Equatable, Identifiable, Sendable {
+public struct UsageShare: Codable, Equatable, Identifiable, Sendable {
     public var key: String
     public var label: String
     /// The agent a model belongs to.
@@ -343,7 +345,7 @@ public struct UsageShare: Decodable, Equatable, Identifiable, Sendable {
 }
 
 /// A machine to filter by.
-public struct UsageMachine: Decodable, Equatable, Hashable, Identifiable, Sendable {
+public struct UsageMachine: Codable, Equatable, Hashable, Identifiable, Sendable {
     public var id: String
     public var label: String
 
@@ -354,7 +356,7 @@ public struct UsageMachine: Decodable, Equatable, Hashable, Identifiable, Sendab
 }
 
 /// One of the heaviest sessions of the range.
-public struct UsageSession: Decodable, Equatable, Identifiable, Sendable {
+public struct UsageSession: Codable, Equatable, Identifiable, Sendable {
     public var id: String
     public var title: String?
     public var agent: String

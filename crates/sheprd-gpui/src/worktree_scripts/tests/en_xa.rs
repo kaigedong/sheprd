@@ -18,6 +18,7 @@ fn the_trust_page_shows_only_messages_under_en_xa() {
         cx.update(|window, cx| {
             view.update(cx, |view, cx| {
                 view.worktree_script = Some(super::super::Job {
+                    tracked: None,
                     launch: launch(view, ScriptKind::Run, None),
                     step: Step::Asking {
                         config,

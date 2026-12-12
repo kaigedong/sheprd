@@ -197,6 +197,102 @@ fn history_already_indexed_fills_the_summary() {
 }
 
 #[test]
+fn a_summary_names_its_machine_and_lists_every_machine() {
+    let dir = tempfile::tempdir().unwrap();
+    let today = NOW - 2 * 60 * MINUTE;
+    session(
+        dir.path(),
+        "s.jsonl",
+        &[
+            user("/w/app", today, r#""one""#),
+            user("/w/app", today + MINUTE, r#""two""#),
+        ],
+    );
+    let store = indexed(dir.path());
+    let id = host().id;
+    let all = store
+        .habits(&Query::ending(Range::Week, NOW, 0, None))
+        .unwrap();
+    assert_eq!(all.host, None);
+    let listed = vec![super::Machine {
+        id: id.clone(),
+        label: "box".into(),
+        prompts: 2,
+        previous_prompts: 0,
+    }];
+    assert_eq!(all.hosts, listed);
+    let mine = store
+        .habits(&Query::ending(Range::Week, NOW, 0, Some(id.clone())))
+        .unwrap();
+    assert_eq!(mine.host.as_deref(), Some(id.as_str()));
+    assert_eq!(mine.totals.prompts, 2);
+    // Another machine's read has none of this one's prompts, yet still
+    // lists every machine of the span.
+    let other = store
+        .habits(&Query::ending(
+            Range::Week,
+            NOW,
+            0,
+            Some("elsewhere".into()),
+        ))
+        .unwrap();
+    assert_eq!(other.host.as_deref(), Some("elsewhere"));
+    assert_eq!(other.totals.prompts, 0);
+    assert_eq!(other.hosts, listed);
+    // A week on, the machine has prompts only in the span before, and is
+    // still listed, so the phones count its previous prompts once.
+    let later = store
+        .habits(&Query::ending(
+            Range::Week,
+            NOW + 7 * DAY,
+            0,
+            Some("elsewhere".into()),
+        ))
+        .unwrap();
+    assert_eq!(
+        later.hosts,
+        vec![super::Machine {
+            id: id.clone(),
+            label: "box".into(),
+            prompts: 0,
+            previous_prompts: 2,
+        }]
+    );
+}
+
+#[test]
+fn a_posted_summary_defaults_and_is_bounded() {
+    use super::{MAX_DAYS, MAX_LABEL, MAX_POSTED, Share, Summary};
+    // An older computer's summary, or a phone's, may leave anything out.
+    let summary: Summary = serde_json::from_str(r#"{"totals":{"prompts":3}}"#).unwrap();
+    assert_eq!(summary.totals.prompts, 3);
+    assert_eq!((summary.host, summary.hosts.len()), (None, 0));
+    let mut long = Summary {
+        hours: vec![1; 30],
+        agents: vec![
+            Share {
+                label: "é".repeat(MAX_LABEL + 10),
+                count: 1,
+            };
+            MAX_POSTED + 5
+        ],
+        ..Summary::default()
+    }
+    .bounded()
+    .unwrap();
+    assert_eq!(long.hours.len(), 24);
+    assert_eq!(long.agents.len(), MAX_POSTED);
+    assert_eq!(long.agents.remove(0).label.chars().count(), MAX_LABEL);
+    let short = Summary::default().bounded().unwrap();
+    assert_eq!(short.hours, vec![0; 24]);
+    let too_many = Summary {
+        days: vec![super::Day::default(); MAX_DAYS + 1],
+        ..Summary::default()
+    };
+    assert!(too_many.bounded().is_err());
+}
+
+#[test]
 fn sessions_in_a_worktree_subdirectory_count_for_the_worktree() {
     use super::worktree;
     let root = "/home/me/.herdr/worktrees/app/feature-x";

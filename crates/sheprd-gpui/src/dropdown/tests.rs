@@ -108,6 +108,11 @@ fn dropdown_opens_picks_and_dismisses(cx: &mut TestAppContext) {
         .expect("list open");
     let anchor = cx.debug_bounds("notif-position-control").unwrap();
     assert!(option.top() >= anchor.bottom(), "list below the button");
+    let list = cx.debug_bounds("notif-position-control-list").unwrap();
+    assert!(
+        list.top() >= anchor.bottom(),
+        "{list:?} overlaps {anchor:?}"
+    );
     cx.simulate_click(option.center(), Default::default());
     draw(cx);
     assert_eq!(picked.get(), Some(2));

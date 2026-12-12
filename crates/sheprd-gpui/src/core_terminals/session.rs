@@ -354,6 +354,9 @@ impl SheprdWindow {
                 agent.name = name;
             }
         }
+        if local.is_some() {
+            Self::add_t3_agents(&mut session, cx);
+        }
         session
     }
 

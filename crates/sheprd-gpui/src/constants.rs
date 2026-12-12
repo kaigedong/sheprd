@@ -14,6 +14,10 @@ pub(crate) use sheprd_updater::{APP_ID, APP_VERSION};
 // through. Unlike `APP_ID`, no signature or installed path depends on it.
 pub(crate) const LINUX_APP_ID: &str = "org.sheprd.Sheprd";
 
+// Where Herdr itself is installed from: the install prompt sends people there
+// when no daemon is found. The About box does not link to it.
+pub(crate) const HERDR_WEBSITE: &str = "https://herdr.dev/";
+
 // Even tab cells, as on herdr.dev, so short labels do not collapse to a sliver.
 pub(crate) const TAB_WIDTH: f32 = 64.;
 // The reference strip is a shallow band: chrome, not a toolbar.

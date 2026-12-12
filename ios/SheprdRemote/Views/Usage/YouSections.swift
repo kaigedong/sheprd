@@ -167,7 +167,8 @@ struct YouPromptsCard: View {
     var body: some View {
         let totals = summary.totals
         YouFiguresCard(title: "Your prompts", figures: [
-            ("Words per prompt", YouFormat.count(summary.medianWords)),
+            // A sum of computers only estimates it from each one's median.
+            ("Words per prompt", (summary.medianIsEstimate ? "~" : "") + YouFormat.count(summary.medianWords)),
             ("Words written", YouFormat.count(totals.words)),
             ("From the phone", YouFormat.count(totals.phonePrompts)),
             ("With an image", YouFormat.count(totals.imagePrompts)),

@@ -12,6 +12,7 @@ use sheprd_backend::{RunState, TerminalId, TerminalInfo};
 use sheprd_client::{ConnectTarget, protocol::AgentStatus};
 use std::collections::BTreeMap;
 
+mod home;
 mod pane_menu;
 mod pane_name;
 mod remote;
@@ -192,4 +193,27 @@ fn the_default_pane_is_the_core_chat_holding_the_keyboard(cx: &mut TestAppContex
             Some("core:t1")
         );
     });
+}
+
+#[gpui::test]
+fn a_core_chat_hides_the_terminal_cells_beneath_it(cx: &mut TestAppContext) {
+    let (view, _stream, _program, cx) = attached(cx);
+    let pane = cx.update(|_, cx| crate::core_terminals::tests::scripted_view("t1", cx));
+    // What the pane draws: its chat over its terminal view.
+    let covered = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            view.update(cx, |view, cx| {
+                drop(view.core_pane_body(TabId::test(DRIVEN), &id("t1"), &pane, cx));
+            });
+            pane.read(cx).covered()
+        })
+    };
+    // The chat paints its own ground. The terminal's cells under it would
+    // cover a page in the chat on macOS and stay put while it scrolls.
+    assert!(covered(cx));
+    // Turned back to its terminal, the pane paints its cells again.
+    view.update(cx, |view, _| {
+        assert!(view.chats.set_raw(&key(&id("t1")), true))
+    });
+    assert!(!covered(cx));
 }

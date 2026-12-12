@@ -11,6 +11,7 @@ import org.sheprd.model.UsageCombine
 import org.sheprd.model.UsageMachine
 import org.sheprd.model.UsageRange
 import org.sheprd.model.UsageSummary
+import org.sheprd.model.YouCombine
 import org.sheprd.model.YouRange
 import org.sheprd.model.YouSummary
 import org.sheprd.remote.data.FleetController
@@ -25,8 +26,8 @@ internal fun phoneUtcOffsetMinutes(): Int = TimeZone.getDefault().getOffset(Syst
 /** One computer's activity query: its range and optional fleet host filter. */
 data class UsageActivityKey(val device: String, val range: UsageRange, val host: String?)
 
-/** One computer's You page query. */
-data class UsageYouKey(val device: String, val range: YouRange)
+/** One computer's You page query, optionally on one fleet [host]. */
+data class UsageYouKey(val device: String, val range: YouRange, val host: String? = null)
 
 /** One computer's Cost and Tokens entry. */
 typealias UsageActivityEntry = UsageLoadEntry<UsageSummary>
@@ -141,5 +142,49 @@ object UsageActivityStore : UsageLoadStore<UsageActivityKey, UsageSummary>("Coul
 
 object UsageYouStore : UsageLoadStore<UsageYouKey, YouSummary>("Could not load your usage") {
     suspend fun load(fleet: FleetController, key: UsageYouKey) =
-        fetchInto(key) { tz -> fleet.loadUsageYou(key.device, key.range, tz) }
+        fetchInto(key) { tz -> fleet.loadUsageYou(key.device, key.range, tz, key.host) }
+
+    /** The all-computers You summary of [range] over [devices], from what was read so far: each machine once. */
+    fun combined(entries: Map<UsageYouKey, UsageLoadEntry<YouSummary>>, range: YouRange, devices: List<String>): YouCombine.Combined {
+        val wholes = devices.mapNotNull { device -> entries[UsageYouKey(device, range)]?.summary?.let { device to it } }
+        return YouCombine.combine(YouCombine.plan(wholes), wholes.toMap()) { device, host ->
+            entries[UsageYouKey(device, range, host)]?.summary
+        }
+    }
+
+    /**
+     * Whether every read the all-computers summary of [range] needs was tried at least once,
+     * successfully or not: each online computer's whole summary and the machines it adds alone.
+     * Stays true while those reads refresh, so the sum on screen stays put meanwhile.
+     */
+    fun combinedRead(entries: Map<UsageYouKey, UsageLoadEntry<YouSummary>>, range: YouRange, devices: List<String>, online: List<String>): Boolean {
+        fun tried(key: UsageYouKey) = entries[key]?.let { it.summary != null || it.error != null || it.tooOld } == true
+        if (!online.all { tried(UsageYouKey(it, range)) }) return false
+        val wholes = devices.mapNotNull { device -> entries[UsageYouKey(device, range)]?.summary?.let { device to it } }
+        return YouCombine.plan(wholes).parts.all { (device, part) ->
+            device !in online || part !is YouCombine.Part.Hosts || part.hosts.all { tried(UsageYouKey(device, range, it)) }
+        }
+    }
+
+    /** Whether any read of [range] is running. */
+    fun anyLoading(entries: Map<UsageYouKey, UsageLoadEntry<YouSummary>>, range: YouRange): Boolean =
+        entries.any { (key, entry) -> key.range == range && entry.loading }
+
+    /**
+     * Reads what the all-computers You view of [range] needs: each online
+     * computer's whole summary, then the machines an online computer must add
+     * alone, owners chosen over every computer of [devices] read so far.
+     */
+    suspend fun loadCombined(fleet: FleetController, range: YouRange, devices: List<String>, online: List<String>) {
+        coroutineScope {
+            online.forEach { launch { load(fleet, UsageYouKey(it, range)) } }
+        }
+        val wholes = devices.mapNotNull { device -> entries.value[UsageYouKey(device, range)]?.summary?.let { device to it } }
+        coroutineScope {
+            for ((device, part) in YouCombine.plan(wholes).parts) {
+                if (device !in online || part !is YouCombine.Part.Hosts) continue
+                part.hosts.forEach { launch { load(fleet, UsageYouKey(device, range, it)) } }
+            }
+        }
+    }
 }

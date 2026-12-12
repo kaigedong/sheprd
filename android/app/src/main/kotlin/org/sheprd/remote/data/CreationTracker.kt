@@ -17,7 +17,7 @@ import org.sheprd.remote.net.RemoteStatusException
 /**
  * A new workspace its computer is making in the background
  * (`POST /api/v2/creations`): the form closes as soon as the computer
- * accepts it, and a toast follows each step until it opens.
+ * accepts it, and a toast follows each step until it is ready.
  */
 data class PendingCreation(
     val id: Long,
@@ -28,8 +28,8 @@ data class PendingCreation(
     /** What the toast calls it: its title, else its branch or folder. */
     val name: String,
     val startedAtMs: Long,
-    /** Where the person stood when the form closed: it opens by itself only if they still do. */
-    val origin: String,
+    /** Where it may open automatically. Null for an explicit background creation. */
+    val origin: String?,
     val step: String,
     /** The computer has not answered the last few checks. */
     val waiting: Boolean = false,
@@ -38,10 +38,13 @@ data class PendingCreation(
     val offered: Boolean = false,
     /** Also kept locally for hosts that cannot accept a task in the request. */
     val issue: NewWorkspaceRequest.IssueTask? = request.task,
-)
+) {
+    fun shouldOpen(place: String, sheetShown: Boolean): Boolean =
+        !offered && origin == place && !sheetShown
+}
 
 sealed interface CreationOutcome {
-    /** Made, but the person moved on meanwhile: it waits for a tap. */
+    /** Made and available to open. */
     data class Ready(val created: Created) : CreationOutcome
 
     /**
@@ -78,7 +81,7 @@ class CreationTracker(
     suspend fun start(
         device: String,
         request: NewWorkspaceRequest,
-        origin: String,
+        origin: String?,
         issue: NewWorkspaceRequest.IssueTask? = request.task,
         onMade: () -> Unit = {},
     ): Boolean {
@@ -119,7 +122,7 @@ class CreationTracker(
     fun made(
         device: String,
         request: NewWorkspaceRequest,
-        origin: String,
+        origin: String?,
         created: Created,
         issue: NewWorkspaceRequest.IssueTask? = request.task,
     ) {
@@ -148,7 +151,7 @@ class CreationTracker(
         dismiss(id)
         scope.launch {
             val failure = try {
-                if (start(item.device, item.request, origin, onMade = onMade)) {
+                if (start(item.device, item.request, item.origin?.let { origin }, onMade = onMade)) {
                     null
                 } else {
                     "This computer's Sheprd is too old to create workspaces in the background. Update it, or create the workspace again."

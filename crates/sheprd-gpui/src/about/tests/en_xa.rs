@@ -14,9 +14,8 @@ fn the_about_box_draws_only_messages() {
         draw(cx);
         let names = [
             "Sheprd",
-            "Herdr",
-            "herdr.dev",
-            "GitHub",
+            HOMEPAGE_LABEL,
+            REPOSITORY_LABEL,
             AUTHOR,
             LICENSE,
             COPYRIGHT_YEAR,

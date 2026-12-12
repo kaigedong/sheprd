@@ -15,8 +15,29 @@ on:
       - 'LICENSE'
       - 'NOTICE'
       - '.cargo/**'
-      - 'scripts/**'
-      - '.github/workflows/**'
+      # Scripts the native jobs run or crate tests read (ci-changes.sh).
+      - 'scripts/ci-changes.sh'
+      - 'scripts/ci-scope.py'
+      - 'scripts/ci-clean-self-hosted.sh'
+      - 'scripts/install-linux-deps.sh'
+      - 'scripts/install-herdr-windows.py'
+      - 'scripts/set-display-resolution.ps1'
+      - 'scripts/capture-native-x11.py'
+      - 'scripts/test-share-viewer.py'
+      - 'scripts/test-updater.py'
+      - 'scripts/update-manifest.py'
+      - 'scripts/relay-image.sh'
+      - 'scripts/tests/test_remote_browser_feedback.py'
+      # What a release builds, packages and publishes with.
+      - 'scripts/release/**'
+      - '!scripts/release/tests/**'
+      - '!scripts/release/dispatch.sh'
+      - '!scripts/release/test-release-security.py'
+      - '!scripts/release/check-commit-messages.py'
+      - '.github/actions/**'
+      - '.github/workflows/ci.yml'
+      - '.github/workflows/release.yml'
+      - '.github/workflows/nix.yml'
       - 'Cargo.toml'
       - 'Cargo.lock'
       - 'rust-toolchain.toml'
@@ -30,7 +51,6 @@ on:
       - '!**/*.md'
       - '!assets/social-preview-*'
       - '!assets/icons/sheprd-icon-badge.*'
-      - '!.github/workflows/site.yml'
       # Embedded in, shipped with, or tested by the crates, Markdown and all.
       - 'crates/*/prompts/**'
       - 'crates/sheprd-gpui/SOUND-NOTICE.md'
@@ -121,6 +141,7 @@ jobs:
       gpui: ${{ steps.scope.outputs.gpui }}
       macos_release: ${{ steps.changes.outputs.macos_release }}
       relay_agent: ${{ steps.changes.outputs.relay_agent }}
+      scripts: ${{ steps.changes.outputs.scripts }}
       website: ${{ steps.changes.outputs.website }}
       windows: ${{ steps.scope.outputs.windows }}
       windows_native: ${{ steps.changes.outputs.windows_native }}
@@ -198,7 +219,7 @@ jobs:
   # job's macOS leg on main and in the merge queue.
   source-checks:
     if: >-
-      needs.commits.outputs.code == 'true' &&
+      needs.commits.outputs.scripts == 'true' &&
       (github.repository == 'sheprd-labs/sheprd' || github.repository == 'penso/herdr-gpui') &&
       (github.event_name == 'pull_request' || github.event_name == 'merge_group' ||
        ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
@@ -677,6 +698,7 @@ jobs:
           EVENT: ${{ github.event_name }}
           COMMITS: ${{ needs.commits.result }}
           CODE: ${{ needs.commits.outputs.code }}
+          SCRIPTS: ${{ needs.commits.outputs.scripts }}
           FULL: ${{ needs.commits.outputs.full }}
           WINDOWS_SCOPE: ${{ needs.commits.outputs.windows }}
           PACKAGE_INPUTS: ${{ needs.commits.outputs.windows_package }}
@@ -698,7 +720,13 @@ jobs:
               test "$WINDOWS_SCOPE" = false && test "$WINDOWS" = skipped || exit 1
             fi
           else
-            test "$CODE" = false && test "$RESULT" = skipped && test "$SOURCE" = skipped && test "$WINDOWS" = skipped || exit 1
+            test "$CODE" = false && test "$RESULT" = skipped && test "$WINDOWS" = skipped || exit 1
+            # Scripts and workflows alone run the source and script checks.
+            if [ "$SCRIPTS" = true ]; then
+              test "$SOURCE" = success || exit 1
+            else
+              test "$SCRIPTS" = false && test "$SOURCE" = skipped || exit 1
+            fi
           fi
           # The GUI tests run with every platform: on main and in the merge
           # queue with code changes, on pull requests when their inputs

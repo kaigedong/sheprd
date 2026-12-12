@@ -13,6 +13,9 @@ pub(crate) struct Button {
     /// What a click opens, as a link with the same destination in prose
     /// would: a web address, a file, or a `sheprd://` screen.
     pub(crate) url: String,
+    /// When the link stops working, in Unix seconds; from then on the
+    /// button draws muted and opens nothing.
+    pub(crate) expires: Option<u64>,
 }
 
 impl Button {
@@ -48,6 +51,7 @@ impl Drawn {
                 Line::Button(Button {
                     label: button.label.to_owned(),
                     url,
+                    expires: button.expires,
                 })
             }
             None => Line::Link(format!("{}\n", button.markdown())),

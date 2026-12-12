@@ -76,6 +76,7 @@ fn only<'a>(sent: &'a [Value], method: &str) -> Vec<&'a Value> {
 #[test]
 fn carried_settings_go_one_at_a_time_then_the_mode() {
     let mut harness = opened(carried("claude"), None);
+    assert_eq!(harness.transcript().status, Status::Starting);
     let sent_now = harness.sent();
     let first = only(&sent_now, "session/set_config_option");
     assert_eq!(first.len(), 1, "one at a time: {sent_now:?}");
@@ -86,6 +87,7 @@ fn carried_settings_go_one_at_a_time_then_the_mode() {
         first[0]["id"].as_i64().unwrap(),
         json!({"configOptions": options("sonnet", "low")}),
     );
+    assert_eq!(harness.transcript().status, Status::Starting);
     let sent_now = harness.sent();
     let second = only(&sent_now, "session/set_config_option");
     assert_eq!(second.len(), 1, "{sent_now:?}");
@@ -96,6 +98,7 @@ fn carried_settings_go_one_at_a_time_then_the_mode() {
         json!({"configOptions": options("sonnet", "high")}),
     );
     // A setting the agent does not offer is skipped; the mode goes last.
+    assert_eq!(harness.transcript().status, Status::Starting);
     let sent_now = harness.sent();
     assert!(only(&sent_now, "session/set_config_option").is_empty());
     let mode = only(&sent_now, "session/set_mode");
@@ -103,6 +106,7 @@ fn carried_settings_go_one_at_a_time_then_the_mode() {
     assert_eq!(mode[0]["params"]["modeId"], "plan");
     assert!(harness.transcript().auto_accept);
     harness.respond(mode[0]["id"].as_i64().unwrap(), json!({}));
+    assert_eq!(harness.transcript().status, Status::Idle);
     assert_eq!(harness.transcript().modes.as_ref().unwrap().current, "plan");
     assert!(harness.sent().is_empty());
     assert!(harness.notices().is_empty(), "{:?}", harness.notices());
@@ -127,6 +131,7 @@ fn a_refused_setting_does_not_stop_the_rest() {
 fn settings_of_another_agent_or_for_a_continued_session_stay_unused() {
     for (agent, load) in [("codex", None), ("claude", Some("old"))] {
         let harness = opened(carried(agent), load);
+        assert_eq!(harness.transcript().status, Status::Idle);
         let sent_now = harness.sent();
         assert!(only(&sent_now, "session/set_config_option").is_empty());
         assert!(only(&sent_now, "session/set_mode").is_empty());

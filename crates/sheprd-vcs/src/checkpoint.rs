@@ -154,7 +154,14 @@ fn execute(job: &Job, stamp: &str) -> Answer {
         Request::Restore { id } => Answer::Restored(
             run(
                 checkout,
-                &script::restore(checkout, id, "Before restoring a checkpoint", stamp, KEEP),
+                &script::restore(
+                    checkout,
+                    id,
+                    "Before restoring a checkpoint",
+                    stamp,
+                    KEEP,
+                    script::Claim::InScript,
+                ),
             )
             .map(drop),
         ),

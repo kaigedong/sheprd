@@ -29,6 +29,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import org.sheprd.model.NextSuggestion
 import org.sheprd.model.PaneKey
 
 /**
@@ -49,20 +50,20 @@ internal object NextStepDismissals {
  * The agent's suggested next messages above the composer row. One shows as [NextStepPill];
  * several show under a "Suggested next" header with one ✕ dismissing them all, the main
  * one filled and the others outlined, each sending its own text on tap and editing it in
- * the composer on long-press.
+ * the composer on long-press. A suggested text shortcut shows its label and sends its text.
  */
 @Composable
 internal fun NextStepSuggestions(
-    suggestions: List<String>,
-    onSend: (String) -> Unit,
-    onEdit: (String) -> Unit,
+    suggestions: List<NextSuggestion>,
+    onSend: (NextSuggestion) -> Unit,
+    onEdit: (NextSuggestion) -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     if (suggestions.isEmpty()) return
     if (suggestions.size == 1) {
-        val text = suggestions.first()
-        NextStepPill(text, onSend = { onSend(text) }, onEdit = { onEdit(text) }, onDismiss = onDismiss, modifier = modifier)
+        val step = suggestions.first()
+        NextStepPill(step.label, onSend = { onSend(step) }, onEdit = { onEdit(step) }, onDismiss = onDismiss, modifier = modifier)
         return
     }
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -78,8 +79,8 @@ internal fun NextStepSuggestions(
                 Icon(Icons.Default.Close, contentDescription = "Dismiss suggestions", modifier = Modifier.size(18.dp))
             }
         }
-        suggestions.forEachIndexed { index, text ->
-            NextStepRow(text, main = index == 0, onSend = { onSend(text) }, onEdit = { onEdit(text) })
+        suggestions.forEachIndexed { index, step ->
+            NextStepRow(step.label, main = index == 0, onSend = { onSend(step) }, onEdit = { onEdit(step) })
         }
     }
 }

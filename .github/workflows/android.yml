@@ -74,6 +74,8 @@ jobs:
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
         with:
           cache-read-only: ${{ github.ref != 'refs/heads/main' }}
+      - name: Reject regular expressions Android's ICU cannot compile
+        run: python3 -I android/tools/check_icu_regex.py --self-test && python3 -I android/tools/check_icu_regex.py
       - name: Run Kotlin unit tests (fixtures and vectors shared with Rust)
         working-directory: android
         run: ./gradlew test --console=plain
@@ -127,9 +129,49 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  device:
+    # Unit tests run on the desktop JVM, which forgives what Android rejects
+    # (an unescaped regex brace once crashed every launch of a Play build).
+    # These tests open the app on an emulator, and Play uploads wait for them.
+    if: github.event.pull_request.draft != true
+    name: Android emulator tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
+      - name: Let the emulator use KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Build the instrumented tests
+        working-directory: android
+        run: ./gradlew :app:assemblePlayDebug :app:assemblePlayDebugAndroidTest --console=plain
+      - name: Run instrumented tests on an emulator
+        uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          working-directory: android
+          script: ./gradlew :app:connectedPlayDebugAndroidTest --console=plain
+
   publish:
     name: Android installable release
-    needs: check
+    needs: [check, device]
     if: >-
       (github.repository == 'sheprd-labs/sheprd' || github.repository == 'penso/herdr-gpui') &&
       github.ref == 'refs/heads/main' &&
@@ -425,3 +467,19 @@ jobs:
             --track alpha \
             --release-name "$VERSION" \
             --notes "Sheprd ${VERSION} (commit ${SHORT_SHA}) from main."
+
+  changelog:
+    name: Refresh mobile release notes
+    needs: publish
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    permissions:
+      actions: write
+    steps:
+      # A new dispatch always deploys current main, even on a retried build.
+      # No checkout, signing keys or website secrets in this job.
+      - name: Request a website refresh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run site.yml --ref main --repo "$GITHUB_REPOSITORY"

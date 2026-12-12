@@ -5,7 +5,8 @@
 # The website workflow only publishes site/, which no build or test reads; the
 # zizmor job still audits it on every run.
 #
-# Prints `code=` for the native jobs, `windows_package=` for the optimized
+# Prints `code=` for the native jobs, `scripts=` for the Python and shell
+# checks of the source-checks job, `windows_package=` for the optimized
 # Windows packaging and installer check, which is too slow to run for every
 # change and covers only what the Windows release artifacts are made from,
 # `windows_native=` for the Windows GUI tests, `macos_release=` for the macOS
@@ -21,7 +22,7 @@ set -euo pipefail
 if [[ "$EVENT" == workflow_dispatch ]] ||
    [[ ! "$BASE" =~ ^[0-9a-f]{40}$ ]] ||
    ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
-  printf 'code=true\nwindows_package=true\nwindows_native=true\nmacos_release=true\nrelay_agent=true\nwebsite=true\n'
+  printf 'code=true\nscripts=true\nwindows_package=true\nwindows_native=true\nmacos_release=true\nrelay_agent=true\nwebsite=true\n'
   exit 0
 fi
 
@@ -42,14 +43,33 @@ changed() {
   fi
 }
 
+# Scripts the native jobs run, or that crate tests read, beside the crates.
+native_scripts=(
+  scripts/ci-changes.sh scripts/ci-scope.py scripts/ci-clean-self-hosted.sh
+  scripts/install-linux-deps.sh scripts/install-herdr-windows.py
+  scripts/set-display-resolution.ps1 scripts/capture-native-x11.py
+  scripts/test-share-viewer.py scripts/test-updater.py scripts/update-manifest.py
+  scripts/relay-image.sh scripts/tests/test_remote_browser_feedback.py
+)
 code=$(changed \
-  crates assets macos linux LICENSE NOTICE .cargo scripts .github/workflows \
+  crates assets macos linux LICENSE NOTICE .cargo "${native_scripts[@]}" .github/workflows/ci.yml \
   Cargo.toml Cargo.lock rust-toolchain.toml rustfmt.toml .rustfmt.toml \
   clippy.toml .clippy.toml justfile mise.toml cliff.toml \
   ':(exclude)**/*.md' \
   ':(exclude)assets/social-preview-*' \
-  ':(exclude)assets/icons/sheprd-icon-badge.*' \
-  ':(exclude).github/workflows/site.yml')
+  ':(exclude)assets/icons/sheprd-icon-badge.*')
+# What a release builds, packages and publishes with. A merge that changes it
+# publishes a beta, which needs CI on main, so main and the merge queue run
+# the native jobs for it; a pull request runs only the script checks, which
+# test these without a build. The scripts run by hand or only by tests are not
+# release inputs.
+release=$(changed \
+  scripts/release .github/actions .github/workflows/release.yml .github/workflows/nix.yml \
+  ':(exclude)**/*.md' \
+  ':(exclude)scripts/release/tests' ':(exclude)scripts/release/dispatch.sh' \
+  ':(exclude)scripts/release/test-release-security.py' \
+  ':(exclude)scripts/release/check-commit-messages.py')
+[[ "$release" == true && "$EVENT" != pull_request ]] && code=true
 # Crates embed their prompts and the skills they install, test the published
 # relay list, and ship with their notices, so those reach the native jobs too,
 # Markdown and all. ci.yml and release.yml list the same paths for main.
@@ -107,9 +127,13 @@ relay_agent=$(changed \
   ':(exclude)**/*.md' \
   ':(exclude,glob)crates/**/tests/**' ':(exclude,glob)crates/**/tests.rs' \
   ':(exclude,glob)crates/**/*_tests.rs' ':(exclude,glob)crates/**/*_tests/**')
+# Every script, workflow and skill helper the source-checks job tests or
+# lints; zizmor audits the workflows on every run regardless.
+scripts=$(changed scripts .github .claude/skills assets/icons/test_artwork.py ':(exclude)**/*.md')
+[[ "$code" == true ]] && scripts=true
 # The docs link into READMEs, docs/ and the example config, so any Markdown or
 # build input can break a page; the check takes seconds.
 website=$(changed website site docs ':(glob)**/*.md' .github/workflows/ci.yml)
 [[ "$code" == true ]] && website=true
-printf 'code=%s\nwindows_package=%s\nwindows_native=%s\nmacos_release=%s\nrelay_agent=%s\nwebsite=%s\n' \
-  "$code" "$windows_package" "$windows_native" "$macos_release" "$relay_agent" "$website"
+printf 'code=%s\nscripts=%s\nwindows_package=%s\nwindows_native=%s\nmacos_release=%s\nrelay_agent=%s\nwebsite=%s\n' \
+  "$code" "$scripts" "$windows_package" "$windows_native" "$macos_release" "$relay_agent" "$website"

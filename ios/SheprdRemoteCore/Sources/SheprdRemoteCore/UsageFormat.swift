@@ -130,6 +130,30 @@ public enum UsageFormat {
         return "Across \(sessionText) · \(machineText)"
     }
 
+    /// The text shared with the cost card: `My last 30 days with Sheprd:
+    /// $1,234 of tokens (182M) across 412 sessions, mostly Claude Opus 4.5.
+    /// https://sheprd.org`. Whole dollars from $100; the sessions clause is
+    /// left out with none, the model's without models.
+    public static func shareText(_ summary: UsageSummary) -> String {
+        let period = switch summary.range {
+        case .day: "last 24 hours"
+        case .week: "week"
+        case .month: "last 30 days"
+        case .quarter: "last 90 days"
+        }
+        let total = summary.totals.cost.total
+        let spent = total >= 100 ? "$\(grouped(Int64(total.rounded())))" : cost(total)
+        var text = "My \(period) with Sheprd: \(spent) of tokens (\(tokens(summary.totals.processed)))"
+        let sessions = summary.totals.sessions
+        if sessions > 0 {
+            text += sessions == 1 ? " across 1 session" : " across \(grouped(sessions)) sessions"
+        }
+        if let model = summary.models.first {
+            text += ", mostly \(model.label)"
+        }
+        return text + ". https://sheprd.org"
+    }
+
     private static func round(_ value: Double, decimals: Int) -> Double {
         let scale = pow(10, Double(decimals))
         return (value * scale).rounded() / scale

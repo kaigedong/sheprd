@@ -106,3 +106,140 @@ fn herdr_core_spaces_resolve_existing_checkouts_and_report_missing() {
     assert!(!spaces.passes[0].repo.is_empty());
     assert_eq!(spaces.missing.len(), 1);
 }
+
+#[test]
+fn personal_scripts_only_see_spaces_of_registered_repositories() {
+    let space = |repo: &str| SpaceValues {
+        repo: repo.to_owned(),
+        ..SpaceValues::default()
+    };
+    let registered = [PathBuf::from("/code/app")];
+    assert!(in_repos(&space("/code/app"), &registered));
+    assert!(!in_repos(&space("/code/scratch"), &registered));
+    assert!(!in_repos(&space(""), &registered));
+    assert!(!in_repos(&space("/code/app"), &[]));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_repository_registered_through_a_worktree_keeps_its_spaces() {
+    let fixture = crate::testing::Fixture::new();
+    let repo = fixture.repo();
+    let worktree = fixture.root().join("linked");
+    crate::testing::git(
+        &repo,
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "-b",
+            "side",
+            &worktree.to_string_lossy(),
+        ],
+    );
+    let roots = roots(std::slice::from_ref(&worktree));
+    let space = SpaceValues {
+        repo: repo.to_string_lossy().into_owned(),
+        ..SpaceValues::default()
+    };
+    assert!(in_repos(&space, &roots), "{roots:?} vs {}", space.repo);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_crafted_git_file_does_not_pull_in_another_repository() {
+    let fixture = crate::testing::Fixture::new();
+    let private = fixture.repo();
+    let crafted = fixture.root().join("download");
+    std::fs::create_dir_all(&crafted).unwrap();
+    std::fs::write(
+        crafted.join(".git"),
+        format!("gitdir: {}\n", private.join(".git").display()),
+    )
+    .unwrap();
+    // Pointing at a real worktree's folder does not help either: that one
+    // points back to its own checkout, not here.
+    let real = fixture.root().join("real");
+    crate::testing::git(
+        &private,
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "-b",
+            "real",
+            &real.to_string_lossy(),
+        ],
+    );
+    let other = fixture.root().join("other");
+    std::fs::create_dir_all(&other).unwrap();
+    std::fs::write(
+        other.join(".git"),
+        format!(
+            "gitdir: {}\n",
+            private.join(".git/worktrees/real").display()
+        ),
+    )
+    .unwrap();
+
+    let space = SpaceValues {
+        repo: private.to_string_lossy().into_owned(),
+        ..SpaceValues::default()
+    };
+    assert!(!in_repos(&space, &roots(&[crafted])));
+    assert!(!in_repos(&space, &roots(&[other])));
+    assert!(in_repos(&space, &roots(&[real])));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_repository_with_a_separate_git_dir_keeps_its_spaces() {
+    let fixture = crate::testing::Fixture::new();
+    let checkout = fixture.root().join("app");
+    let git_dir = fixture.root().join("app-git");
+    std::fs::create_dir_all(&checkout).unwrap();
+    crate::testing::git(
+        &checkout,
+        &[
+            "init",
+            "-q",
+            "--separate-git-dir",
+            &git_dir.to_string_lossy(),
+        ],
+    );
+    let space = SpaceValues {
+        path: checkout.to_string_lossy().into_owned(),
+        repo: repo_root_of(&checkout)
+            .unwrap()
+            .to_string_lossy()
+            .into_owned(),
+        ..SpaceValues::default()
+    };
+    let chosen = Chosen::of(std::slice::from_ref(&checkout));
+    assert!(chosen.holds(&space));
+    // Another checkout is still not chosen.
+    let elsewhere = SpaceValues {
+        path: fixture.root().join("other").to_string_lossy().into_owned(),
+        ..space
+    };
+    assert!(!chosen.holds(&elsewhere));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_repository_nested_in_a_chosen_one_stays_unchosen() {
+    let fixture = crate::testing::Fixture::new();
+    let app = fixture.root().join("app");
+    let nested = app.join("vendor").join("lib");
+    std::fs::create_dir_all(&nested).unwrap();
+    crate::testing::git(&app, &["init", "-q"]);
+    crate::testing::git(&nested, &["init", "-q"]);
+    let space_of = |path: &Path| SpaceValues {
+        path: path.to_string_lossy().into_owned(),
+        repo: repo_root_of(path).unwrap().to_string_lossy().into_owned(),
+        ..SpaceValues::default()
+    };
+    let chosen = Chosen::of(std::slice::from_ref(&app));
+    assert!(chosen.holds(&space_of(&app)));
+    assert!(!chosen.holds(&space_of(&nested)));
+}

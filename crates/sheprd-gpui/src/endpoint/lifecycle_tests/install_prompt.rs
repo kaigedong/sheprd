@@ -32,7 +32,10 @@ fn install_prompt_survives_background_retries_and_remains_clickable(cx: &mut gpu
     cx.update(|window, cx| full_draw(window, cx).clear(cx));
     let install = cx.debug_bounds("menu-install").unwrap();
     cx.simulate_click(install.center(), Default::default());
-    assert_eq!(cx.opened_url().as_deref(), Some(crate::about::WEBSITE));
+    assert_eq!(
+        cx.opened_url().as_deref(),
+        Some(crate::constants::HERDR_WEBSITE)
+    );
     view.read_with(cx, |view, _| {
         assert_eq!(view.menu.page, Some(Page::Install))
     });

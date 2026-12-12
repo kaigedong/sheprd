@@ -375,7 +375,7 @@ struct IssueWorktreeForm: View {
         }
         let request = new
         let issue = IssueRoute(host: target.host, owner: target.owner, repo: target.repo, number: target.number, url: issueURL)
-        let background = stayHere
+        let openAutomatically = !stayHere
         let moves = model.navigations
         creating = true
         problem = nil
@@ -383,16 +383,21 @@ struct IssueWorktreeForm: View {
             defer { creating = false }
             do {
                 if try await model.startCreation(request, device: device, tabTitle: chatTitle, moves: moves,
-                                                 issue: issue, stayHere: background) {
+                                                 openAutomatically: openAutomatically, issue: issue) {
                     done()
                     return
                 }
                 let created = try await model.fleet.call(device) { client, token in
                     try await client.createWorkspace(request, bearer: token)
                 }
+                let item = PendingCreation(
+                    device: device, remote: "", request: request, tabTitle: chatTitle,
+                    started: .now, navigations: moves, openAutomatically: openAutomatically,
+                    choices: nil, step: .done, issue: issue
+                )
+                model.creations.append(item)
                 done()
-                model.finishedIssue(issue, created: created, request: request, device: device,
-                                    title: chatTitle, stayHere: background || moves != model.navigations)
+                model.finishCreation(item.id, created)
             } catch {
                 problem = error.localizedDescription + " Check Workspaces before trying again."
             }

@@ -25,6 +25,7 @@ impl SheprdWindow {
                     && let Some(tx) = starting.notify
                 {
                     let _ = tx.send(Err("Terminal start was interrupted".into()));
+                    self.forget_unstarted_space(&starting.purpose, window, cx);
                 }
                 return;
             }
@@ -70,6 +71,7 @@ impl SheprdWindow {
                 }
                 if let Some(tx) = notify {
                     let _ = tx.send(Err(error.to_string()));
+                    self.forget_unstarted_space(&purpose, window, cx);
                 }
                 self.show_start_failure(&error, cx);
                 if !matches!(error, Error::StaleCore(_) | Error::StaleCoreRestart(_))
@@ -123,14 +125,24 @@ impl SheprdWindow {
             } => {
                 let terminal = info.id.clone();
                 let keeps_output = super::tabs::keeps_output(&info.labels);
+                let setup = info
+                    .labels
+                    .contains_key(crate::worktree_scripts::SETUP_LABEL);
                 let location = Location::core_terminal(Panes::single(info.id), false);
                 let Some(id) = Store::update(cx, |store| {
-                    store.open(scope, &workspace, Some(location), None)
+                    store.open(scope.clone(), &workspace, Some(location), None)
                 }) else {
                     self.end_core_terminal(&host, terminal);
                     self.show_flash(Flash::warning(fl!("core-terminals-too-many-tabs")), cx);
                     if let Some(tx) = notify {
                         let _ = tx.send(Err("Too many open tabs".into()));
+                        let purpose = Purpose::Tab {
+                            focus,
+                            scope,
+                            workspace,
+                            group,
+                        };
+                        self.forget_unstarted_space(&purpose, window, cx);
                     }
                     return;
                 };
@@ -145,6 +157,23 @@ impl SheprdWindow {
                 if keeps_output && let Some(shown) = self.core_terminals.tabs.get_mut(&id) {
                     shown.keeps_output.insert(terminal.clone());
                 }
+                // An unfocused setup needs a live view to collect its exit.
+                if setup
+                    && !self
+                        .core_terminals
+                        .views
+                        .contains_key(&(id, terminal.clone()))
+                {
+                    self.attach_core_views(
+                        vec![(
+                            id,
+                            terminal.clone(),
+                            sheprd_backend::Role::Active,
+                            host.clone(),
+                        )],
+                        cx,
+                    );
+                }
                 if focus {
                     self.show_browser_tab_in(group, id, window, cx);
                 }
@@ -158,6 +187,25 @@ impl SheprdWindow {
             }
         }
         cx.notify();
+    }
+
+    /// A start someone waits on (`space create`, `chat new --new-space`)
+    /// gets no fallback shell, so its failure must not leave the space it
+    /// was made for behind empty. Done here, not by the waiter, because the
+    /// caller may have hung up or timed out before the start failed.
+    fn forget_unstarted_space(
+        &mut self,
+        purpose: &Purpose,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Purpose::Tab {
+            scope, workspace, ..
+        } = purpose
+            && crate::browser::is_kept_id(workspace)
+        {
+            self.forget_empty_kept_workspace(scope, workspace, window, cx);
+        }
     }
 
     fn kept_workspace_has_no_tabs(&self, scope: &Scope, workspace: &str, cx: &App) -> bool {

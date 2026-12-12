@@ -19,6 +19,14 @@ pub mod share;
 
 pub use prompt::{Prompt, prompt};
 
+/// The most machines, devices, agents, models, projects, or commands a
+/// summary posted back for a card may list; see [`Summary::bounded`].
+pub const MAX_POSTED: usize = 24;
+/// The longest label a summary posted back for a card keeps, in characters.
+pub const MAX_LABEL: usize = 64;
+/// The most days a summary posted back for a card may hold.
+pub const MAX_DAYS: usize = 366;
+
 use crate::usage::project;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -135,6 +143,7 @@ pub fn date(at: i64, offset: i64) -> String {
 
 /// Totals of a span.
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
+#[serde(default)]
 pub struct Totals {
     pub prompts: i64,
     pub phone_prompts: i64,
@@ -162,6 +171,7 @@ impl Totals {
 
 /// One local day.
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
+#[serde(default)]
 pub struct Day {
     /// Unix milliseconds of its local midnight.
     pub at: i64,
@@ -175,6 +185,7 @@ pub struct Day {
 /// when history is older. Days before someone started, such as before they
 /// installed Sheprd, never pull an average down.
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Serialize)]
+#[serde(default)]
 pub struct Daily {
     /// Days counted, today included; zero without any history.
     pub days: i64,
@@ -207,13 +218,15 @@ impl Daily {
 }
 
 /// A label and how much of the span it took.
-#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
+#[serde(default)]
 pub struct Share {
     pub label: String,
     pub count: i64,
 }
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(default)]
 pub struct Streak {
     /// Days in a row with a prompt, ending today, or yesterday while
     /// today has none yet.
@@ -222,9 +235,24 @@ pub struct Streak {
     pub longest: u32,
 }
 
+/// A machine with prompts in the span or the one before it, by host id,
+/// labelled as the Cost summary labels it. Both counts let the phones pick
+/// one computer to count it for both spans, so a machine used only in the
+/// span before still adds to the change.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
+#[serde(default)]
+pub struct Machine {
+    pub id: String,
+    pub label: String,
+    pub prompts: i64,
+    /// Its prompts in the span just before.
+    pub previous_prompts: i64,
+}
+
 /// What the You page shows. Plain data, serialized as is for the command
-/// line.
+/// line. Every field defaults, so a phone can post one back for a card.
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
+#[serde(default)]
 pub struct Summary {
     pub range: Range,
     pub since: i64,
@@ -256,6 +284,13 @@ pub struct Summary {
     pub projects: Vec<Share>,
     /// What the app counted itself; filled by whoever read [`counts`].
     pub app: counts::Totals,
+    /// The machine the summary was read for, by host id; `None` for all.
+    /// A computer from before the filter sends none whatever was asked.
+    pub host: Option<String>,
+    /// Every machine with prompts in the span, whatever `host` chose, most
+    /// prompts first, so phones can add up several computers' histories
+    /// counting each machine once.
+    pub hosts: Vec<Machine>,
 }
 
 impl Summary {
@@ -266,6 +301,7 @@ impl Summary {
             since: query.since,
             until: query.until,
             offset: query.offset,
+            host: query.host.clone(),
             hours: vec![0; 24],
             days: (0..query.range.days())
                 .map(|index| Day {
@@ -278,6 +314,57 @@ impl Summary {
     }
 }
 
+/// A summary posted back for a card holds more days than any range has.
+#[derive(Debug, thiserror::Error)]
+#[error("a summary holds at most {MAX_DAYS} days")]
+pub struct TooManyDays;
+
+impl Summary {
+    /// The summary a phone posted back, bounded for drawing: at most
+    /// [`MAX_DAYS`] days, else an error; exactly 24 hours; lists cut to
+    /// [`MAX_POSTED`] and labels to [`MAX_LABEL`] characters.
+    pub fn bounded(mut self) -> Result<Self, TooManyDays> {
+        if self.days.len() > MAX_DAYS {
+            return Err(TooManyDays);
+        }
+        self.hours.resize(24, 0);
+        for shares in [
+            &mut self.devices,
+            &mut self.agents,
+            &mut self.models,
+            &mut self.projects,
+        ] {
+            shares.truncate(MAX_POSTED);
+            for share in shares {
+                clip(&mut share.label);
+            }
+        }
+        self.hosts.truncate(MAX_POSTED);
+        for machine in &mut self.hosts {
+            clip(&mut machine.id);
+            clip(&mut machine.label);
+        }
+        if let Some(host) = &mut self.host {
+            clip(host);
+        }
+        if let Some(since) = &mut self.app.since {
+            clip(since);
+        }
+        self.app.commands.truncate(MAX_POSTED);
+        for command in &mut self.app.commands {
+            clip(&mut command.name);
+        }
+        Ok(self)
+    }
+}
+
+/// Cuts `text` to [`MAX_LABEL`] characters.
+pub(crate) fn clip(text: &mut String) {
+    if let Some((end, _)) = text.char_indices().nth(MAX_LABEL) {
+        text.truncate(end);
+    }
+}
+
 /// One indexed block of a user message, with its session's fields. A
 /// message's blocks share their session and time.
 #[derive(Clone, Debug)]
@@ -285,6 +372,8 @@ pub(crate) struct PromptRow {
     pub at: i64,
     pub seq: i64,
     pub session: String,
+    /// The session's host id.
+    pub host: String,
     pub agent: String,
     pub model: Option<String>,
     pub text: String,
@@ -388,21 +477,10 @@ fn totals(query: &Query, span: &Span, detail: &mut Option<Detail>) -> Totals {
         worktrees: span.worktrees,
         ..Totals::default()
     };
-    let mut rows: Vec<&PromptRow> = span.prompts.iter().collect();
-    rows.sort_by(|a, b| (a.at, &a.session, a.seq).cmp(&(b.at, &b.session, b.seq)));
     let mut sessions = std::collections::HashSet::new();
     let mut active_days = vec![false; days];
     let mut last = None;
-    for message in rows.chunk_by(|a, b| a.at == b.at && a.session == b.session) {
-        let Some(row) = message.first() else {
-            continue;
-        };
-        let Some(prompt) = prompt(message.iter().map(|row| row.text.as_str())) else {
-            continue;
-        };
-        let Some(day) = query.day(row.at) else {
-            continue;
-        };
+    for (row, prompt, day) in messages(query, &span.prompts) {
         let active = last.map_or(ACTIVE_CAP, |last: i64| (row.at - last).clamp(0, ACTIVE_CAP));
         last = Some(row.at);
         let words = i64::try_from(prompt.words).unwrap_or(i64::MAX);
@@ -456,6 +534,52 @@ fn totals(query: &Query, span: &Span, detail: &mut Option<Detail>) -> Totals {
         }
     }
     totals
+}
+
+/// The span's prompts in time order, one per message (a message's blocks
+/// share their session and time), with the day each fell on.
+fn messages<'a>(query: &Query, rows: &'a [PromptRow]) -> Vec<(&'a PromptRow, Prompt<'a>, usize)> {
+    let mut rows: Vec<&PromptRow> = rows.iter().collect();
+    rows.sort_by(|a, b| (a.at, &a.session, a.seq).cmp(&(b.at, &b.session, b.seq)));
+    rows.chunk_by(|a, b| a.at == b.at && a.session == b.session)
+        .filter_map(|message| {
+            let row: &'a PromptRow = message.first()?;
+            let prompt = prompt(message.iter().map(|row| row.text.as_str()))?;
+            Some((row, prompt, query.day(row.at)?))
+        })
+        .collect()
+}
+
+/// Every machine with prompts among `rows`, most first, labelled from
+/// `labels` by host id.
+pub(crate) fn machines(
+    query: &Query,
+    rows: &[PromptRow],
+    previous: &[PromptRow],
+    labels: &HashMap<String, String>,
+) -> Vec<Machine> {
+    let mut counts: HashMap<&str, (i64, i64)> = HashMap::new();
+    for (row, _, _) in messages(query, rows) {
+        counts.entry(row.host.as_str()).or_default().0 += 1;
+    }
+    for (row, _, _) in messages(&query.previous(), previous) {
+        counts.entry(row.host.as_str()).or_default().1 += 1;
+    }
+    let mut machines: Vec<Machine> = counts
+        .into_iter()
+        .map(|(id, (prompts, previous_prompts))| Machine {
+            id: id.to_owned(),
+            label: labels.get(id).cloned().unwrap_or_else(|| id.to_owned()),
+            prompts,
+            previous_prompts,
+        })
+        .collect();
+    machines.sort_by(|a, b| {
+        (b.prompts, b.previous_prompts)
+            .cmp(&(a.prompts, a.previous_prompts))
+            .then_with(|| a.id.cmp(&b.id))
+    });
+    machines
 }
 
 fn streak(days: &[Day]) -> Streak {

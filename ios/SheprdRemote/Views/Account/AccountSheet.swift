@@ -31,6 +31,7 @@ struct AccountSheet: View {
         }
         // As the iPad's workspace sheet does: what the window would present
         // goes over this sheet rather than behind it.
+        .browsesLinks(othersToSystem: true)
         .sheet(isPresented: $window.pairing) { PairView().environment(model) }
         .sheet(item: Bindable(model).creating) { CreatingSheet(creating: $0).environment(model) }
         .sheet(item: Bindable(model).voice) { VoiceSheet(session: $0).environment(model) }

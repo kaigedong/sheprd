@@ -649,8 +649,9 @@ fn share_dialog_card_choice_draws_its_preview_and_goes_with_the_link(cx: &mut Te
     cx.run_until_parked();
     view.read_with(cx, |view, _| {
         let dialog = view.menu.remote_share.as_ref().unwrap();
-        assert_eq!(dialog.card, ShareCard::None);
-        assert!(dialog.card_image.is_none());
+        // A link asks for the transcript card unless the owner picks another.
+        assert_eq!(dialog.card, ShareCard::Transcript);
+        assert!(dialog.card_image.is_some(), "the default card is drawn");
     });
 
     // Create waits for the chosen card's preview: sent now, the link would
@@ -682,18 +683,6 @@ fn share_dialog_card_choice_draws_its_preview_and_goes_with_the_link(cx: &mut Te
                 card = crate::i18n::fl!("remote-share-card-activity")
             ))
         );
-    });
-
-    // Back to no image: the next preview carries none.
-    view.update(cx, |view, cx| view.set_share_card(ShareCard::None, cx));
-    cx.run_until_parked();
-    view.read_with(cx, |view, _| {
-        let dialog = view.menu.remote_share.as_ref().unwrap();
-        assert!(dialog.card_image.is_none());
-        match &dialog.preview {
-            PreviewState::Ready(preview) => assert!(preview.card.is_none()),
-            other => panic!("expected Ready preview, got {other:?}"),
-        }
     });
 }
 
@@ -823,7 +812,8 @@ fn a_custom_length_is_kept_until_a_preset_is_picked(cx: &mut TestAppContext) {
         view.pick_share_lifetime(Some(6 * 60 * 60), cx)
     });
     assert_eq!(read(&view, cx), (6 * 60 * 60, false));
-    // The link asks for what was chosen.
+    // The link asks for what was chosen, once its card is redrawn.
+    cx.run_until_parked();
     view.update(cx, |view, cx| view.create_share_link(cx));
     cx.run_until_parked();
     view.read_with(cx, |view, _| {

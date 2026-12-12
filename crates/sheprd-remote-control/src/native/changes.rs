@@ -1,13 +1,15 @@
 //! `GET /api/v2/workspaces/{workspace}/changes` and its neighbours: a
-//! workspace's changed files, one file's diff, and its pull request's checks.
-//! All read-only. Sheprd works them out while it is open and lists the
+//! workspace's changed files, one file's diff, and its pull request's checks,
+//! all read-only; its Git writes are in [`write`]. Sheprd works them out while it is open and lists the
 //! workspace (`control::changes`); otherwise this daemon asks Git itself
 //! ([`local`]), so a Herdr 2 workspace, or one on a host, still answers.
 
+pub(crate) mod checkpoints;
 mod error;
 pub(crate) mod github;
 pub(crate) mod local;
 mod mailbox;
+pub(crate) mod write;
 
 pub(crate) use error::Error;
 pub(crate) use mailbox::Mailbox;

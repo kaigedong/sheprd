@@ -25,7 +25,7 @@ struct TalkScreen: View {
         .preferredColorScheme(.dark)
         .task {
             let conversation = Conversation { [model, key] words in
-                await model.fleet.send(.prompt(text: words, spoken: true), to: key)
+                await model.fleet.send(.prompt(text: words, spoken: true, shortcuts: model.shortcuts.hints), to: key)
             }
             self.conversation = conversation
             if let transcript = store.transcript { conversation.update(transcript) }

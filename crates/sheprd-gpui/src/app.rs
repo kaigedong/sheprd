@@ -445,6 +445,14 @@ pub(crate) fn run() -> std::process::ExitCode {
         match crate::control::send_link(&link) {
             Ok(_) => return std::process::ExitCode::SUCCESS,
             Err(crate::Error::Control(crate::control::Error::Unavailable { .. })) => {
+                // A shared session's secret must not stay in this
+                // process's arguments for as long as the app runs.
+                #[cfg(any(windows, target_os = "linux"))]
+                if crate::link::handoff::wanted(&link)
+                    && let Some(exit) = crate::link::handoff::through_new_app(&link)
+                {
+                    return exit;
+                }
                 pending_link = Some(link);
                 mode = LaunchMode::Normal;
             }

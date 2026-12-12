@@ -300,17 +300,14 @@ impl Registry {
         cancelled: impl Fn() -> bool,
     ) -> Open {
         let wait = wait.into();
-        let mut deadline = wait.until;
-        // Since when the host's login has been waiting for a turn, while it
-        // is and that does not count.
-        let mut queued_since: Option<Instant> = None;
+        let mut budget = signin::Budget::new(wait);
         let asked = Instant::now();
         let mut waited = false;
         if cancelled() {
             return Open::Cancelled;
         }
         let relay = crate::relay_host::is_relay_target(target);
-        let key = match self.resolve_key(target, host_keys, deadline, &cancelled) {
+        let key = match self.resolve_key(target, host_keys, wait.until, &cancelled) {
             ResolveOutcome::Key(key) => key,
             ResolveOutcome::Cancelled => return Open::Cancelled,
             ResolveOutcome::Timeout => return Open::Timeout,
@@ -335,16 +332,7 @@ impl Registry {
             sweep(&mut hosts, now, self.idle);
             let host = hosts.entry(key.clone()).or_default();
             host.targets.insert(target.to_owned());
-            if wait.turns_excused {
-                match (host.queued, queued_since) {
-                    (true, None) => queued_since = Some(now),
-                    (false, Some(since)) => {
-                        deadline += now.saturating_duration_since(since);
-                        queued_since = None;
-                    }
-                    _ => {}
-                }
-            }
+            let until = budget.deadline(now, host.queued);
             let live = host.masters.iter().filter(|m| !m.retired).count();
             if let Some(master) = host.masters.iter_mut().find(|m| {
                 !m.retired
@@ -441,7 +429,6 @@ impl Registry {
                 );
                 return Open::Cancelled;
             }
-            let until = deadline + queued_since.map_or(Duration::ZERO, |since| now - since);
             let Some(left) = until.checked_duration_since(now) else {
                 tracing::info!(
                     category = "ssh_mux",

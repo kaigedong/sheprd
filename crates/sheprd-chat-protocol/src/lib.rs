@@ -36,6 +36,7 @@ pub mod restore;
 pub mod screen;
 mod settings;
 pub mod sharing;
+pub mod shortcut_hint;
 pub mod thread;
 mod wire;
 pub mod worktree_rail;
@@ -77,6 +78,7 @@ pub use rail::{
     WorktreeRailPanel,
 };
 pub use settings::{MAX_SETTINGS, SETTINGS_ENV, Setting, Settings};
+pub use shortcut_hint::ShortcutHint;
 pub use wire::*;
 
 #[cfg(test)]

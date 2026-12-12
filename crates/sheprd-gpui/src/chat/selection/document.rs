@@ -483,8 +483,10 @@ impl Builder {
                 | Part::Screen(_)
                 | Part::Interaction(_)
                 | Part::Cue(_) => {}
-                Part::Picture { alt } | Part::Remote { alt, .. } => {
-                    self.plain(region, Cell::default(), alt.clone())
+                Part::BrowserComplete(label)
+                | Part::Picture { alt: label }
+                | Part::Remote { alt: label, .. } => {
+                    self.plain(region, Cell::default(), label.clone())
                 }
                 // A row of buttons copies as the links a client without
                 // buttons shows, so their destinations are kept.

@@ -93,7 +93,7 @@ fn formula_source(source: &str, prefix: &str) -> String {
         .collect()
 }
 
-pub(super) fn protected_ranges(text: &str) -> Vec<Range<usize>> {
+pub(in crate::chat) fn protected_ranges(text: &str) -> Vec<Range<usize>> {
     let mut protected = Vec::new();
     let mut code_start = None;
     for (event, range) in Parser::new(text).into_offset_iter() {

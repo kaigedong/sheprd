@@ -88,12 +88,8 @@ fn run(options: Options) -> anyhow::Result<()> {
             Ok(())
         }
         Command::Threads => {
-            let mut connection = connect(&server, &descriptor.environment_id, &token_file)?;
-            let id = connection.request("orchestration.subscribeShell", json!({}))?;
-            let mut shell = Shell::default();
-            first_chunk(&mut connection, &id, |value| shell.apply(value))?;
-            connection.interrupt(&id)?;
-            connection.close();
+            let token = token::load(&token_file, &descriptor.environment_id)?;
+            let shell = sheprd_t3::shell::read(&server, &token)?;
             print_threads(&shell, options.json)
         }
         Command::Show { thread } => {

@@ -153,7 +153,7 @@ fn history_reads_back_to_the_installed_version_past_android_releases() -> anyhow
         page(&[release("v20261208.1", false), release("v20261207.1", false)])?,
     ];
     let mut calls = 0;
-    let releases = history((20261208, 1), UpdateChannel::Beta, |_, _| {
+    let releases = history((20261208, 1), |_, _| {
         calls += 1;
         Ok(pages[calls - 1].clone())
     })?;
@@ -162,10 +162,7 @@ fn history_reads_back_to_the_installed_version_past_android_releases() -> anyhow
         .iter()
         .map(|release| release.version.as_str())
         .collect();
-    assert_eq!(
-        versions,
-        ["v20261210.9", "v20261209.2", "v20261208.1", "v20261207.1"]
-    );
+    assert_eq!(versions, ["v20261208.1", "v20261207.1"]);
     Ok(())
 }
 

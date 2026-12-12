@@ -473,7 +473,7 @@ private fun IssueWorktreeFormContent(
                         opens = if (opensShell) "shell" else null,
                         task = issueTask.takeIf { options?.issueTasks == true },
                     )
-                    val origin = if (stayHere) "" else place()
+                    val origin = if (stayHere) null else place()
                     setCreating(true)
                     error = null
                     scope.launch {

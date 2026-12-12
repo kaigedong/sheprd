@@ -3,10 +3,8 @@
 //! string is made here from numbers and fixed words, so nothing needs
 //! escaping.
 
-use super::{
-    HEIGHT, WIDTH,
-    svg::{mark, worked_days},
-};
+use super::{HEIGHT, WIDTH, svg::worked_days};
+use crate::card::mark;
 use crate::habits::{
     Summary,
     share::{grouped, per_day, period},

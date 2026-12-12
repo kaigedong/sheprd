@@ -92,7 +92,8 @@ impl TypedFrom {
 
     /// A phone's prompt typed at `origin`: [`Self::authenticated`], spoken
     /// when the phone says so, and showing suggestions when it says it
-    /// does: the parts of its `claimed` origin only it can know.
+    /// does, with the shortcuts it shows them as: the parts of its
+    /// `claimed` origin only it can know.
     pub(crate) fn prompt(
         origin: Origin,
         claimed: Option<&Origin>,
@@ -101,6 +102,9 @@ impl TypedFrom {
         let mut origin = Self::authenticated(origin, device);
         origin.spoken = claimed.is_some_and(|claimed| claimed.spoken);
         origin.suggests = claimed.is_some_and(|claimed| claimed.suggests);
+        origin.shortcuts = claimed.map_or_else(Vec::new, |claimed| {
+            sheprd_chat_protocol::shortcut_hint::bounded(claimed.shortcuts.iter().cloned())
+        });
         origin
     }
 }

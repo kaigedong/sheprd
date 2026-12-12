@@ -10,8 +10,9 @@ struct AgentPanel: View {
     @Environment(\.dismiss) private var dismiss
     let key: PaneKey
     let store: ChatStore
-    /// The page of the pull request of the branch the workspace has out.
-    let branchPullRequest: String?
+    /// The pull request of the branch the workspace has out, as the
+    /// computer's badge colors it.
+    let branchPullRequest: Home.PullRequest?
     /// Activities a Stop was sent for, until they end or `stopWait`
     /// passes without them ending.
     @State private var stopping: Set<String> = []
@@ -22,7 +23,7 @@ struct AgentPanel: View {
         NavigationStack {
             Group {
                 if let transcript = store.transcript {
-                    content(transcript.withPullRequest(ownPage: branchPullRequest))
+                    content(transcript.withPullRequest(ownPage: branchPullRequest?.url))
                 } else {
                     ProgressView()
                 }
@@ -127,8 +128,8 @@ struct AgentPanel: View {
                             ForEach(transcript.changedFiles) { DiffBlock(path: $0.path, old: $0.old, new: $0.new) }
                         }
                     case .pullRequests:
-                        let listed = transcript.pullRequests(ownPage: branchPullRequest)
-                        ChatPullRequestList(own: listed.own, mentioned: listed.mentioned)
+                        let listed = transcript.pullRequests(ownPage: branchPullRequest?.url)
+                        ChatPullRequestList(own: listed.own, ownTone: branchPullRequest?.tone, mentioned: listed.mentioned)
                     }
                 }
                 .transition(.opacity.combined(with: .move(edge: .top)))

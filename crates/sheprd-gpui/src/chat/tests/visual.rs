@@ -53,6 +53,7 @@ pub(super) fn message(text: &str) -> (Prepared, Vec<String>) {
             },
             Part::Bubble(effect, _) => format!("bubble:{}", effect.name()),
             Part::Screen(effect) => format!("screen:{}", effect.name()),
+            Part::BrowserComplete(title) => format!("browser-complete:{title}"),
             Part::Buttons(row) => format!(
                 "buttons:{}",
                 row.iter()

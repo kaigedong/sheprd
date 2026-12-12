@@ -92,6 +92,8 @@ public enum SessionShare {
 
     /// What the person chose for a share, sent for its preview and to create it.
     public struct Choice: Codable, Equatable, Sendable {
+        /// Only sent when the host supports choosing a destination.
+        public var relay: String?
         public var mode: Mode
         public var history: History
         public var includeTools: Bool
@@ -101,7 +103,7 @@ public enum SessionShare {
         public var cardToken: String?
 
         public init(mode: Mode = .live, history: History = .fromNow, includeTools: Bool = false,
-                    card: Card = .none, lifetimeSecs: Int = 60 * 60, cardToken: String? = nil) {
+                    card: Card = .transcript, lifetimeSecs: Int = 60 * 60, cardToken: String? = nil) {
             self.mode = mode
             self.history = history
             self.includeTools = includeTools
@@ -110,8 +112,34 @@ public enum SessionShare {
             self.cardToken = cardToken
         }
 
+        /// Pin the initial destination across refreshes. An unavailable selection
+        /// needs a new choice, never an implicit switch to another relay.
+        public mutating func updateRelay(from overview: Overview) {
+            if relay == nil, overview.relays != nil { relay = overview.relay }
+        }
+
+        public func relayReady(in overview: Overview) -> Bool {
+            guard let checked = overview.relay else { return false }
+            if overview.relays == nil { return relay == nil }
+            return relay == checked && overview.availableRelays.contains(checked)
+        }
+
+        public func lifetimes(in overview: Overview?) -> [Int] {
+            if mode == .live { return SessionShare.lifetimes }
+            guard let overview, relayReady(in: overview), let limit = overview.staticShareMaxSecs else {
+                return []
+            }
+            return SessionShare.staticLifetimes(maxSecs: limit)
+        }
+
+        public mutating func clampLifetime(in overview: Overview?) {
+            let options = lifetimes(in: overview)
+            guard !options.contains(lifetimeSecs) else { return }
+            lifetimeSecs = options.last(where: { $0 <= lifetimeSecs }) ?? options.first ?? lifetimeSecs
+        }
+
         enum CodingKeys: String, CodingKey {
-            case mode, history, card
+            case relay, mode, history, card
             case includeTools = "include_tools"
             case lifetimeSecs = "lifetime_secs"
             case cardToken = "card_token"
@@ -174,20 +202,35 @@ public enum SessionShare {
 
     /// What the share screen opens with.
     public struct Overview: Codable, Equatable, Sendable {
-        /// The relay a new link would use; `nil` when none is set.
+        /// Older hosts report only their default relay.
+        public let relays: [String]?
+        public var availableRelays: [String] { relays ?? [relay].compactMap { $0 } }
+
+        /// Saved relays first, in Settings order. A phone-only relay needs
+        /// explicit enrollment on this computer before it can host a link.
+        public func destinations(saved: [RelayEndpoint], removed: Set<RelayEndpoint>) -> [String] {
+            var seen = removed
+            return (saved + availableRelays.compactMap(RelayEndpoint.init)).compactMap { endpoint in
+                guard endpoint.secure, seen.insert(endpoint).inserted else { return nil }
+                return endpoint.description
+            }
+        }
+
+        /// The relay whose capabilities were checked, or nil if unavailable.
         public let relay: String?
         /// Maximum static snapshot duration advertised by `relay`, in seconds.
         public let staticShareMaxSecs: Int?
         public let active: [Summary]
 
-        public init(relay: String?, staticShareMaxSecs: Int? = nil, active: [Summary]) {
+        public init(relay: String?, relays: [String]? = nil, staticShareMaxSecs: Int? = nil, active: [Summary]) {
+            self.relays = relays
             self.relay = relay
             self.staticShareMaxSecs = staticShareMaxSecs
             self.active = active
         }
 
         enum CodingKeys: String, CodingKey {
-            case relay, active
+            case relay, relays, active
             case staticShareMaxSecs = "static_share_max_secs"
         }
     }

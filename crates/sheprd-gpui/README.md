@@ -3896,11 +3896,11 @@ agent hidden and the keyboard with someone else.
 
 #### Explainer Kit
 
-Local pages can load a small kit the app serves at `/.herdr/kit.css` and
-`/.herdr/kit.js`, for interactive explainers and UI mockups: segmented
+Local pages can load a small kit the app serves at `/.sheprd/kit.css` and
+`/.sheprd/kit.js`, for interactive explainers and UI mockups: segmented
 controls, a row of steps with their status, the selected step's detail, an
 outcome, placeholders, and mockup variants with **Pick** buttons that call
-`sheprd.send`. `/.herdr/theme.css` carries the window's theme colors, so the
+`sheprd.send`. `/.sheprd/theme.css` carries the window's theme colors, so the
 page matches the app and follows a theme change on its next load. Dotted
 paths are never read from the page's folder, so these cannot hide a file of
 the page's own. Opened elsewhere, the kit falls back to its own light and
@@ -3988,6 +3988,28 @@ the tabs, `trailing` at the strip's right end, and `button` shows one named
 button for the agent last started, the others sliding out beside it; `off`
 hides them. Settings > General picks one while ACP chats are on, and
 `sheprd config set chat.launcher beside` sets it from a script.
+
+**Chat home.** An empty local chat opens with **What should we work on?**
+The row under the composer shows the current computer, branch when known,
+and the agent’s mode. Click the mode to see permissions, or press Shift+Tab
+in an idle local composer to cycle modes. **Here** sends to this chat.
+Choose **New worktree** to branch from the displayed base, or click the
+computer to choose another online host. **Here** on another host uses the
+repository’s main checkout there. The new chat uses herdr-core and carries
+the current agent and settings. For a new worktree, Sheprd waits up to
+five minutes for setup on the destination, including the trust decision.
+The agent starts when setup succeeds, you skip it, or there is no script.
+The draft stays until the new chat accepts it. A launch failure can leave
+a checkout or chat open on the destination.
+The command `sheprd worktree create --agent codex --prompt "Run the tests" --yes`
+starts a worktree chat in the background.
+
+When available, cards offer to investigate failed default-branch checks,
+review a pull request already assigned to you for review, or continue a
+handoff from this branch or repository. Clicking a card adds a prompt to
+your draft for you to edit and send. Recent sessions come from the same
+local index as `/resume` and include the repository’s other worktrees.
+Selecting one shows its open chat or resumes it in a new tab.
 
 **Company endpoints.** Variables in `[chat.env]` go into the environment of
 every chat's tab, on this machine or an SSH host: `GH_HOST` for Copilot on

@@ -36,6 +36,16 @@ import Testing
         try relays.set(Self.token + "2", for: #require(RelayEndpoint("r0.example.org")))
     }
 
+    @Test func aPairingCanAlsoReceiveSelectedSavedRelaysWithoutLosingPrivateTokens() throws {
+        let privateOnly = PrivateRelayTokens([Self.relay.description: Self.token])
+        let added = try #require(RelayEndpoint("open.example"))
+        let plain = try #require(RelayEndpoint("http://localhost"))
+        let offer = privateOnly.offer(including: [added, Self.relay, added, plain])
+        #expect(offer.relays == [Self.relay.description, added.description])
+        #expect(offer.tokens == privateOnly.tokens)
+        #expect(privateOnly.offer.relays == [Self.relay.description])
+    }
+
     @Test func keepsItsShapeInTheKeychain() throws {
         var relays = PrivateRelayTokens()
         try relays.set(Self.token, for: Self.relay)

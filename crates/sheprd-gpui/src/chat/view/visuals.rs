@@ -4,9 +4,10 @@
 use super::{
     super::{
         prepared::{Part, Picture},
-        selection::Region,
+        selection::{Cell, Region},
         visual::{Shown, Visuals},
     },
+    activity,
     layout::Voice,
 };
 use crate::i18n::{Localize, fl};
@@ -104,6 +105,30 @@ impl SheprdWindow {
                     }
                     Part::Screen(effect) => self
                         .render_chat_screen_replay(pane_id, entry, *effect, cx)
+                        .into_any_element(),
+                    Part::BrowserComplete(title) => div()
+                        .debug_selector(|| "chat-browser-complete".into())
+                        .flex()
+                        .items_center()
+                        .gap(px(6.))
+                        .text_size(self.chat_tool_text())
+                        .text_color(rgb(self.theme.muted))
+                        .child(
+                            svg()
+                                .flex_none()
+                                .path("icons/globe.svg")
+                                .size(px(14.))
+                                .text_color(rgb(self.theme.subtext())),
+                        )
+                        .child(self.render_chat_text(
+                            pane_id,
+                            entry,
+                            Region::Body(index),
+                            Cell::default(),
+                            title.clone(),
+                            cx,
+                        ))
+                        .child(activity::State::Completed.mark(&self.theme))
                         .into_any_element(),
                     Part::Buttons(row) => self.render_chat_buttons(pane_id, entry, index, row, cx),
                     Part::Interaction(parsed) => self

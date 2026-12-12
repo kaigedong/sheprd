@@ -298,11 +298,13 @@ fn the_web_app_draws_rows_of_openable_buttons() {
             Segment::Buttons(vec![
                 ActionButton {
                     label: "A",
-                    url: "https://a.test"
+                    url: "https://a.test",
+                    expires: None,
                 },
                 ActionButton {
                     label: "B",
-                    url: "https://b.test"
+                    url: "https://b.test",
+                    expires: None,
                 },
             ]),
             Segment::Markdown(

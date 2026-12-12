@@ -35,28 +35,52 @@ pub(crate) enum NotMade {
 /// Where a command-line creation reports how it ended, once Git and the
 /// landing are done: what it made, or why it did not.
 #[derive(Clone, Debug, Default)]
-pub(crate) struct Answer(Rc<RefCell<Option<Result<Created, NotMade>>>>);
+pub(crate) struct Answer {
+    result: Rc<RefCell<Option<Result<Created, NotMade>>>>,
+    for_chat: bool,
+    setup: Rc<RefCell<Option<crate::worktree_scripts::Launch>>>,
+}
 
 impl Answer {
-    /// How the creation ended, once it has; taken, so it is told once.
-    pub(crate) fn take(&self) -> Option<Result<Created, NotMade>> {
-        self.0.borrow_mut().take()
+    /// The caller will start a tracked chat as the workspace's first tab.
+    pub(crate) fn for_chat() -> Self {
+        Self {
+            for_chat: true,
+            ..Self::default()
+        }
     }
 
-    fn tell(&self, result: Result<Created, NotMade>) {
-        *self.0.borrow_mut() = Some(result);
+    pub(crate) fn take_setup(&self) -> Option<crate::worktree_scripts::Launch> {
+        self.setup.borrow_mut().take()
+    }
+
+    /// How the creation ended, once it has; taken, so it is told once.
+    pub(crate) fn take(&self) -> Option<Result<Created, NotMade>> {
+        self.result.borrow_mut().take()
+    }
+
+    pub(crate) fn tell(&self, result: Result<Created, NotMade>) {
+        *self.result.borrow_mut() = Some(result);
     }
 }
 
 /// A command-line creation in flight: who hears how it ended, and the
 /// branch it asked for, which an existing checkout of it keeps.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(in crate::menu) struct Asked {
     answer: Answer,
     branch: String,
 }
 
 impl Asked {
+    pub(super) fn for_chat(&self) -> bool {
+        self.answer.for_chat
+    }
+
+    pub(super) fn hand_off_setup(&self, launch: crate::worktree_scripts::Launch) {
+        *self.answer.setup.borrow_mut() = Some(launch);
+    }
+
     pub(in crate::menu) fn for_branch(answer: Answer, branch: String) -> Self {
         Self { answer, branch }
     }

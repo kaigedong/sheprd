@@ -2,7 +2,7 @@
 //! ([`sheprd_chat_protocol::Settings`]), set once the agent's new session
 //! opens.
 
-use sheprd_chat_protocol::{ConfigOption, OptionKind, OptionValue, Rejection, Setting};
+use sheprd_chat_protocol::{ConfigOption, OptionKind, OptionValue, Rejection, Setting, Status};
 
 use super::{Session, Update};
 
@@ -23,6 +23,7 @@ impl<R: FnMut(Update)> Session<R> {
                 .filter(|settings| harness.is_some_and(|agent| settings.is_for(agent)))
             else {
                 if self.config.settings.take().is_some() {
+                    self.status(Status::Idle);
                     self.next_queued();
                 }
                 return;
@@ -75,6 +76,7 @@ impl<R: FnMut(Update)> Session<R> {
             }
             self.config.settings = None;
             self.remember_carried();
+            self.status(Status::Idle);
             self.next_queued();
             return;
         }

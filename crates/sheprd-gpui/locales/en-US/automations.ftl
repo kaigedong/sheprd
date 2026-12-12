@@ -24,10 +24,17 @@ automations-missing-here = sheprd-automate is not installed here, and this app d
 automations-missing-host = sheprd-automate is not installed on this host.
 automations-no-scripts = No scripts yet. Put one in .herdr/automations/ of a repository, check it with `sheprd-automate check`, then approve it here.
 automations-browse-samples = Browse samples
-automations-samples-intro = Ready-to-use scripts showing what Sheprd automations can do. Adding a sample copies it into the repository's .herdr/automations folder for you to review and approve before it runs.
-automations-samples-repo = Target repository
-automations-samples-no-repo = Open a Git repository workspace or register one with `sheprd-automate repo add` to add a sample.
-automations-sample-add = Add to repository
+automations-samples-intro = Ready-to-use scripts showing what Sheprd automations can do. Adding a sample makes it one of your personal scripts, which runs on every repository chosen under Runs on once you review and approve it.
+automations-samples-no-repo = Automations run on no repository yet. Choose the repositories with Runs on, above, before adding a sample.
+# The header button naming the repositories automations run on, and its list.
+automations-repos-runs-on = Runs on
+automations-repos-none = no repository
+# $names are the first repositories' names, joined with ", "; $more is how many
+# others there are.
+automations-repos-more = { $names } +{ $more }
+automations-repos-hint = Automations run only on the ticked repositories: their own scripts load, and your personal scripts and samples go through them.
+automations-repos-empty = No Git repository is open or known on a connected host.
+automations-sample-add = Add
 automations-sample-added = Added
 automations-sample-show-script = Show script
 automations-sample-hide-script = Hide script

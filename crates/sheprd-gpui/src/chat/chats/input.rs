@@ -23,3 +23,19 @@ pub(crate) enum SendButton {
     /// Cancels the running turn.
     Stop,
 }
+
+impl super::ChatPane {
+    /// What the composer's round button does with `text` in the field: as in
+    /// the phone app, it stops a running turn while nothing is written or
+    /// attached, and sends only once something is.
+    pub(crate) fn send_button(&self, text: &str) -> SendButton {
+        let drafted = !text.trim().is_empty() || !self.attachments.is_empty() || self.uploading > 0;
+        let status = &self.session.transcript().status;
+        match (drafted, status) {
+            (false, sheprd_chat_protocol::Status::Working) => SendButton::Stop,
+            (true, status) if status.accepts_prompts() => SendButton::Send,
+            (true, _) if crate::chat::view::sign_in::wants_code(self) => SendButton::Send,
+            _ => SendButton::Off,
+        }
+    }
+}

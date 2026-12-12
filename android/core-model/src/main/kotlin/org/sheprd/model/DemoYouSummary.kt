@@ -16,6 +16,7 @@ object DemoYouSummary {
         val models: List<Pair<String, Double>>,
         val projects: List<Pair<String, Double>>,
         val countsApp: Boolean,
+        val machine: YouHost,
     )
 
     private val studio = Profile(
@@ -25,6 +26,7 @@ object DemoYouSummary {
         models = listOf("claude-opus-5-5" to 0.7, "gpt-5.5-codex" to 0.18, "claude-sonnet-5" to 0.08, "gemini-3-pro" to 0.04),
         projects = listOf("web-app" to 0.52, "api" to 0.28, "mobile" to 0.14, "dotfiles" to 0.06),
         countsApp = true,
+        machine = YouHost("demo-host-studio", "studio"),
     )
 
     private val laptop = Profile(
@@ -34,6 +36,7 @@ object DemoYouSummary {
         models = listOf("gpt-5.5-codex" to 0.6, "claude-sonnet-5" to 0.4),
         projects = listOf("notes" to 0.7, "web-app" to 0.3),
         countsApp = false,
+        machine = YouHost("demo-host-air", "macbook-air"),
     )
 
     /** Relative prompt volume by local hour, midnight first: busy evenings and some late nights. */
@@ -57,12 +60,15 @@ object DemoYouSummary {
         range: YouRange,
         nowMs: Long = System.currentTimeMillis(),
         zone: ZoneId = ZoneId.systemDefault(),
+        host: String? = null,
     ): YouSummary? {
         val profile = when (device) {
             DemoData.studio.device -> studio
             DemoData.laptop.device -> laptop
             else -> return null
         }
+        // Each demo computer holds only its own machine: another one filtered for has no prompts.
+        if (host != null && host != profile.machine.id) return YouSummary(range = range.wire, until = nowMs, host = host, hosts = emptyList())
         // Like the computer, place every day under one fixed offset: the phone's offset right now.
         val fixed = zone.rules.getOffset(Instant.ofEpochMilli(nowMs))
         val today = Instant.ofEpochMilli(nowMs).atOffset(fixed).toLocalDate()
@@ -130,6 +136,8 @@ object DemoYouSummary {
             } else {
                 YouApp()
             },
+            host = host,
+            hosts = listOf(profile.machine.copy(prompts = prompts)),
         )
     }
 

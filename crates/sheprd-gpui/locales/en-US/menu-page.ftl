@@ -66,6 +66,7 @@ menu-page-rename-pane = Rename pane
 menu-page-rename-tab = Rename tab
 menu-page-revoke-device = Revoke device
 menu-page-share-session = Share session
+menu-page-continue-share = Continue a shared session
 menu-page-space-automations = Automations for selected spaces
 menu-page-tab = Tab
 menu-page-teleport = Teleport

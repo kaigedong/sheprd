@@ -1,4 +1,4 @@
-//! What each published release changed, for the App Updates dialog
+//! Recent beta changes and the latest stable release for the App Updates dialog
 //! (`update_panel/reader.rs`), which opens from the status bar's version.
 //!
 //! The list is read from GitHub when the dialog opens and kept for every
@@ -144,9 +144,15 @@ impl Changelog {
     }
 
     pub(crate) fn lists(&self, version: &str) -> bool {
+        // An offer can lag behind the newest automatic build. Its notes
+        // are still in Recent, so keep the reader open without refetching.
         self.releases
             .iter()
             .any(|release| release.version == version)
+            || matches!(&*self.releases, [recent, stable]
+                if recent.beta && !stable.beta
+                    && updater::is_newer(&recent.version, version)
+                    && updater::is_newer(version, &stable.version))
     }
 
     /// Whether the list must be read again to show `channel`, with `offered`

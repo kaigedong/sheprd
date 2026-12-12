@@ -51,6 +51,8 @@ data class InstallLink(
     val install: String,
     val title: String,
     val version: String,
+    /** When the relay closes the link, in seconds since the Unix epoch; null from older daemons. */
+    val expires: Long? = null,
 )
 
 /** Formats a byte count cleanly for download progress indicators. */

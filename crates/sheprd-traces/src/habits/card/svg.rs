@@ -3,6 +3,7 @@
 //! from numbers and fixed words, so nothing needs escaping.
 
 use super::{HEIGHT, WIDTH};
+use crate::card::mark;
 use crate::habits::{
     Day, Summary,
     share::{grouped, hours, night_share, per_day, period, persona},
@@ -41,27 +42,6 @@ pub(super) fn draw(summary: &Summary) -> String {
         r#"<text x="64" y="646" font-size="17" fill="{MUTED}">Hours are estimates from session history</text><text x="1136" y="646" font-size="19" font-weight="700" fill="{INK}" text-anchor="end">sheprd.org</text></svg>"#
     );
     out
-}
-
-/// Sheprd's mark, an eight-armed star of radius `r` centred on `x`, `y`.
-pub(super) fn mark(out: &mut String, (x, y, r): (f32, f32, f32), color: &str, stroke: f32) {
-    let d = r * std::f32::consts::FRAC_1_SQRT_2;
-    let _ = write!(
-        out,
-        r#"<g stroke="{color}" stroke-width="{stroke}" stroke-linecap="round"><line x1="{x}" y1="{}" x2="{x}" y2="{}"/><line x1="{}" y1="{y}" x2="{}" y2="{y}"/><line x1="{}" y1="{}" x2="{}" y2="{}"/><line x1="{}" y1="{}" x2="{}" y2="{}"/></g>"#,
-        y - r,
-        y + r,
-        x - r,
-        x + r,
-        x - d,
-        y - d,
-        x + d,
-        y + d,
-        x - d,
-        y + d,
-        x + d,
-        y - d,
-    );
 }
 
 /// Sheprd's mark and name, the span, and the persona.

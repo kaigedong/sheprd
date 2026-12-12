@@ -3,7 +3,7 @@
 //! Every string is made here from numbers and fixed words, so nothing
 //! needs escaping.
 
-use super::svg::mark;
+use crate::card::mark;
 use crate::habits::{
     Range, Summary, date,
     share::{grouped, hours, per_day, period, persona},

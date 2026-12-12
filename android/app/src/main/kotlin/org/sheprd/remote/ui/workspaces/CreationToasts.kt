@@ -91,8 +91,8 @@ private fun CreationToast(
         is CreationOutcome.Ready -> Toast(
             title = item.name,
             lead = ToastLead.Glyph(Icons.Rounded.CheckCircle, Tokens.Status.idle.current),
-            detail = "Ready",
-            actionLabel = "Open",
+            detail = if (item.origin == null) "Workspace created" else "Ready",
+            actionLabel = if (outcome.created.pane != null || outcome.created.workspace != null) "Open" else null,
             onAction = { onOpen(item) },
             onClick = { onDismiss(item) },
         )

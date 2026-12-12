@@ -12,14 +12,16 @@ use crate::{
     multiline_input::MultilineInput,
 };
 use gpui::{prelude::*, *};
-use sheprd_chat_protocol::{Attachment, Command, MAX_PROMPT_SIZE, Status};
+use sheprd_chat_protocol::{Command, Status};
 use std::time::Instant;
 
 mod attach;
 mod attachments;
 mod menu_keys;
 mod origin_pulls;
+pub(super) mod sign_in;
 pub(super) mod space_title;
+mod submit;
 pub(super) mod visuals;
 
 impl SheprdWindow {
@@ -183,6 +185,7 @@ impl SheprdWindow {
         // Painted chats, the host layout's among them, prepare their views.
         let shown = |pane: &str| on_screen.iter().chain(&painted).any(|shown| shown == pane);
         changed |= self.chats.poll_targets(now, shown_target);
+        self.poll_home_launches(window, cx);
         self.flush_chat_cache_writes(now, cx);
         let flushed_uses = self.chats.take_flushed_shortcut_uses();
         if !flushed_uses.is_empty() {
@@ -201,6 +204,7 @@ impl SheprdWindow {
             route.as_ref(),
         );
         self.settle_chat_modes(cx);
+        self.follow_chat_sign_ins(cx);
         changed |= self.chats.auto_accept(self.config.chat.auto_accept);
         changed |= self.list_chat_origin_pulls();
         // Observed panes, whether a discovered agent or a `[chat.mirrors]`
@@ -570,6 +574,7 @@ impl SheprdWindow {
                         .is_some_and(|input| input.read(cx).is_composing())
             })
             && self.step_message_file(pane_id, None, event.keystroke.modifiers.shift, window, cx)
+            || self.chat_mode_key(pane_id, event, window, cx)
         {
             cx.stop_propagation();
             window.prevent_default();
@@ -902,76 +907,6 @@ impl SheprdWindow {
         let focus = input.read(cx).focus.clone();
         window.focus(&focus, cx);
         cx.notify();
-    }
-
-    /// Sends what the composer holds, as Enter does.
-    pub(super) fn send_chat_composer(&mut self, pane_id: &str, cx: &mut Context<Self>) {
-        let Some(input) = self
-            .chats
-            .pane(pane_id)
-            .and_then(|pane| pane.composer.clone())
-        else {
-            return;
-        };
-        self.submit_chat_prompt(pane_id, &input, cx);
-        cx.notify();
-    }
-
-    pub(super) fn submit_chat_prompt(
-        &mut self,
-        pane_id: &str,
-        input: &Entity<MultilineInput>,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(pane) = self.chats.pane_mut(pane_id) else {
-            return;
-        };
-        let text = input.read(cx).text().to_owned();
-        if text.trim().is_empty() && pane.attachments.is_empty() && pane.uploading == 0 {
-            return;
-        }
-        // Files still copying to an SSH host belong to this prompt; sending
-        // now would leave them for the next one.
-        if pane.uploading > 0 {
-            pane.error = Some(fl!("chat-files-copying"));
-            return;
-        }
-        if text.len() > MAX_PROMPT_SIZE {
-            pane.error = Some(fl!("chat-prompt-too-long"));
-            return;
-        }
-        if !text.trim().is_empty() {
-            pane.history.push(&text, pane.session.transcript());
-        }
-        let attachments = pane
-            .attachments
-            .iter()
-            .map(|path| Attachment {
-                path: path.to_string_lossy().into_owned(),
-            })
-            .collect();
-        let origin = Some(pane.target.origin());
-        match pane.send(Command::Prompt {
-            attachments,
-            origin,
-            text,
-        }) {
-            Ok(_) => {
-                pane.error = None;
-                pane.attachments.clear();
-                if pane.menu == Some(chats::Menu::Shortcuts) {
-                    pane.menu = None;
-                    pane.menu_search = None;
-                    pane.shortcuts.set(false, crate::motion::now(), false);
-                }
-                let used = std::mem::take(&mut pane.pending_shortcut_uses);
-                input.update(cx, |input, cx| input.clear(cx));
-                if !used.is_empty() {
-                    crate::text_shortcuts::Store::record_uses(cx, &used);
-                }
-            }
-            Err(error) => pane.error = Some(error.localize()),
-        }
     }
 
     /// Shows the terminal under the chat over `pane_id`, or the chat again;

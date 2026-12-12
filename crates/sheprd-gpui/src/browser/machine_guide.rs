@@ -44,10 +44,10 @@ fn words(step: Step, guest_os: GuestOs) -> Words {
             done: fl!("machine-guide-sign-in-done"),
         },
         (GuestOs::Linux, Step::SignIn) => Words {
-            title: fl!("machine-guide-sign-in"),
-            detail: fl!("machine-guide-linux-sign-in-detail"),
+            title: fl!("machine-guide-linux-boot"),
+            detail: fl!("machine-guide-linux-boot-detail"),
             waiting: None,
-            done: fl!("machine-guide-sign-in-done"),
+            done: fl!("machine-guide-linux-boot-done"),
         },
         (GuestOs::Windows | GuestOs::Custom, Step::SignIn) => Words {
             title: fl!("machine-guide-sign-in"),
@@ -62,8 +62,8 @@ fn words(step: Step, guest_os: GuestOs) -> Words {
             done: fl!("machine-guide-install-done"),
         },
         (GuestOs::Linux, Step::Install) => Words {
-            title: fl!("machine-guide-linux-install"),
-            detail: fl!("machine-guide-linux-install-detail"),
+            title: fl!("machine-guide-linux-desktop"),
+            detail: fl!("machine-guide-linux-desktop-detail"),
             waiting: Some(fl!("machine-guide-linux-install-waiting")),
             done: fl!("machine-guide-install-done"),
         },
@@ -125,6 +125,8 @@ impl SheprdWindow {
         };
         let title = if shown.step == Step::Ready {
             fl!("machine-guide-ready")
+        } else if shown.guest_os == GuestOs::Linux && shown.step == Step::Save {
+            fl!("machine-guide-linux-desktop-done")
         } else {
             fl!("machine-guide-title")
         };
@@ -159,7 +161,14 @@ impl SheprdWindow {
                         )
                         .child(close),
                 )
-                .children(steps)
+                .child(
+                    div()
+                        .id("machine-guide-steps")
+                        .flex_1()
+                        .min_h_0()
+                        .overflow_y_scroll()
+                        .children(steps),
+                )
                 .when(shown.step == Step::Ready, |panel| {
                     let image = shown.saved.as_ref().map_or("", Name::as_str);
                     panel.child(
@@ -169,7 +178,6 @@ impl SheprdWindow {
                             .child(fl!("machine-guide-ready-detail", image = image)),
                     )
                 })
-                .child(div().flex_1())
                 .when(shown.step == Step::Ready, |panel| {
                     let name = name.clone();
                     panel.child(
@@ -293,6 +301,15 @@ impl SheprdWindow {
         let row = div().flex().flex_col().gap_2().text_sm();
         let note = |text: String| div().text_color(rgb(theme.muted)).child(text);
         match step {
+            Step::SignIn if shown.guest_os == GuestOs::Linux => {
+                if status(name) == Status::Starting {
+                    row.child(
+                        self.machine_guide_waiting(fl!("machine-starting", name = name.as_str())),
+                    )
+                } else {
+                    row.child(note(fl!("machine-guide-not-running")))
+                }
+            }
             Step::SignIn => {
                 let name = name.clone();
                 row.child(
@@ -307,9 +324,26 @@ impl SheprdWindow {
             Step::Install | Step::Accessibility | Step::ScreenRecording if !running => {
                 row.child(note(fl!("machine-guide-not-running")))
             }
-            Step::Install | Step::Accessibility | Step::ScreenRecording => {
-                row.child(self.machine_guide_waiting(waiting.unwrap_or_default()))
-            }
+            Step::Install | Step::Accessibility | Step::ScreenRecording => row
+                .child(self.machine_guide_waiting(waiting.unwrap_or_default()))
+                .when(shown.guest_os == GuestOs::Linux, |row| {
+                    row.child(
+                        div()
+                            .debug_selector(|| "machine-guide-linux-help".into())
+                            .mt_2()
+                            .text_color(rgb(theme.subtext()))
+                            .child(fl!("machine-guide-linux-console")),
+                    )
+                    .child(
+                        div()
+                            .p_2()
+                            .rounded(px(corners::SMALL))
+                            .bg(rgb(theme.surface))
+                            .font_family(self.config.terminal.family.clone())
+                            .text_xs()
+                            .child("sudo systemctl start sheprd-provision"), // i18n: data
+                    )
+                }),
             Step::Save | Step::Ready => {
                 let skip = {
                     let name = name.clone();
@@ -373,7 +407,7 @@ impl SheprdWindow {
                         |dot, delta| dot.opacity(delta),
                     ),
             )
-            .child(text)
+            .child(div().flex_1().min_w_0().child(text))
     }
 
     fn machine_guide_button(

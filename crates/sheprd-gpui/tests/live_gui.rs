@@ -254,7 +254,12 @@ fn native_fixture(fixture: Fixture) {
             log.contains("native paint probe \"sidebar-child\""),
             "{log}"
         );
-        assert!(log.contains("child label width: actual"), "{log}");
+        // A narrower sidebar also narrows the child's indent, so the label's
+        // left edge can be the first measure off.
+        assert!(
+            log.contains("child label width: actual") || log.contains("child label left: actual"),
+            "{log}"
+        );
         assert!(log.contains("expected"), "{log}");
         assert!(!log.contains("panicked at"), "{log}");
         assert!(!log.contains("SIDEBAR native PASS:"), "{log}");

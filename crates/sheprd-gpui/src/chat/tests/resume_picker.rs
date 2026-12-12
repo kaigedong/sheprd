@@ -149,3 +149,79 @@ fn resume_lists_this_projects_sessions_and_shows_the_open_one(cx: &mut TestAppCo
         assert!(view.chat_running("earlier").is_none());
     });
 }
+
+#[gpui::test]
+fn home_lists_only_earlier_sessions_in_this_repository(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let project = tempfile::tempdir().unwrap();
+    let folder = project.path().to_str().unwrap();
+    let git = project.path().join(".git");
+    std::fs::create_dir_all(git.join("refs/heads")).unwrap();
+    std::fs::create_dir(git.join("objects")).unwrap();
+    std::fs::write(git.join("HEAD"), "ref: refs/heads/main\n").unwrap();
+    index(dir.path(), folder, cx);
+    let (view, _peer, cx) = open(cx, ConnectTarget::Local);
+    let program = Program::new();
+    let mut snapshot = in_folder(folder);
+    let ServerMessage::Snapshot { transcript, .. } = &mut snapshot else {
+        unreachable!()
+    };
+    transcript.entries.clear();
+    let _stream = attach_with(&view, &program, snapshot, cx);
+    found_program(&view, cx);
+    for _ in 0..2 {
+        view.update(cx, |view, cx| view.poll_chat_home("w1:p1", cx));
+        settle(&view, &program, cx);
+    }
+    assert!(cx.debug_bounds("chat-home-recent-0").is_some());
+    assert!(cx.debug_bounds("chat-home-recent-1").is_none());
+    view.read_with(cx, |view, _| {
+        let repo = view
+            .home_project(view.chats.pane("w1:p1").unwrap())
+            .unwrap();
+        assert_eq!(repo.branch.as_deref(), Some("main"));
+        assert_eq!(view.home_recent(repo)[1].session, "earlier");
+    });
+}
+
+#[gpui::test]
+fn the_worktree_switch_uses_the_chat_checkout_and_preserves_the_draft(cx: &mut TestAppContext) {
+    let project = tempfile::tempdir().unwrap();
+    let folder = project.path().to_str().unwrap();
+    let git = project.path().join(".git");
+    std::fs::create_dir_all(git.join("refs/heads")).unwrap();
+    std::fs::create_dir(git.join("objects")).unwrap();
+    std::fs::write(git.join("HEAD"), "ref: refs/heads/topic\n").unwrap();
+    let (view, _peer, cx) = open(cx, ConnectTarget::Local);
+    view.update(cx, |view, _| {
+        let ws = &mut Arc::make_mut(view.live.snapshot.as_mut().unwrap()).workspaces[0];
+        ws.new_workspace_cwd = folder.into();
+        ws.worktree = Some(sheprd_client::protocol::ClientShellWorktree {
+            key: git.canonicalize().unwrap().display().to_string(),
+            label: "repo".into(),
+            is_linked_worktree: false,
+        });
+        ws.branch = Some("topic".into());
+    });
+    let program = Program::new();
+    let mut snapshot = in_folder(folder);
+    let ServerMessage::Snapshot { transcript, .. } = &mut snapshot else {
+        unreachable!()
+    };
+    transcript.entries.clear();
+    let _stream = attach_with(&view, &program, snapshot, cx);
+    view.update(cx, |view, cx| view.poll_chat_home("w1:p1", cx));
+    settle(&view, &program, cx);
+    cx.simulate_input("make it faster");
+    for (selector, selected) in [("chat-home-worktree", true), ("chat-home-here", false)] {
+        let button = cx.debug_bounds(selector).unwrap();
+        cx.simulate_click(button.center(), Modifiers::default());
+        settle(&view, &program, cx);
+        view.read_with(cx, |view, _| {
+            let pane = view.chats.pane("w1:p1").unwrap();
+            assert!(view.home_workspace(pane).is_some());
+            assert_eq!(pane.place.worktree, selected);
+        });
+        assert_eq!(composer_text(&view, cx), "make it faster");
+    }
+}

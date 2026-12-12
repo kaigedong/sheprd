@@ -621,6 +621,11 @@ final class AppModel {
         keep(relays)
     }
 
+    /// The same label in Settings and the session share picker.
+    func savedRelayLabel(for relay: RelayEndpoint) -> RelayLabel? {
+        computers(naming: relay).lazy.compactMap { $0.relay?.label(for: relay) }.first
+    }
+
     /// The paired computers that said they listen on `relay`.
     func computers(naming relay: RelayEndpoint) -> [Computer] {
         computers.filter { $0.relay?.relays.contains(relay) == true }
@@ -637,6 +642,7 @@ final class AppModel {
     }
 
     func forget(_ computer: Computer) {
+        privateRelays.forget(computer)
         computers.removeAll { $0.device == computer.device }
         save()
         if ownRecentWorkspace?.device == computer.device { ownRecentWorkspace = nil }

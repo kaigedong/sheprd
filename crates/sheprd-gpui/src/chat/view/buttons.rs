@@ -1,9 +1,11 @@
 //! A row of action buttons in an agent's reply. A click opens the button's
-//! destination through the same link policy as a link in the prose.
+//! destination through the same link policy as a link in the prose; a
+//! button whose link has expired draws muted and opens nothing.
 
 use super::rich::links::Links;
 use crate::chat::prepared::buttons::Button;
 use crate::config::mix;
+use crate::i18n::fl;
 use crate::{SheprdWindow, fonts::StyledFont};
 use gpui::{prelude::*, *};
 use sheprd_chat_protocol::EntryId;
@@ -23,7 +25,21 @@ impl SheprdWindow {
         let accent = theme.primary();
         let size = self.chat_small_text();
         let links = Links::new(self, pane_id, cx);
-        let first = row.iter().position(|button| links.opens(&button.url));
+        let now = crate::palette::unix_now();
+        let live = |button: &Button| button.expires.is_none_or(|expires| now < expires);
+        // The tick redraws when the soonest live one expires.
+        for expires in row.iter().filter_map(|button| button.expires) {
+            if expires > now {
+                let soonest = self
+                    .chat_button_expiry
+                    .get()
+                    .map_or(expires, |at| at.min(expires));
+                self.chat_button_expiry.set(Some(soonest));
+            }
+        }
+        let first = row
+            .iter()
+            .position(|button| links.opens(&button.url) && live(button));
         div()
             .debug_selector(|| "chat-buttons".into())
             .flex()
@@ -44,6 +60,45 @@ impl SheprdWindow {
                             "{} ({})",
                             button.label, button.url
                         )))
+                        .into_any_element();
+                }
+                if !live(button) {
+                    let expired = SharedString::from(fl!(
+                        "chat-button-expired",
+                        label = button.label.clone()
+                    ));
+                    let expired_hint = SharedString::from(fl!("chat-button-expired-hint"));
+                    let (foreground, surface) = (theme.foreground, theme.surface);
+                    return div()
+                        .id(SharedString::from(format!(
+                            "chat-button-{}-{part}-{index}",
+                            entry.0
+                        )))
+                        .debug_selector(move || format!("chat-button-expired-{index}"))
+                        .flex_none()
+                        .max_w_full()
+                        .px(px(14.))
+                        .py(px(5.))
+                        .rounded_full()
+                        .border_1()
+                        .border_dashed()
+                        .border_color(rgb(mix(theme.background, theme.foreground, 22)))
+                        .text_font(&self.config.ui)
+                        .text_size(size)
+                        .text_color(rgb(theme.muted))
+                        .font_weight(FontWeight::MEDIUM)
+                        .truncate()
+                        .aria_label(expired.clone())
+                        .tooltip(move |_, cx| {
+                            cx.new(|_| crate::menu::SettingsHint {
+                                text: expired_hint.clone(),
+                                foreground,
+                                surface,
+                            })
+                            .into()
+                        })
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .child(SharedString::from(button.label.clone()))
                         .into_any_element();
                 }
                 let primary = first == Some(index);

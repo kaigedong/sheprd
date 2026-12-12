@@ -32,6 +32,9 @@ pub(super) struct LiveScreen<'a> {
     /// Shown over the last frame, such as why no newer one comes.
     pub(super) notice: Option<String>,
     pub(super) action: Option<&'a MachineAction>,
+    /// A colored ring around the screen, such as while it streams live;
+    /// `None` keeps the quiet one-pixel border.
+    pub(super) ring: Option<u32>,
 }
 
 impl LiveScreen<'_> {
@@ -64,6 +67,7 @@ impl SheprdWindow {
             placeholder,
             notice,
             action,
+            ring,
             ..
         } = screen;
         let pill = action
@@ -111,8 +115,10 @@ impl SheprdWindow {
             .justify_center()
             .overflow_hidden()
             .rounded(px(corners::CONTROL))
-            .border_1()
-            .border_color(rgb(theme.active))
+            .map(|screen| match ring {
+                Some(color) => screen.border_2().border_color(rgb(color)),
+                None => screen.border_1().border_color(rgb(theme.active)),
+            })
             .bg(rgb(theme.surface))
             .child(body)
             .child(
@@ -180,6 +186,81 @@ impl SheprdWindow {
                         ),
                 )
             })
+    }
+
+    /// The chip beside a live screen's name saying whether it streams:
+    /// filled with `color` and a solid dot, so it reads at a glance on any
+    /// theme. It stays still; a pulse would redraw the window forever.
+    pub(super) fn live_screen_chip(&self, label: impl Into<SharedString>, color: u32) -> Div {
+        let ink = self.theme.text_on(color);
+        div()
+            .debug_selector(|| "live-screen-chip".into())
+            .flex_none()
+            .flex()
+            .items_center()
+            .gap(px(5.))
+            .px(px(8.))
+            .h(px(20.))
+            .rounded_full()
+            .bg(rgb(color))
+            .text_color(rgb(ink))
+            .text_size(self.chat_small_text())
+            .font_weight(FontWeight::BOLD)
+            .child(div().flex_none().size(px(6.)).rounded_full().bg(rgb(ink)))
+            .child(label.into())
+    }
+
+    /// The pill under a live screen holding its controls.
+    pub(super) fn live_screen_dock(&self) -> Div {
+        let theme = &self.theme;
+        div()
+            .debug_selector(|| "live-screen-dock".into())
+            .max_w_full()
+            .flex()
+            .items_center()
+            .gap(px(6.))
+            .p(px(3.))
+            .pl(px(4.))
+            .rounded_full()
+            .bg(rgb(theme.surface))
+            .border_1()
+            .border_color(rgb(theme.active))
+            .text_size(self.chat_small_text())
+            .text_color(rgb(theme.muted))
+    }
+
+    /// One side of a live screen's two-way switch, such as Live or Eco.
+    pub(super) fn live_screen_segment(
+        &self,
+        id: SharedString,
+        label: String,
+        on: bool,
+    ) -> Stateful<Div> {
+        let theme = &self.theme;
+        let fill = theme.primary();
+        div()
+            .id(id)
+            .flex_none()
+            .flex()
+            .items_center()
+            .px(px(10.))
+            .h(px(22.))
+            .rounded_full()
+            .text_size(self.chat_small_text())
+            .cursor_pointer()
+            .when(on, |segment| {
+                segment
+                    .bg(rgb(fill))
+                    .text_color(rgb(theme.text_on(fill)))
+                    .font_weight(FontWeight::SEMIBOLD)
+            })
+            .when(!on, |segment| {
+                segment
+                    .text_color(rgb(theme.subtext()))
+                    .hover(|segment| segment.text_color(rgb(theme.foreground)))
+            })
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .child(label)
     }
 
     /// A small text or icon button of a live screen's caption.

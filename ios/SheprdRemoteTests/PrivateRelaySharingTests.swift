@@ -56,6 +56,26 @@ final class PrivateRelaySharingTests: XCTestCase {
         XCTAssertEqual(offers, [disk.offer])
     }
 
+    func testSessionRelayIsScopedToOnePairingAndWithdrawnOnRemoval() async throws {
+        let relay = try XCTUnwrap(RelayEndpoint("https://open.example"))
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: UUID().uuidString))
+        let host = DemoData.studio
+        var other = host
+        other.device = "different-pairing"
+        let computers = [host, other]
+        var deliveries: [String: [String]] = [:]
+        let sharing = PrivateRelays(defaults: defaults, read: { PrivateRelayTokens() }, write: { _ in }) {
+            computer, _, offer in deliveries[computer.device] = offer.relays
+        }
+        sharing.computers = { computers }
+        try await sharing.addForSharing(relay, on: host)
+        await sharing.shareAll()
+        XCTAssertEqual(deliveries, [host.device: [relay.description]])
+        try sharing.remove(relay)
+        await sharing.shareAll()
+        XCTAssertEqual(deliveries, [host.device: []])
+    }
+
     func testAgentRequestLeavesRelaysUntouchedUntilApproved() throws {
         let model = AppModel()
         let computer = DemoData.studio

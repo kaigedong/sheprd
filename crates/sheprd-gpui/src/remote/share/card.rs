@@ -129,16 +129,12 @@ impl SheprdWindow {
                 div()
                     .flex()
                     .gap(px(4.))
-                    .child(choice(ShareCard::None, "remote-share-card-none"))
                     .child(choice(ShareCard::Activity, "remote-share-card-activity"))
                     .child(choice(
                         ShareCard::Transcript,
                         "remote-share-card-transcript",
                     )),
             );
-        if dialog.card == ShareCard::None {
-            return row;
-        }
         let frame = || {
             div()
                 .debug_selector(|| "remote-share-card".into())

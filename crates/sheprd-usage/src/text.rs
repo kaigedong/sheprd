@@ -62,6 +62,31 @@ impl Text {
         }
     }
 
+    /// A stable name for what this text identifies, never shown: a
+    /// message's ID with its arguments, such as
+    /// `usage-minimax-daily(service=video)`, so two limits sharing a message
+    /// ID stay apart; or the service's words.
+    pub fn key(&self) -> String {
+        match self {
+            Self::Service(text) => text.clone(),
+            Self::Message { id, args } if args.is_empty() => (*id).to_owned(),
+            Self::Message { id, args } => {
+                let mut args: Vec<String> = args
+                    .iter()
+                    .map(|(name, value)| {
+                        let value = match value {
+                            Arg::Number(number) => number.to_string(),
+                            Arg::Text(text) => text.key(),
+                        };
+                        format!("{name}={value}")
+                    })
+                    .collect();
+                args.sort();
+                format!("{id}({})", args.join(","))
+            }
+        }
+    }
+
     /// The message's ID, or `None` for the service's words.
     pub fn id(&self) -> Option<&'static str> {
         match self {

@@ -3,8 +3,8 @@
 //! variant without a type per combination.
 
 use super::{
-    CHILD_INDENT, HOST_GAP, LABEL_GAP, ROW_PADDING, STATUS_WIDTH, cell::RowState, row::RowLift,
-    wash::HostMark,
+    CHILD_INDENT, HOST_GAP, LABEL_GAP, ROW_PADDING, SIDEBAR_LEAST, STATUS_WIDTH, cell::RowState,
+    row::RowLift, wash::HostMark,
 };
 use crate::direction::Logical;
 use crate::{
@@ -273,6 +273,12 @@ pub(super) struct SidebarLook {
     pub(super) group_indent: f32,
     /// How solid a row's highlight paints; see [`crate::backdrop::Fill::mark`].
     pub(super) mark: f32,
+    /// Whether [`Self::fit`] may narrow the indents: not when the config
+    /// file sets `indent`, which then holds at every width.
+    pub(super) elastic: bool,
+    /// How much of each indent's give the sidebar's width keeps, from 0 at
+    /// its narrowest to 1 once roomy; see [`Self::fit`].
+    pub(super) room: f32,
 }
 
 /// Group every row joins, so its highlight layer can follow the row's hover.
@@ -324,6 +330,42 @@ impl SidebarLook {
     /// parent of its workspaces the way a repository does of its worktrees.
     pub(super) fn nest_indent(&self) -> f32 {
         self.density.nest + self.group_indent
+    }
+
+    /// The look for a sidebar `width` wide. Each nesting step, under a host
+    /// and a repository, narrows with the sidebar, so a narrow one
+    /// keeps its labels rather than spending a third of a row on indents.
+    /// Steps keep their full size from [`ROOMY_WIDTH`] up and shrink toward
+    /// a floor at [`SIDEBAR_LEAST`]; a worktree keeps room for its guide.
+    /// A tag's step follows through [`Self::group_step`].
+    pub(super) fn fit(self, width: f32) -> Self {
+        if !self.elastic {
+            return self;
+        }
+        let room = ((width - SIDEBAR_LEAST) / (ROOMY_WIDTH - SIDEBAR_LEAST)).clamp(0., 1.);
+        let density = self.density;
+        let guide_floor = STATUS_WIDTH + density.gap + LEAST_GUIDE;
+        Self {
+            density: SidebarMetrics {
+                child_indent: squeeze(density.child_indent, guide_floor, room),
+                nest: squeeze(density.nest, 0., room),
+                card_indent: squeeze(density.card_indent, LEAST_CARD, room),
+                ..density
+            },
+            room,
+            ..self
+        }
+    }
+
+    /// The step a tag's section gives the hosts listed under it: past its
+    /// `arrow` and a `gap` in a roomy sidebar, narrowed as [`Self::fit`]
+    /// narrows the rest, but always clear of the section's arrow.
+    pub(super) fn group_step(&self, arrow: f32, gap: f32) -> f32 {
+        if self.elastic {
+            squeeze(arrow + gap, arrow, self.room)
+        } else {
+            arrow + gap
+        }
     }
 
     pub(super) fn header_label(&self, label: &str) -> String {
@@ -583,6 +625,22 @@ fn outline_washes(theme: &Theme) -> OutlineWash {
     }
 }
 
+/// The sidebar width from which nesting steps keep their full size.
+const ROOMY_WIDTH: f32 = 440.;
+/// The least a card layout's worktree steps in, so its card still reads as
+/// a child. A host's step may close entirely: its rows then line up under
+/// its arrow, and the header's arrow and bold label still mark it.
+const LEAST_CARD: f32 = 2.;
+/// The least room a worktree's guide keeps between its trunk and its dot.
+const LEAST_GUIDE: f32 = 3.;
+
+/// `full` narrowed toward `floor` as `room` falls from 1 to 0, in whole
+/// pixels so edges stay crisp. A step already below the floor stays as is.
+fn squeeze(full: f32, floor: f32, room: f32) -> f32 {
+    let floor = floor.min(full);
+    (floor + (full - floor) * room).round()
+}
+
 /// How far a lifted card pulls in from rows that run edge to edge.
 const LIFT_INSET: f32 = 6.;
 /// The least rounding a lifted card gets, even from square rows.
@@ -595,6 +653,8 @@ pub(super) fn for_mode(mode: LayoutMode) -> SidebarLook {
         density: SidebarMetrics::for_mode(mode),
         group_indent: 0.,
         mark: 1.,
+        elastic: true,
+        room: 1.,
     }
 }
 
@@ -608,5 +668,7 @@ pub(super) fn for_config(config: &crate::config::Config, fill: Fill) -> SidebarL
             .with_guides(config.worktrees.sidebar),
         group_indent: 0.,
         mark: fill.mark(),
+        elastic: config.sidebar_style.overrides.indent.is_none(),
+        room: 1.,
     }
 }

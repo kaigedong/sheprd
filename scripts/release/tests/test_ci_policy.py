@@ -77,6 +77,7 @@ class CiPolicy(unittest.TestCase):
             "needs.commits.outputs.full": "true",
             "needs.commits.outputs.macos_release": "true",
             "needs.commits.outputs.relay_agent": "true",
+            "needs.commits.outputs.scripts": "true",
             "needs.commits.outputs.website": "true",
             "needs.commits.outputs.windows": "true",
             "needs.commits.outputs.windows_native": "true",
@@ -192,7 +193,12 @@ class CiPolicy(unittest.TestCase):
             context = self.context(**{"needs.commits.outputs.code": code})
             for job in PR_JOBS:
                 self.assertEqual(condition_matches(job, context),
-                                 job not in ("source-checks", "checks", "windows"), (job, code))
+                                 job not in ("checks", "windows"), (job, code))
+        # The source and script checks follow scripts, which code implies.
+        for scripts in ("false", ""):
+            context = self.context(**{"needs.commits.outputs.scripts": scripts})
+            for job in PR_JOBS:
+                self.assertEqual(condition_matches(job, context), job != "source-checks", (job, scripts))
         # The GUI tests and the macOS release builds follow their own inputs.
         for output, selected in (("windows_native", "windows-native"),
                                  ("macos_release", "build-macos"),
@@ -215,7 +221,9 @@ class CiPolicy(unittest.TestCase):
         def gate(code, checks, windows, native, commits, package_inputs="false", package="skipped",
                  event="push", macos=None, site_inputs="false", site="skipped", full="true",
                  native_inputs=None, macos_inputs=None, zizmor="success", relay_inputs="false",
-                 relay="skipped", windows_scope=None, source=None):
+                 relay="skipped", windows_scope=None, source=None, scripts=None):
+            if scripts is None:
+                scripts = code if code in ("true", "false") else "false"
             if source is None:
                 source = checks
             if windows_scope is None:
@@ -230,7 +238,7 @@ class CiPolicy(unittest.TestCase):
                 macos = "success" if selected else "skipped"
             return subprocess.run(
                 ["bash", "-e", "-c", script], capture_output=True,
-                env={**os.environ, "CODE": code, "RESULT": checks, "SOURCE": source, "WINDOWS": windows,
+                env={**os.environ, "CODE": code, "SCRIPTS": scripts, "RESULT": checks, "SOURCE": source, "WINDOWS": windows,
                      "NATIVE": native, "NATIVE_INPUTS": native_inputs, "COMMITS": commits,
                      "FULL": full, "WINDOWS_SCOPE": windows_scope,
                      "PACKAGE_INPUTS": package_inputs, "PACKAGE": package,
@@ -238,6 +246,17 @@ class CiPolicy(unittest.TestCase):
                      "SITE_INPUTS": site_inputs, "SITE": site, "ZIZMOR": zizmor,
                      "RELAY_AGENT_INPUTS": relay_inputs, "RELAY_AGENT": relay},
             ).returncode == 0
+
+        # Scripts alone run the source and script checks, which must then pass.
+        self.assertTrue(gate("false", "skipped", "skipped", "skipped", "success", scripts="true",
+                             source="success"))
+        for source in ("skipped", "failure", "cancelled"):
+            self.assertFalse(gate("false", "skipped", "skipped", "skipped", "success", scripts="true",
+                                  source=source), source)
+        self.assertFalse(gate("false", "skipped", "skipped", "skipped", "success", scripts="false",
+                              source="success"))
+        self.assertFalse(gate("false", "skipped", "skipped", "skipped", "success", scripts="",
+                              source="skipped"))
 
         # A pull request needing every platform for macOS code leaves Windows
         # out (scripts/ci-scope.py): skipped passes, and a Windows run that

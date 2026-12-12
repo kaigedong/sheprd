@@ -58,8 +58,55 @@ async fn a_chat_with_no_relay_and_no_shares_opens_empty() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(
         serde_json::from_str::<Value>(&body).unwrap(),
-        json!({"relay": null, "active": []})
+        json!({"relay": null, "relays": [], "active": []})
     );
+}
+
+#[tokio::test]
+async fn the_phone_can_check_another_trusted_relays_snapshot_limit() {
+    use sheprd_relay::Endpoint;
+
+    let dir = tempfile::tempdir().unwrap();
+    let mut state = sharing_state(dir.path());
+    let local = Endpoint::parse("http://127.0.0.1:9").unwrap();
+    let live = Endpoint::parse("https://live.example").unwrap();
+    let snapshots = Endpoint::parse("https://relay.example:8443/team").unwrap();
+    let relays = crate::relay::Relays::load(
+        dir.path(),
+        vec![local.into(), live.clone().into(), snapshots.clone().into()],
+    )
+    .unwrap();
+    relays.set_static_max(&live, None);
+    relays.set_static_max(&snapshots, Some(900));
+    assert_eq!(
+        relays.share_relay(Some(&snapshots.to_string())),
+        Some(snapshots.clone())
+    );
+    assert!(relays.share_relay(Some("https://other.example")).is_none());
+    Arc::get_mut(&mut state).unwrap().relay = Some(Arc::new(relays));
+    let (_, token) = signed_in(&state, 1);
+
+    for (query, selected, limit) in [
+        ("", Some(live.to_string()), None),
+        (
+            "?relay=https%3A%2F%2Frelay.example%3A8443%2Fteam",
+            Some(snapshots.to_string()),
+            Some(900),
+        ),
+        ("?relay=https://other.example", None, None),
+        ("?relay=http://127.0.0.1:9", None, None),
+    ] {
+        let path = format!("/api/v2/chat/p1/share{query}");
+        let (status, _, body) = send(&state, authorized(get(&path), &token)).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let overview: Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(
+            overview["relays"],
+            json!([live.to_string(), snapshots.to_string()])
+        );
+        assert_eq!(overview["relay"], json!(selected));
+        assert_eq!(overview["static_share_max_secs"], json!(limit));
+    }
 }
 
 #[tokio::test]

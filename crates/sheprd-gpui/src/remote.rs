@@ -11,6 +11,7 @@
 // i18n: migrated
 
 pub(crate) mod changes;
+pub(crate) mod continue_share;
 pub(crate) mod dialog;
 pub(crate) use dialog::{Tone as DialogTone, button as dialog_button};
 pub(crate) mod host_presence;

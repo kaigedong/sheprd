@@ -290,7 +290,7 @@ impl SheprdWindow {
     /// Looks for the program once, off the UI thread, and checks whether it
     /// accepts `--choose` and a brief before publishing it so no early start
     /// omits the one or gives the other to a program that refuses it.
-    pub(super) fn locate_chat_program(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn locate_chat_program(&mut self, cx: &mut Context<Self>) {
         if self.chats.program != Program::Unknown {
             return;
         }
@@ -451,7 +451,12 @@ impl SheprdWindow {
     /// shows runs there, or it runs a custom command.
     pub(crate) fn like_chat(&self, key: &str) -> Option<(Agent, Settings)> {
         let transcript = self.chats.pane(key)?.session.transcript();
-        let agent = transcript
+        let agent = Self::home_agent(transcript)?;
+        Some((agent, Settings::of(agent, transcript)))
+    }
+
+    pub(super) fn home_agent(transcript: &sheprd_chat_protocol::Transcript) -> Option<Agent> {
+        transcript
             .harnesses
             .as_ref()
             .and_then(|harnesses| harnesses.current)
@@ -460,8 +465,7 @@ impl SheprdWindow {
                     .iter()
                     .copied()
                     .find(|agent| agent.display_name() == transcript.agent)
-            })?;
-        Some((agent, Settings::of(agent, transcript)))
+            })
     }
 
     /// This computer's program, refused when a brief starts the chat and it

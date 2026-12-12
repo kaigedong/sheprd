@@ -88,6 +88,7 @@ pub(super) fn router() -> Router {
     assets!(
         "/share/" => ("index.html", "text/html; charset=utf-8"),
         "/share/viewer.js" => ("viewer.js", "text/javascript"),
+        "/share/rich.js" => ("rich.js", "text/javascript"),
         "/share/viewer.css" => ("viewer.css", "text/css"),
         "/share/worker.js" => ("worker.js", "text/javascript"),
         "/share/guest.js" => ("guest.js", "text/javascript"),

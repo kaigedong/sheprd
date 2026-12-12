@@ -270,7 +270,7 @@ fun RootScreen(
                 if (links.size >= 256) links.remove(links.keys.first())
                 links[WorkspaceKey(item.device, workspace)] = task
             }
-            if (item.origin == nav.place && !sheetShown()) {
+            if (item.shouldOpen(nav.place, sheetShown())) {
                 openCreation(item, ready.created)
             } else {
                 fleet.creations.offer(item.id, ready.created)
@@ -649,7 +649,6 @@ fun RootScreen(
             initialFolder = folder,
             origin = nav.place,
             onDismiss = { nav.newWorkspaceTarget = null },
-            onCreated = { pane -> if (pane != null) nav.push(DetailRoute.Chat(pane, "New Chat")) },
         )
     }
 

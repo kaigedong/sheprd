@@ -101,16 +101,17 @@ class CompactChecksumsTests(unittest.TestCase):
         (self.directory / "extra.sha512").write_text("extra\n")
         self.run_manifest("verify", success=False)
 
-    def test_oversized_release_asset_is_rejected_for_installed_updaters(self):
+    def test_release_assets_may_be_at_most_one_gibibyte(self):
         self.fixture()
         dmg = self.directory / MANIFEST.base_names(VERSION)[0]
-        os.truncate(dmg, MANIFEST.ASSET_SIZE_LIMIT + 1)
+        limit = 1024 ** 3
+        os.truncate(dmg, limit + 1)
         result = subprocess.run(
             ["python3", str(SCRIPT), "create", VERSION, str(self.directory)],
             capture_output=True, text=True, timeout=30,
         )
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn(str(MANIFEST.ASSET_SIZE_LIMIT), result.stderr)
+        self.assertIn(str(limit), result.stderr)
         # Base mode also refuses an oversized asset before attestation starts.
         keep = set(MANIFEST.base_names(VERSION)) | set(MANIFEST.package_aliases(VERSION))
         for path in list(self.directory.iterdir()):
@@ -121,7 +122,9 @@ class CompactChecksumsTests(unittest.TestCase):
             capture_output=True, text=True, timeout=30,
         )
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn(str(MANIFEST.ASSET_SIZE_LIMIT), result.stderr)
+        self.assertIn(str(limit), result.stderr)
+        os.truncate(dmg, limit)
+        self.run_manifest("base")
 
 
 if __name__ == "__main__":

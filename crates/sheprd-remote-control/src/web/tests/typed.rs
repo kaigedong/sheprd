@@ -124,6 +124,28 @@ fn a_prompt_keeps_whether_the_phone_shows_suggestions() {
     assert!(!TypedFrom::prompt(typed, Some(&claimed), &device).suggests);
 }
 
+#[test]
+fn a_prompt_keeps_the_phones_shortcuts_bounded() {
+    use sheprd_chat_protocol::{ShortcutHint, shortcut_hint::MAX_SHORTCUT_HINTS};
+    let device = DeviceId("authenticated-phone".into());
+    let typed = Origin::new(Device::PhoneApp, Via::Relay);
+    let mut claimed = Origin::new(Device::PhoneApp, Via::Relay);
+    claimed.shortcuts = (0..30)
+        .map(|n| ShortcutHint {
+            id: if n == 0 {
+                "bad id".into()
+            } else {
+                format!("s{n}")
+            },
+            title: format!("Shortcut {n}"),
+        })
+        .collect();
+    let origin = TypedFrom::prompt(typed.clone(), Some(&claimed), &device);
+    assert_eq!(origin.shortcuts.len(), MAX_SHORTCUT_HINTS);
+    assert_eq!(origin.shortcuts[0].id, "s1");
+    assert!(TypedFrom::prompt(typed, None, &device).shortcuts.is_empty());
+}
+
 #[tokio::test]
 async fn two_authenticated_phones_get_distinct_prompt_targets() {
     let dir = tempfile::tempdir().unwrap();

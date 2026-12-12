@@ -2160,6 +2160,20 @@ document.addEventListener("visibilitychange", () => {
   if (target?.stream && app.session?.expires > Date.now() + 60_000) startStream(target.stream);
   else start();
 });
+// An action button whose link expires (`data-expires`, Unix seconds)
+// turns muted and stops opening it once that time passes.
+function expireActionButtons() {
+  const now = Date.now() / 1000;
+  for (const button of document.querySelectorAll("a.action-btn[data-expires]")) {
+    if (now < Number(button.dataset.expires)) continue;
+    button.removeAttribute("href");
+    button.classList.remove("action-btn-primary");
+    button.classList.add("action-btn-expired");
+    button.setAttribute("aria-disabled", "true");
+    button.title = "This link has expired";
+  }
+}
+setInterval(expireActionButtons, 15_000);
 navigator.serviceWorker?.addEventListener("message", (event) => {
   if (event.data?.navigate) navigate(event.data.navigate);
 });

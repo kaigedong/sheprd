@@ -1,6 +1,9 @@
 #![allow(clippy::unwrap_used)]
 
-use super::{RfbInput, RfbSession, map_contained_point, map_keystroke, sync_modifiers};
+use super::{
+    LocalMachineDisplays, RfbInput, RfbSession, frame_bounds, frame_point, map_keystroke,
+    sync_modifiers,
+};
 use crate::{
     SheprdWindow,
     browser::{Location, Scope, Store, Tab},
@@ -8,8 +11,8 @@ use crate::{
     sidebar::layout_tests::{fixture_window, full_draw},
 };
 use gpui::{
-    AppContext as _, Context, Entity, IntoElement, Keystroke, Modifiers, Render, TestAppContext,
-    Window,
+    AppContext as _, Bounds, Context, Entity, IntoElement, Keystroke, Modifiers, MouseButton,
+    Render, TestAppContext, Window, point, px, size,
 };
 use gpui::{ParentElement as _, Styled as _};
 use std::{
@@ -25,9 +28,22 @@ use std::{
 };
 
 #[test]
-fn letterboxed_pointer_mapping_hits_exact_center() {
-    let pt = map_contained_point(1000.0, 400.0, 2000.0, 800.0, 1280, 800);
-    assert_eq!(pt, Some((640, 400)));
+fn pointer_uses_the_painted_image_and_ignores_black_bars() {
+    let res = (1280, 800);
+    for (width, height) in [(2000., 800.), (640., 900.)] {
+        let bounds = Bounds::new(point(px(275.), px(68.)), size(px(width), px(height)));
+        let image = frame_bounds(bounds, res).unwrap();
+        assert_eq!(
+            frame_point(image, bounds.center(), res, false),
+            Some((640, 400))
+        );
+        assert_eq!(frame_point(image, image.origin, res, false), Some((0, 0)));
+        assert_eq!(frame_point(image, bounds.origin, res, false), None);
+        assert_eq!(
+            frame_point(image, bounds.bottom_right(), res, true),
+            Some((1279, 799))
+        );
+    }
 }
 
 #[test]
@@ -269,6 +285,32 @@ fn render_kvm_display_transitions_from_connecting_to_frame_after_qemu_pseudo_rec
     assert!(visual.debug_bounds("kvm-display").is_some());
     assert!(visual.debug_bounds("kvm-display-frame").is_some());
     assert!(visual.debug_bounds("kvm-display-connecting").is_none());
+
+    // The canvas must cover the picture, not start a display-height below
+    // it. Check the actual laid-out bounds, including after a resize.
+    for (w, h) in [(1000., 500.), (500., 800.)] {
+        visual.simulate_resize(size(px(w), px(h)));
+        visual.update(|window, cx| full_draw(window, cx).clear(cx));
+        let picture = visual.debug_bounds("kvm-display-frame").unwrap();
+        assert_eq!(Some(picture), visual.debug_bounds("kvm-display"));
+        let frame = visual.update(|_, cx| cx.global::<LocalMachineDisplays>().tabs[&tab_id].bounds);
+        assert_eq!(frame, frame_bounds(picture, (4, 4)));
+        let buttons = |visual: &mut gpui::VisualTestContext| {
+            visual.update(|_, cx| cx.global::<LocalMachineDisplays>().tabs[&tab_id].buttons)
+        };
+        let outside = picture.origin + point(px(2.), px(2.));
+        visual.simulate_mouse_down(outside, MouseButton::Left, Modifiers::none());
+        assert_eq!(buttons(visual), 0);
+        visual.simulate_mouse_up(outside, MouseButton::Left, Modifiers::none());
+        visual.simulate_mouse_down(picture.center(), MouseButton::Left, Modifiers::none());
+        assert_eq!(buttons(visual), 1);
+        visual.simulate_mouse_up(
+            picture.bottom_right() + point(px(10.), px(10.)),
+            MouseButton::Left,
+            Modifiers::none(),
+        );
+        assert_eq!(buttons(visual), 0);
+    }
 
     // Later frames free the textures of those gone by.
     let mut shown = vec![session.frame().unwrap().image];

@@ -1,9 +1,13 @@
 //! Token usage: what each model reply of a session consumed, by token type,
 //! kept one row per reply so a rescan or a replicated copy adds it once.
-//! [`price`] estimates what it would cost at API prices and [`summary`]
-//! folds a range of it into what the Usage screens show.
+//! [`price`] estimates what it would cost at API prices, [`summary`]
+//! folds a range of it into what the Usage screens show, and `card` draws
+//! that as an image to post, with [`share`]'s words.
 
+#[cfg(feature = "card")]
+pub mod card;
 pub mod price;
+pub mod share;
 pub mod summary;
 
 use serde::{Deserialize, Serialize};
@@ -42,7 +46,7 @@ impl Speed {
 /// is only input read neither from nor into the cache; `reasoning` is part
 /// of `output`, not added to it.
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(deny_unknown_fields)]
+#[serde(default, deny_unknown_fields)]
 pub struct Tokens {
     pub input: i64,
     pub cache_write_5m: i64,

@@ -167,5 +167,7 @@ fn summary() -> Summary {
             })
             .collect(),
         },
+        host: None,
+        hosts: Vec::new(),
     }
 }

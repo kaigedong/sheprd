@@ -49,6 +49,18 @@ impl SheprdWindow {
         Ok(self.start_core_program(purpose, spawn, cx))
     }
 
+    /// Resolve a start acknowledgement against the exact host's live views.
+    pub(crate) fn setup_terminal(&self, host: &Host, pane: &str) -> Option<TerminalId> {
+        self.core_terminals
+            .views
+            .keys()
+            .find(|(tab, terminal)| {
+                self.core_terminals.host_of(*tab) == *host
+                    && crate::chat::core_pane::key_on(host, terminal) == pane
+            })
+            .map(|(_, terminal)| terminal.clone())
+    }
+
     pub(crate) fn host_terminal_labelled(
         &self,
         host: &Host,

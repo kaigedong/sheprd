@@ -235,7 +235,7 @@ impl SheprdWindow {
         prompt: &str,
         cx: &mut Context<Self>,
     ) -> bool {
-        let Some(origin) = self.chats.pane(pane_id).map(|chat| chat.target.origin()) else {
+        let Some(origin) = self.chats.pane(pane_id).map(|chat| chat.target.origin(cx)) else {
             return false;
         };
         self.chat_send(

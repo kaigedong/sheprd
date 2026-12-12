@@ -61,10 +61,11 @@ impl SheprdWindow {
     ) -> Div {
         let font = &self.config.sidebar;
         let theme = &self.theme;
-        let mut look = layout::for_config(&self.config, self.fill());
+        let mut look = layout::for_config(&self.config, self.fill()).fit(width);
         let content_x = look.content_x();
         if self.endpoints.len() > 1 && self.device_tags.any() {
-            look.group_indent = scaled(font, HOST_ARROW_WIDTH) + look.density.host_gap();
+            look.group_indent =
+                look.group_step(scaled(font, HOST_ARROW_WIDTH), look.density.host_gap());
         }
         let filtered = self.agent_group_filter().is_some()
             || self

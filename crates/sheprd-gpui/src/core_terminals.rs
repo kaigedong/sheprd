@@ -57,6 +57,7 @@ mod spaces;
 mod split;
 mod start;
 mod starting;
+mod t3;
 mod tabs;
 #[cfg(test)]
 mod testing;
@@ -438,8 +439,11 @@ pub(crate) struct CoreTerminals {
     pub(crate) hub: Hub,
     /// A tab or split for one of the Herdr desktop app's spaces was
     /// refused since the last tick, to say once (`herdr_app.rs`).
-    herdr_app_refused: bool,
+    herdr_app_refused: Option<herdr_app::Owner>,
     infos: infos::Infos,
+    /// Whether the notice offering to sign in to a T3 Code server shows
+    /// (`t3.rs`).
+    pub(crate) t3_notice: bool,
     /// How the views draw now, to tell when the window's look changed.
     look: Option<Look>,
     /// The kept workspace the user brought to the front, by its host.
@@ -855,6 +859,7 @@ impl SheprdWindow {
         self.poll_core_edits(cx);
         self.sync_shared_spaces(cx);
         self.sync_herdr_app(cx);
+        self.sync_t3(window, cx);
         #[cfg(feature = "rex")]
         self.sync_rex(cx);
         self.flash_herdr_app_refused(cx);

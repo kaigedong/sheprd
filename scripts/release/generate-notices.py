@@ -28,6 +28,25 @@ KATEX_FONTS_VERSION = "0.1.16"
 KATEX_FONT_NOTICES = ("fonts/OFL.txt", "fonts/FONT_NOTICE.txt")
 
 
+def source_notice(package, root, path):
+    # gpui-kit shares its repository license with crates/component-macros.
+    # Git on Windows can check the link out as a file containing its target.
+    # Read only the fixed repository file, never a link-selected destination.
+    if (package["name"] == "gpui-component-macros"
+            and (package.get("source") or "").partition("?")[0] == "git+https://github.com/longbridge/gpui-kit"
+            and root.parts[-2:] == ("crates", "component-macros")
+            and path == root / "LICENSE-APACHE"):
+        shared = root.parent.parent / "LICENSE-APACHE"
+        target = path.readlink().as_posix() if path.is_symlink() else path.read_text(encoding="utf-8")
+        if target == "../../LICENSE-APACHE":
+            if shared.resolve() != shared:
+                raise ValueError(f"license path escapes package: {path.name}")
+            return shared
+    if not path.resolve().is_relative_to(root):
+        raise ValueError(f"license path escapes package: {path.name}")
+    return path
+
+
 def collect(package):
     """Supplement cargo-about evidence, not a second license resolver."""
     root = Path(package["manifest_path"]).parent.resolve()
@@ -49,9 +68,7 @@ def collect(package):
             paths.update(p for p in path.rglob("*") if p.is_file())
     texts = []
     for path in sorted(paths, key=lambda p: p.as_posix()):
-        if not path.resolve().is_relative_to(root):
-            raise ValueError(f"license path escapes package: {path.name}")
-        text = path.read_text(encoding="utf-8")
+        text = source_notice(package, root, path).read_text(encoding="utf-8")
         if not text.strip():
             raise ValueError(f"empty license/notice: {path.relative_to(root)}")
         relative = path.relative_to(root)
