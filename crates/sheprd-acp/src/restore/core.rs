@@ -222,6 +222,7 @@ pub(crate) fn run(endpoint: EndpointId) -> anyhow::Result<()> {
     crate::app::run_owned(
         None,
         Options {
+            continuation: None,
             adapter: record.adapter,
             agent: AgentChoice::Builtin {
                 agent: record.agent,

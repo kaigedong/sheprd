@@ -204,3 +204,21 @@ fn mcp_servers_given_to_the_agent() {
     ));
     assert!(HELP.contains("--mcp-server JSON"));
 }
+
+#[test]
+fn continuation_is_exclusive_to_fresh_chats() {
+    let id = sheprd_chat_protocol::thread::ThreadId::random();
+    let ticket = id.to_string();
+    assert_eq!(
+        run(&["--continuation", &ticket, "codex"]).continuation,
+        Some(id)
+    );
+    for other in [
+        &["--resume", "session"][..],
+        &["--acp"],
+        &["--load", "session"],
+    ] {
+        let argv = [&["--continuation", &ticket][..], other, &["codex"]].concat();
+        assert_eq!(parse(args(&argv)), Err(Error::Continuation));
+    }
+}

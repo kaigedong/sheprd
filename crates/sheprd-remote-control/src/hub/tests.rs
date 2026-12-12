@@ -90,6 +90,7 @@ fn chat_lines_run_the_program_without_trusting_its_path_as_shell() {
         program: PathBuf::from(program),
         choice,
         find: None,
+        continuation: None,
     };
     let fixed = launcher("/bin/herdr-acp", AgentChoice::Fixed);
     assert_eq!(
@@ -124,6 +125,7 @@ fn a_finders_file_may_have_any_path_in_a_chat_line() {
         program: program.clone(),
         choice: AgentChoice::Open,
         find: Some(file.into()),
+        continuation: None,
     };
     for line in [
         command_line(&launcher, Agent::Claude),

@@ -28,6 +28,7 @@ struct Composer: View {
     /// suggested for the draft.
     var credit: ChatCreditFeed?
     @Binding var problem: String?
+    var history: (() -> Void)?
     @State private var draft = ""
     /// Tells this composer from another window's on the same chat.
     @State private var id = UUID()
@@ -505,6 +506,13 @@ struct Composer: View {
     /// Clears the composer and shows the prompt as sending at once; the
     /// pictures still uploading finish before the prompt goes out.
     private func sendPrompt() {
+        if let history, destination == .chat, pictures.isEmpty, draft.trimmingCharacters(in: .whitespacesAndNewlines) == "/resume" {
+            draft = ""
+            shareDraft()
+            saveDraft()
+            history()
+            return
+        }
         let text = draft
         let sentPictures = pictures
         sends += 1

@@ -16,6 +16,7 @@ struct SessionSheet: View {
     /// The chat's plan credit, for each other choice's factor.
     var credit: ChatCreditFeed?
     /// The chat's pane is gone; the chat screen leaves with the sheet.
+    var history: (() -> Void)?
     let onClosed: () -> Void
     @State private var problem: String?
     @State private var confirmingClose = false
@@ -42,6 +43,9 @@ struct SessionSheet: View {
                     VStack(spacing: 14) {
                         nameCard()
                         contextCard(transcript)
+                        if let history, !transcript.readOnly {
+                            Button("Agent history and related chats", systemImage: "clock.arrow.circlepath", action: history)
+                        }
                         shareCard()
                         if let harnesses = transcript.harnesses, harnesses.available.count > 1 {
                             // A prompt this phone sent starts a turn before its echo arrives.

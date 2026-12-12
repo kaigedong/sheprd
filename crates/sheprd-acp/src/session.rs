@@ -508,6 +508,23 @@ impl<R: FnMut(Update)> Session<R> {
         self.emit(notice);
     }
 
+    pub(crate) fn continue_from(
+        &mut self,
+        launch: sheprd_chat_protocol::thread::continuation::Launch,
+    ) {
+        if let Some(thread) = &mut self.transcript.thread {
+            thread.parent = launch.parent;
+        }
+        self.notice(
+            sheprd_chat_protocol::NoticeLevel::Info,
+            format!(
+                "Quoted context for your first message · No prompt sent\n{}",
+                launch.quote
+            ),
+        );
+        self.thread.restore_handoff(launch.quote);
+    }
+
     /// Opens the ACP connection.
     pub(crate) fn start(&mut self) {
         let mut request = wire::InitializeRequest::new(acp::ProtocolVersion::V1).client_info(

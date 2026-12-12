@@ -61,6 +61,13 @@ The native app for Sheprd's remote control (`docs/ios-app-plan.md`).
 | `Spikes/` | Phase 0 spikes (`docs/ios-spikes.md`) |
 | `tools/` | The simulator loop's control client and the TestFlight upload scripts |
 
+## Chat continuity
+
+[Hold a completed response to continue in a new chat](../docs/rich-chat.md#fork-from-this-response-on-a-phone).
+Open Agent history from the workspace or session menu, or type `/resume`.
+These actions need a connected, updated host. Existing chats and queued sends
+remain with the original pane.
+
 ## Build and test
 
 Requires Xcode 27 or later (App Store uploads need the iOS 27 SDK) and [XcodeGen](https://github.com/yonaskolb/XcodeGen).

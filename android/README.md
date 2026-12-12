@@ -2,6 +2,13 @@
 
 Native Android client for Sheprd's remote control (`sheprd-remote-control`), built with Jetpack Compose, Material 3 Expressive (Material You dynamic color), and a modular Kotlin/JVM core verified against the repository's Rust test vectors and v2 JSON fixtures.
 
+## Chat continuity
+
+[Hold a completed response to continue in a new chat](../docs/rich-chat.md#fork-from-this-response-on-a-phone).
+Open Agent history from the workspace or session menu, or type `/resume`.
+These actions need a connected, updated host. Existing chats and queued sends
+remain with the original pane.
+
 ## Highlights (À la Android)
 
 - **Material 3 Expressive + Dynamic Color:** Adapts to the device wallpaper on Android 12+, supports Light / Dark / System appearance (terminals always stay dark), edge-to-edge drawing, and predictive back gestures.

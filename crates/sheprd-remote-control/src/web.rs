@@ -109,6 +109,7 @@ pub(crate) struct State {
     /// Phones' questions about workspaces, waiting for Sheprd.
     pub(crate) changes: crate::native::changes::Mailbox,
     /// New workspaces phones asked for in the background.
+    pub(crate) continuations: crate::native::continuation::Requests,
     pub(crate) creations: crate::native::Creations,
     pub(crate) computer: String,
     /// Streams open per device.
@@ -476,6 +477,10 @@ pub(crate) fn router(state: Shared) -> Router {
             post(vault::remove).layer(DefaultBodyLimit::max(crate::control::vault::MAX_BODY)),
         )
         .route("/api/v2/vault/requests", get(vault::requests))
+        .route(
+            "/api/v2/continuations",
+            post(crate::native::continuation::handle).layer(DefaultBodyLimit::max(8192)),
+        )
         .route("/api/v2/workspaces", post(crate::native::create_workspace))
         .route(
             "/api/v2/workspaces/{workspace}/changes",

@@ -6,6 +6,7 @@
 pub(crate) mod browser_page;
 mod browsers;
 pub(crate) mod changes;
+pub(crate) mod continuation;
 mod convert;
 mod create;
 pub(crate) mod displays;

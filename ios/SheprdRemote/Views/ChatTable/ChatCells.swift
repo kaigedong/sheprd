@@ -68,6 +68,7 @@ final class ChatLabelCell: UITableViewCell {
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
     func show(attributed: NSAttributedString, topPadding: CGFloat, bottomPadding: CGFloat, maxLines: Int = 0, isHeader: Bool = false) {
+        accessoryView = nil
         self.topPadding = topPadding
         self.bottomPadding = bottomPadding
         label.numberOfLines = maxLines
@@ -199,17 +200,20 @@ final class ChatTextBlockCell: UITableViewCell, UIContextMenuInteractionDelegate
         }
     }
 
+    var fork: (() -> UIAction?)?
+
     func contextMenuInteraction(
         _ interaction: UIContextMenuInteraction,
         configurationForMenuAtLocation location: CGPoint
     ) -> UIContextMenuConfiguration? {
         guard let copySource else { return nil }
+        let extra = fork?().map { [$0] } ?? []
         return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { _ in
             UIMenu(children: [
                 UIAction(title: "Copy", image: UIImage(systemName: "doc.on.doc")) { _ in
                     UIPasteboard.general.string = copySource
                 },
-            ])
+            ] + extra)
         }
     }
 }
@@ -274,17 +278,20 @@ final class ChatQuoteCell: UITableViewCell, UIContextMenuInteractionDelegate {
         }
     }
 
+    var fork: (() -> UIAction?)?
+
     func contextMenuInteraction(
         _ interaction: UIContextMenuInteraction,
         configurationForMenuAtLocation location: CGPoint
     ) -> UIContextMenuConfiguration? {
         guard let text = currentAttributed?.string, !text.isEmpty else { return nil }
+        let extra = fork?().map { [$0] } ?? []
         return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { _ in
             UIMenu(children: [
                 UIAction(title: "Copy", image: UIImage(systemName: "doc.on.doc")) { _ in
                     UIPasteboard.general.string = text
                 },
-            ])
+            ] + extra)
         }
     }
 }

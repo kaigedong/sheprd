@@ -10,6 +10,7 @@ struct WorkspaceScreen: View {
     @Environment(\.stackPush) private var stackPush
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let key: WorkspaceKey
+    @State private var history = false
     @State private var agents: [AgentChoice] = []
     /// What a tap is starting: an agent's id, or `terminal`.
     @State private var starting: String?
@@ -56,6 +57,12 @@ struct WorkspaceScreen: View {
         let machine = model.fleet.machines.first { $0.id == key.device }
         if let machine, let workspace = machine.home?.workspaces.first(where: { $0.id == key.workspace }) {
             content(machine, workspace)
+                .sheet(isPresented: $history) {
+                    ChatContinuations(workspace: key) { target, title, _ in
+                        history = false
+                        show(.chat(target, title: title))
+                    }
+                }
         } else {
             ContentUnavailableView("This workspace is gone", systemImage: "folder.badge.questionmark",
                                    description: Text("It was closed in Sheprd, or its computer is not connected."))
@@ -95,6 +102,7 @@ struct WorkspaceScreen: View {
                         WorkspaceRowLabel { PullRequestRow(pullRequest: pullRequest) }
                     }.tint(.primary)
                 }
+                Button("Agent history", systemImage: "clock.arrow.circlepath") { history = true }
                 if workspace.branch != nil {
                     RouteLink(.changes(key)) {
                         WorkspaceRowLabel(showsDisclosure: opener == nil) {

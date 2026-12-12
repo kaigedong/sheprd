@@ -746,3 +746,41 @@ fn a_saved_output_that_cannot_be_read_back_is_said() {
         harness.notices()
     );
 }
+
+#[test]
+fn continuation_quotes_once_and_records_only_a_source_reference() {
+    use thread::continuation::{Launch, Parent};
+    let dir = tempfile::tempdir().unwrap();
+    let id = ThreadId::random();
+    let parent = Parent {
+        thread: ThreadId::random(),
+        through: EntryId(4),
+    };
+    let mut harness = kept(dir.path(), id, None);
+    harness.session.continue_from(Launch {
+        parent: Some(parent.clone()),
+        agent: Agent::Claude,
+        cwd: work(),
+        quote: "distinct excerpt".into(),
+    });
+    assert!(record(dir.path(), &id).is_none());
+    let mut send = |text: &str| {
+        harness.command(
+            1,
+            Command::Prompt {
+                origin: None,
+                text: text.into(),
+                attachments: Vec::new(),
+            },
+        );
+        let request = harness.last_request("session/prompt");
+        harness.respond(
+            request["id"].as_i64().unwrap(),
+            json!({"stopReason":"end_turn"}),
+        );
+        request.to_string().contains("distinct excerpt")
+    };
+    assert!(send("next"));
+    assert!(!send("again"));
+    assert_eq!(record(dir.path(), &id).unwrap().thread.parent, Some(parent));
+}

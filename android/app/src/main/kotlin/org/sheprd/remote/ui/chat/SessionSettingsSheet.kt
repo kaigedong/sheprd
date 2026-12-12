@@ -96,9 +96,10 @@ internal fun SessionSettingsSheet(
     nextAgent: String? = null,
     onPickAgent: (String) -> Unit = { onCommand(ChatCommand.SetAgent(it)) },
     credit: ChatCredit? = null,
+    onHistory: (() -> Unit)? = null,
 ) {
     ModalBottomSheet(onDismissRequest = onDismiss) {
-        SessionSettingsContent(transcript, hostName, backend, canFavorite, isFavorite, onToggleFavorite, onCommand, nextAgent, onPickAgent, credit)
+        SessionSettingsContent(transcript, hostName, backend, canFavorite, isFavorite, onToggleFavorite, onCommand, nextAgent, onPickAgent, credit, onHistory)
     }
 }
 
@@ -116,6 +117,7 @@ internal fun SessionSettingsContent(
     onPickAgent: (String) -> Unit = { onCommand(ChatCommand.SetAgent(it)) },
     // Each other choice's plan credit against the current one, beside the model and thinking choices.
     credit: ChatCredit? = null,
+    onHistory: (() -> Unit)? = null,
 ) {
     val layout = SessionSettingsLayout.of(transcript)
     // The one setting row whose choices are open; tapping another closes it.
@@ -146,6 +148,9 @@ internal fun SessionSettingsContent(
         }
 
         ContextCard(transcript, hostName, transcript.runsOn(backend))
+        if (onHistory != null && !transcript.readOnly) {
+            androidx.compose.material3.TextButton(onClick = onHistory) { Text("Agent history and related chats") }
+        }
 
         val harnesses = transcript.harnesses?.takeIf { it.available.size > 1 }
         if (layout.rows.isNotEmpty() || harnesses != null) {

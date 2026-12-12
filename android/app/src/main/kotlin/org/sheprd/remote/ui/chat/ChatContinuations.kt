@@ -1,0 +1,269 @@
+package org.sheprd.remote.ui.chat
+
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.MoreHoriz
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import org.sheprd.model.ContinueReply
+import org.sheprd.model.ContinueRequest
+import org.sheprd.model.PaneKey
+import org.sheprd.model.ResponsePoint
+import org.sheprd.model.Transcript
+import org.sheprd.model.WorkspaceKey
+import org.sheprd.remote.data.FleetController
+import org.sheprd.remote.net.RemoteStatusException
+import org.sheprd.remote.ui.design.AgentIcon
+import org.sheprd.remote.ui.design.AgentIconSize
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun ResponseActions(
+    point: ResponsePoint?, key: PaneKey, transcript: Transcript, footer: Boolean,
+    onFork: (ContinueRequest) -> Unit, content: @Composable () -> Unit,
+) {
+    val session = transcript.session?.id
+    if (point == null || session == null || transcript.readOnly) {
+        content()
+        return
+    }
+    var actions by remember(point) { mutableStateOf(false) }
+    if (footer) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f)) { content() }
+            IconButton(onClick = { actions = true }) { Icon(Icons.Default.MoreHoriz, "Response actions") }
+        }
+    } else {
+        Box(Modifier.pointerInput(point) { detectTapGestures(onLongPress = { actions = true }) }) { content() }
+    }
+    if (actions) {
+        ModalBottomSheet(onDismissRequest = { actions = false }) {
+            TextButton(onClick = {
+                actions = false
+                onFork(ContinueRequest("response", pane = key.pane, session = session, through = point.through, ended = point.ended))
+            }, modifier = Modifier.fillMaxWidth()) { Text("Fork from this response") }
+        }
+    }
+}
+
+@Composable
+internal fun ChatContinuations(
+    fleet: FleetController,
+    workspace: WorkspaceKey,
+    pane: String? = null,
+    initial: ContinueRequest = ContinueRequest("history", workspace.workspace),
+    onDismiss: () -> Unit,
+    open: (PaneKey, String) -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    var query by rememberSaveable { mutableStateOf("") }
+    var rows by remember { mutableStateOf(emptyList<ContinueReply.Previous>()) }
+    var links by remember { mutableStateOf(emptyList<ContinueReply.Relation>()) }
+    var previous by remember { mutableStateOf<ContinueReply.Previous?>(null) }
+    var plan by remember { mutableStateOf<ContinueReply?>(null) }
+    var busy by remember { mutableStateOf<String?>(null) }
+    var problem by remember { mutableStateOf<String?>(null) }
+    var name by rememberSaveable { mutableStateOf("") }
+    var agent by rememberSaveable { mutableStateOf("") }
+    var mode by rememberSaveable { mutableStateOf("context") }
+    var uncertain by rememberSaveable { mutableStateOf(false) }
+    var pendingTicket by rememberSaveable { mutableStateOf<String?>(null) }
+    var resuming by rememberSaveable { mutableStateOf(false) }
+    var launched by remember { mutableStateOf<PaneKey?>(null) }
+    var refresh by remember { mutableIntStateOf(0) }
+
+    suspend fun ask(request: ContinueRequest): ContinueReply {
+        val (client, token) = fleet.sessionFor(workspace.device)
+        return client.continuation(token, request)
+    }
+
+    LaunchedEffect(previous, refresh) {
+        if (uncertain) {
+            problem = "Check the existing request before trying again."
+            return@LaunchedEffect
+        }
+        busy = "Reading history…"
+        problem = null
+        plan = null
+        try {
+            val row = previous
+            if (row == null && initial.action == "history") {
+                if (pane != null) links = runCatching { ask(ContinueRequest("links", pane = pane)).links }.getOrDefault(emptyList())
+                rows = ask(initial).sessions
+            } else {
+                val result = ask(row?.let { ContinueRequest("session", workspace.workspace, id = it.id) } ?: initial)
+                agent = result.agents.firstOrNull { if (row == null) it == result.agent else it != result.agent }
+                    ?: result.agents.firstOrNull().orEmpty()
+                name = if (row == null) "Alternative · ${result.folder}" else "${row.title.take(80)} · Handoff"
+                mode = if (row == null) "context" else "status"
+                plan = result
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            problem = if (e is RemoteStatusException && e.statusCode == 404) "Update the computer or refresh the original chat."
+                else e.message ?: "History unavailable on this computer."
+        } finally { busy = null }
+    }
+
+    fun go(target: PaneKey, title: String) {
+        onDismiss()
+        open(target, title)
+    }
+
+    fun launchChat(resume: Boolean = false, check: Boolean = false) {
+        val ticket = (if (check) pendingTicket else plan?.ticket) ?: return
+        pendingTicket = ticket
+        if (busy != null) return
+        if (!check) resuming = resume
+        busy = "Opening chat…"
+        problem = null
+        uncertain = true
+        scope.launch {
+            try {
+                val status = ContinueRequest("status", ticket = ticket)
+                var result = ask(if (check) status else ContinueRequest("open", ticket = ticket,
+                    mode = if (resuming) "resume" else mode, agent = if (resuming) plan?.agent else agent))
+                for (step in 1..40) {
+                    if (result.state != "opening") break
+                    delay(500)
+                    busy = "Opening chat… ${step / 2}s"
+                    result = ask(status)
+                }
+                val target = result.pane
+                if (target == null) {
+                    uncertain = result.state == "opening"
+                    problem = result.error ?: if (uncertain) "Check status before trying again." else "The request has not started."
+                    if (result.state == "failed") plan = null
+                } else {
+                    val key = PaneKey(workspace.device, target)
+                    launched = key
+                    if (!resuming) {
+                        val (client, token) = fleet.sessionFor(workspace.device)
+                        client.renamePane(name, target, token)
+                    }
+                    go(key, if (resuming) previous?.title ?: "Chat" else name)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                problem = if (launched != null) "Chat opened. Could not save the name." else "Opening unconfirmed. Check status after reconnecting."
+            } finally { busy = null }
+        }
+    }
+
+    fun back() {
+        if (busy != null && uncertain) return
+        if (previous != null && !uncertain) previous = null else onDismiss()
+    }
+    Dialog(onDismissRequest = ::back, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(Modifier.fillMaxSize()) {
+            Column(Modifier.safeDrawingPadding().imePadding().padding(horizontal = 16.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = ::back) { Icon(Icons.Default.Close, "Close") }
+                    Text(if (initial.action == "response") "Fork from response" else "Agent history", style = MaterialTheme.typography.titleLarge)
+                }
+                busy?.let {
+                    LinearProgressIndicator(Modifier.fillMaxWidth())
+                    Text(it, Modifier.padding(vertical = 8.dp))
+                }
+                problem?.let {
+                    Text(it, color = MaterialTheme.colorScheme.error)
+                    when {
+                        launched != null -> TextButton(onClick = { launched?.let { key -> go(key, name) } }) { Text("Open chat") }
+                        uncertain -> TextButton(onClick = { launchChat(check = true) }) { Text("Check request status") }
+                        else -> TextButton(onClick = { refresh++ }) { Text("Try again") }
+                    }
+                }
+                val preview = plan
+                if (!uncertain && preview == null && previous == null && initial.action == "history") {
+                    OutlinedTextField(query, { query = it }, label = { Text("Title, branch or agent") }, modifier = Modifier.fillMaxWidth())
+                    val matches = rows.filter { row -> listOf(row.title, row.branch.orEmpty(), row.agent, row.folder).any { it.contains(query, true) } }
+                    LazyColumn {
+                        items(links, key = { "link:${it.pane}" }) { link ->
+                            TextButton(onClick = {
+                                val target = PaneKey(workspace.device, link.pane)
+                                if (link.parent) fleet.responseJump = target to link.through
+                                go(target, link.title)
+                            }) { Text((if (link.parent) "From " else "Fork · ") + link.title) }
+                        }
+                        if (matches.isEmpty() && busy == null && problem == null) item {
+                            Text(if (query.isBlank()) "No indexed Claude or Codex sessions for this project." else "No matching sessions.")
+                        }
+                        items(matches, key = { it.id }) { row ->
+                            Card(onClick = {
+                                val existing = row.open
+                                if (existing == null) previous = row else go(PaneKey(workspace.device, existing), row.title)
+                            }, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                                ListItem(
+                                    leadingContent = { AgentIcon(agent = row.agent, size = AgentIconSize.MEDIUM) },
+                                    headlineContent = { Text(row.title) },
+                                    supportingContent = {
+                                        Text("${row.agent} · ${row.branch ?: row.folder} · ${row.messages} messages")
+                                        row.updated?.let { Text(java.text.DateFormat.getDateInstance().format(java.util.Date(it))) }
+                                    },
+                                    trailingContent = { Text(if (row.open != null) "Open" else if (row.missing) "Folder missing" else "") },
+                                )
+                            }
+                        }
+                    }
+                } else if (preview != null && !uncertain) {
+                    val text = if (mode == "status") preview.latest else preview.text
+                    LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        previous?.let { row ->
+                            item {
+                                Text("${row.title} · ${row.branch ?: row.folder}", style = MaterialTheme.typography.titleMedium)
+                                Button(onClick = { launchChat(resume = true) }, enabled = !row.missing) { Text("Resume session") }
+                                Text("Original folder. Check for partial edits. No prompt or tool will be retried.")
+                            }
+                        }
+                        item {
+                            Text(if (previous == null) "New chat with context" else "Hand off in a new chat", style = MaterialTheme.typography.titleMedium)
+                            OutlinedTextField(name, { name = it.take(120) }, label = { Text("Chat name") }, singleLine = true)
+                        }
+                        items(preview.agents) { choice -> Choice(choice, choice == agent) { agent = choice } }
+                        if (previous != null) item {
+                            Choice("Last recorded reply", mode == "status") { mode = "status" }
+                            Choice("Indexed transcript", mode == "context") { mode = "context" }
+                        }
+                        item {
+                            if (previous == null) Text("Through this response only. Later messages, drafts and pending sends stay in the original.")
+                            if (agent != preview.agent) Text("A different provider will receive this text. Review private details first.")
+                            Text("Shared files · ${preview.folder}. The original agent may still be editing these files. Nothing rolls back.")
+                            Text("Preview · About ${text.toByteArray().size / 4} tokens", style = MaterialTheme.typography.titleMedium)
+                            Text(text.ifBlank { "No transferable text available." })
+                            if (preview.omitted > 0) Text("Earlier text was trimmed to fit. Only the text shown will be included.")
+                            Text("Text only. No media, tools or hidden notes. Usage may count toward your plan on first send.")
+                        }
+                        item {
+                            Button(onClick = { launchChat() }, enabled = text.isNotBlank() && agent.isNotBlank() && name.isNotBlank(),
+                                modifier = Modifier.fillMaxWidth()) { Text("Create new chat") }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Choice(label: String, selected: Boolean, choose: () -> Unit) {
+    TextButton(onClick = choose, modifier = Modifier.fillMaxWidth()) {
+        RadioButton(selected = selected, onClick = null)
+        Text(label, Modifier.weight(1f).padding(start = 12.dp))
+    }
+}

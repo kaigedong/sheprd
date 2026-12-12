@@ -14,9 +14,16 @@ use std::{
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct Launcher {
     pub(crate) program: PathBuf,
+    pub(crate) continuation: Option<Continuation>,
     pub(crate) choice: AgentChoice,
     /// The file a finder's chat looks with.
     pub(crate) find: Option<String>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) enum Continuation {
+    Resume(String),
+    New(sheprd_chat_protocol::thread::ThreadId),
 }
 
 impl Launcher {
@@ -32,6 +39,13 @@ impl Launcher {
                     .iter()
                     .flat_map(|file| [find::FILE_OPTION.to_owned(), file.clone()]),
             )
+            .chain(self.continuation.iter().flat_map(|mode| match mode {
+                Continuation::Resume(session) => ["--resume".to_owned(), session.clone()],
+                Continuation::New(id) => [
+                    sheprd_chat_protocol::thread::continuation::OPTION.to_owned(),
+                    id.to_string(),
+                ],
+            }))
             .chain([agent.to_string()])
             .collect()
     }
@@ -85,6 +99,7 @@ impl Hub {
                 program,
                 choice,
                 find: None,
+                continuation: None,
             });
         }
         let path = program.clone();
@@ -94,6 +109,7 @@ impl Hub {
             program,
             choice,
             find: None,
+            continuation: None,
         })
     }
 

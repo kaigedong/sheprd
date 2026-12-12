@@ -139,6 +139,11 @@ class RemoteClient(
         return wsClient.newWebSocket(req, InflatingListener(listener))
     }
 
+    suspend fun continuation(bearer: String, request: org.sheprd.model.ContinueRequest): org.sheprd.model.ContinueReply =
+        send("POST", "/api/v2/continuations", bodyJson = SheprdJson.encodeToString(
+            org.sheprd.model.ContinueRequest.serializer(), request,
+        ), bearer = bearer, timeoutSec = 20)
+
     suspend fun getHome(bearer: String): Home = send("GET", "/api/v2/home", bearer = bearer)
 
     suspend fun getChat(pane: String, bearer: String): ChatSnapshot =

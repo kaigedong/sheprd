@@ -248,6 +248,7 @@ pub async fn run(options: Options) -> Result<()> {
         auth: Mutex::new(auth),
         authority,
         changes: Default::default(),
+        continuations: Default::default(),
         creations: Default::default(),
         computer: options.name.clone().unwrap_or_else(options::computer_name),
         connected: Mutex::new(HashMap::new()),

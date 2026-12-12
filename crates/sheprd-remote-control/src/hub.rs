@@ -12,6 +12,7 @@ mod convert;
 mod core;
 mod daemon;
 mod launcher;
+pub(crate) use launcher::Continuation;
 mod layout;
 mod new_workspace;
 mod observed;
@@ -380,12 +381,23 @@ impl Hub {
         agent: Agent,
         cwd: Option<&str>,
     ) -> Result<String> {
+        self.continue_chat(workspace, agent, cwd, None).await
+    }
+
+    pub(crate) async fn continue_chat(
+        &self,
+        workspace: &str,
+        agent: Agent,
+        cwd: Option<&str>,
+        continuation: Option<Continuation>,
+    ) -> Result<String> {
         // The program here is this computer's: it cannot run in a
         // distribution, and its endpoint could not be reached there.
         if sessions::in_wsl(workspace) {
             return Err(Error::WslChat);
         }
-        let launcher = self.launcher().await?;
+        let mut launcher = self.launcher().await?;
+        launcher.continuation = continuation;
         let layout = self.layout();
         let folder = layout
             .workspace(workspace)

@@ -6,6 +6,7 @@ fn launcher(choice: AgentChoice) -> Launcher {
         program: PathBuf::from("/bin/sheprd-acp"),
         choice,
         find: None,
+        continuation: None,
     }
 }
 

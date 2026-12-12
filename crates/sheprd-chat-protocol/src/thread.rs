@@ -8,6 +8,7 @@
 //! the program: a thread is kept until it is deleted, not only when its chat
 //! was killed, as a restore record is.
 
+pub mod continuation;
 mod error;
 pub mod file;
 mod index;
@@ -99,6 +100,8 @@ impl Segment {
 /// A thread as clients see it: its id, and where each agent began.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct Thread {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<continuation::Parent>,
     pub id: ThreadId,
     /// Oldest first; never empty in a thread a program sent.
     pub segments: Vec<Segment>,
@@ -109,6 +112,7 @@ impl Thread {
     pub fn new(id: ThreadId, agent: Agent) -> Self {
         Self {
             id,
+            parent: None,
             segments: vec![Segment::new(agent, None)],
         }
     }

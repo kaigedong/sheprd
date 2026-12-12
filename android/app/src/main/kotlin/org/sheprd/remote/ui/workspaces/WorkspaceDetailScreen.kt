@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CheckCircle
@@ -116,6 +117,10 @@ fun WorkspaceDetailScreen(
     onOpenChanges: (WorkspaceKey) -> Unit,
     onOpenComputer: (String) -> Unit,
 ) {
+    var history by remember(key) { mutableStateOf(false) }
+    if (history) {
+        org.sheprd.remote.ui.chat.ChatContinuations(fleet, key, onDismiss = { history = false }, open = onOpenChat)
+    }
     // Scope observation strictly to this workspace so unrelated HomeEvent updates across the
     // rest of the fleet never recompose an open workspace detail screen.
     val detail by remember(key) {
@@ -235,6 +240,11 @@ fun WorkspaceDetailScreen(
                                 leadingContent = { Icon(Icons.Default.Computer, contentDescription = null) },
                                 trailingContent = { MachineStatusBadge(machine.presentedStatus) },
                                 modifier = Modifier.clickable { onOpenComputer(machine.computer.device) },
+                            )
+                            ListItem(
+                                headlineContent = { Text("Agent history") },
+                                leadingContent = { Icon(Icons.Default.History, contentDescription = null) },
+                                modifier = Modifier.clickable { history = true },
                             )
                             if (workspace.branch != null) {
                                 ListItem(

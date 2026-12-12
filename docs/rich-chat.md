@@ -180,6 +180,33 @@ Mirror tabs only watch, so they show the terminal rather than a chat.
 A `sheprd-acp` started by hand in a Herdr 2 pane has no label, so it also
 keeps its terminal view.
 
+## Fork from this response on a phone
+
+Hold a completed answer or use its ••• menu on iOS or Android. **Fork from
+this response** previews the conversation up to and including that turn.
+Name the new chat, choose its agent and review the text before creating it.
+A new chat with context quotes the displayed text on the first ordinary
+prompt. It sends no prompt on creation. Send that prompt before switching
+agents or closing the chat. The excerpt is bounded, redacted on a best-effort
+basis, and excludes attached files, hidden notes, reasoning and tool events.
+Check for private details in visible text, especially before changing providers.
+Earlier messages can be trimmed. Usage can count toward your plan.
+
+Both chats use the current workspace files. The original agent can continue
+editing. Creating a chat never checks out a commit, copies a working tree,
+retries a tool, or moves a draft or pending send. From the session menu,
+**Agent history and related chats** links the two open chats and jumps to
+the source turn when it is still loaded.
+
+Open **Agent history** in a workspace or type `/resume` in a chat for
+recent indexed Claude and Codex sessions on that computer across the
+project's worktrees. An open session takes you to its chat. Resume a closed
+one in its original folder, or hand off its last recorded reply or indexed
+conversation in a new chat in the current workspace. History can lag behind
+the agent. Check partial edits before asking it to continue. On a lost
+connection use **Check request status**. If the computer restarted or the
+preview expired, check open tabs before trying again.
+
 ## Resuming an earlier session
 
 Type `/resume` in a chat's composer, or run **Resume a Chat in This Project…**

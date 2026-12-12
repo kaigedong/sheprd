@@ -212,6 +212,7 @@ fun ChatScreen(
 
     var promptsOnly by remember { mutableStateOf(false) }
     var hideSessionRibbon by remember { mutableStateOf(false) }
+    var continuation by remember(key) { mutableStateOf<org.sheprd.model.ContinueRequest?>(null) }
     var showSessionSheet by remember { mutableStateOf(false) }
     // The agent picked while this chat's agent answered, switched to once that turn ends.
     val nextAgents by fleet.agentPicks.next.collectAsState()
@@ -293,6 +294,11 @@ fun ChatScreen(
 
     // Sends the composer's text and pictures, or types the text into a read-only chat's terminal.
     fun submit(text: String, uris: List<Uri>, onSent: () -> Unit) {
+        if (text.trim() == "/resume" && uris.isEmpty() && transcript?.readOnly == false && workspace != null) {
+            continuation = org.sheprd.model.ContinueRequest("history", workspace.id)
+            onSent()
+            return
+        }
         sending = true
         sendError = null
         scope.launch {
@@ -403,6 +409,14 @@ fun ChatScreen(
 
     // The latest prompt pins over the chat once scrolled above it, unless the title only repeats
     // its start: that title opens a panel with the whole prompt instead, as on iOS.
+    LaunchedEffect(key, flatItems) {
+        val jump = fleet.responseJump?.takeIf { it.first == key } ?: return@LaunchedEffect
+        val index = flatItems.indexOfFirst { it is ChatListItem.TurnFooter && it.point?.through == jump.second }
+        if (index >= 0) {
+            fleet.responseJump = null
+            listState.scrollToItem(index)
+        }
+    }
     val latestPromptIndex = remember(flatItems) { flatItems.indexOfLast { it is ChatListItem.Prompt } }
     val latestPrompt = (flatItems.getOrNull(latestPromptIndex) as? ChatListItem.Prompt)?.text
     val promptAbove by remember(latestPromptIndex) {
@@ -630,7 +644,9 @@ fun ChatScreen(
 
                                     is ChatListItem.Tools -> ToolStepsCard(row.tools)
 
-                                    is ChatListItem.MarkdownRow -> MarkdownBlockItem(row.block, openChatLink, ComponentKey(key, row.id), settling = transcript.answering)
+                                    is ChatListItem.MarkdownRow -> ResponseActions(
+                                        row.point, key, transcript, false, { continuation = it },
+                                    ) { MarkdownBlockItem(row.block, openChatLink, ComponentKey(key, row.id), settling = transcript.answering) }
 
                                     is ChatListItem.BubbleRow -> BubbleEffectView(row.effect, row.blocks, openChatLink)
 
@@ -666,7 +682,9 @@ fun ChatScreen(
                                         }
                                     }
 
-                                    is ChatListItem.TurnFooter -> {
+                                    is ChatListItem.TurnFooter -> ResponseActions(
+                                        row.point, key, transcript, true, { continuation = it },
+                                    ) {
                                         Text(
                                             text = row.text,
                                             style = MaterialTheme.typography.labelSmall,
@@ -905,6 +923,12 @@ fun ChatScreen(
         ScreenEffectOverlay(effect = activeScreenEffect, onFinished = { activeScreenEffect = null })
     }
 
+    continuation?.let { request ->
+        if (workspace != null) ChatContinuations(
+            fleet, WorkspaceKey(key.device, workspace.id), key.pane, request,
+            onDismiss = { continuation = null },
+        ) { target, title -> if (target != key) onOpenRoute(AgentRoute.Chat(target, title)) }
+    }
     if (showSessionSheet && transcript != null) {
         SessionSettingsSheet(
             transcript = transcript,
@@ -914,6 +938,12 @@ fun ChatScreen(
             isFavorite = isFavorite,
             onToggleFavorite = { toggleFavorite() },
             onDismiss = { showSessionSheet = false },
+            onHistory = workspace?.let { ws ->
+                {
+                    showSessionSheet = false
+                    continuation = org.sheprd.model.ContinueRequest("history", ws.id)
+                }
+            },
             onCommand = { cmd -> scope.launch { fleet.sendChatCommand(key, cmd) } },
             nextAgent = nextAgents[key]?.waiting(transcript),
             onPickAgent = { agent -> fleet.agentPicks.pick(key, agent, transcript) },
