@@ -13,6 +13,7 @@ pub(crate) mod agents;
 mod api;
 mod assets;
 pub(crate) mod attention;
+mod bots;
 mod favorites;
 mod fleet;
 mod fragments;
@@ -340,6 +341,15 @@ pub(crate) fn router(state: Shared) -> Router {
         .route("/api/term/{pane}/action", post(terminal::action))
         .route("/api/term/{pane}/rename", post(terminal::rename))
         .route("/api/stream", get(stream::stream))
+        .route(
+            "/api/v2/bots",
+            post(bots::owner).layer(DefaultBodyLimit::max(32 * 1024)),
+        )
+        .route("/api/v2/bots/challenge", post(bots::challenge))
+        .route(
+            "/api/v2/bots/recipient",
+            post(bots::recipient).layer(DefaultBodyLimit::max(32 * 1024)),
+        )
         .route("/api/v2/agents", get(agents::list))
         .route(
             "/api/v2/agents/{agent}/install",

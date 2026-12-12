@@ -1097,6 +1097,12 @@ class FleetController(
         if (forceRefresh) client.refreshProviderUsage(bearer) else client.providerUsage(bearer)
     }
 
+    internal suspend fun bots(device: String, body: String): org.sheprd.remote.net.BotPage {
+        check(!DemoData.owns(device)) { "Bots need a connected computer." }
+        val (client, bearer) = sessionFor(device)
+        return client.bots(body, bearer)
+    }
+
     suspend fun loadComputerAgents(device: String): Result<org.sheprd.model.ManagedAgentsStatus> = runCatching {
         val (client, bearer) = sessionFor(device)
         client.computerAgents(bearer)

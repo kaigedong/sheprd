@@ -176,6 +176,7 @@ pub(crate) struct SheprdWindow {
     /// The picture and platform appearance `[backdrop]` asks for.
     pub(crate) backdrop: backdrop::State,
     pub(crate) bell: crate::bell::Bell,
+    pub(crate) bots: crate::bots::State,
     pub(crate) bounds: Bounds<Pixels>,
     /// Browser tabs this window shows, and its pages for them.
     pub(crate) browser: crate::browser::Browser,

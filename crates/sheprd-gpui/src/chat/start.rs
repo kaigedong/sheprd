@@ -353,7 +353,7 @@ impl SheprdWindow {
         }
     }
 
-    pub(super) fn chat_route(&self) -> Option<super::Route> {
+    pub(crate) fn chat_route(&self) -> Option<super::Route> {
         self.endpoints
             .get(self.selected_endpoint)
             .and_then(|endpoint| {

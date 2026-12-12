@@ -626,6 +626,7 @@ fun ChangesScreen(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ComputerDetailScreen(
+    onOpenChat: (PaneKey, String) -> Unit,
     fleet: FleetController,
     device: String,
     onBack: () -> Unit,
@@ -667,6 +668,7 @@ fun ComputerDetailScreen(
                 }
             }
             item { ComputerAddressesCard(fleet, machine) }
+            item { BotsEntry(fleet, device, onOpenChat) }
             item {
                 ComputerAgentsCard(
                     fleet = fleet,

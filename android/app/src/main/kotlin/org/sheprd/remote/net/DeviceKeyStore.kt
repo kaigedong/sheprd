@@ -56,6 +56,15 @@ class DeviceKey(
     companion object {
         private const val ANDROID_KEYSTORE = "AndroidKeyStore"
 
+        /** An app-specific key that never authorizes pairing or owner requests. */
+        @Synchronized
+        internal fun botKey(): DeviceKey {
+            val alias = "sheprd-bots-v1"
+            val store = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
+            return if (store.containsAlias(alias)) load(Computer.KeyKind.HARDWARE_KEYSTORE, alias)
+            else createKeystoreKey(alias, strongBox = false)
+        }
+
         fun create(): DeviceKey {
             val alias = "sheprd-device-${UUID.randomUUID()}"
             return try {

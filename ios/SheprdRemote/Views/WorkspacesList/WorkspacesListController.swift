@@ -344,6 +344,9 @@ final class WorkspacesListController: UIViewController, UITableViewDelegate {
 
     private func machineMenu(for data: MachineHeaderData) -> UIMenu {
         var topItems: [UIAction] = []
+        topItems.append(UIAction(title: "Bots", image: UIImage(systemName: "person.2")) { [weak self] _ in
+            self?.model.creating = .bots(device: data.device)
+        })
         if case .online = data.status {
             topItems.append(UIAction(
                 title: "New Chat…",

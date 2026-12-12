@@ -52,7 +52,6 @@ server = [
     "dep:tokio",
     "dep:tokio-rustls",
     "dep:tracing-subscriber",
-    "dep:ureq",
     "dep:x509-parser",
 ]
 
@@ -151,7 +150,7 @@ tokio          = { features = ["fs", "io-std", "io-util"], optional = true, work
 tokio-rustls   = { optional = true, workspace = true }
 # The daemon log: requests, refused handshakes, and errors phones report.
 tracing-subscriber = { features = ["fmt"], optional = true, workspace = true }
-ureq           = { optional = true, workspace = true }
+ureq.workspace = true
 x509-parser    = { optional = true, workspace = true }
 
 # The host name for the CA's name and `HOSTNAME.local`.

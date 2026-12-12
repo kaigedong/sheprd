@@ -25,6 +25,7 @@ mod aux_window;
 mod avatars;
 mod backdrop;
 mod bell;
+mod bots;
 mod browser;
 mod bundled;
 mod caffeine;

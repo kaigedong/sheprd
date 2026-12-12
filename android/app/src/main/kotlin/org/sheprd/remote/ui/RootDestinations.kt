@@ -223,6 +223,7 @@ internal fun DetailContent(
         )
 
         is DetailRoute.Computer -> ComputerDetailScreen(
+            onOpenChat = { k, t -> onPush(DetailRoute.Chat(k, t)) },
             fleet = fleet,
             device = route.device,
             onBack = onBack,

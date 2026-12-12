@@ -16,6 +16,7 @@ use tower::ServiceExt;
 mod apns_delivery;
 mod apps;
 mod attention;
+mod bot_access;
 mod browser_pages;
 mod changes;
 mod convert;

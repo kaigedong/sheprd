@@ -191,6 +191,7 @@ impl SheprdWindow {
             avatars: None,
             backdrop: Default::default(),
             bell: crate::bell::Bell::default(),
+            bots: Default::default(),
             bounds: Bounds::default(),
             browser,
             catalog,

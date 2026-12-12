@@ -10,6 +10,7 @@ sidebar-activity-issues = Issues
 sidebar-activity-tasks = Tasks
 sidebar-activity-security = Security
 sidebar-activity-automations = Automations
+sidebar-activity-bots = Bots
 sidebar-activity-ports = Ports
 sidebar-activity-usage = Usage
 sidebar-activity-traces = Traces

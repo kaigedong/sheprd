@@ -645,6 +645,7 @@ what Sheprd shows or keeps.
 | List the vulnerability reports outsiders filed and the open Dependabot alerts of your repositories, most severe first | `sheprd security --json` |
 | Show the user an alert's or a vulnerability report's page in Sheprd | `sheprd security open OWNER/NAME 42` or `... GHSA-xxxx-xxxx-xxxx` |
 | Ask the user to approve an automation script you wrote (the app shows its plan; the user approves) | `sheprd automation approve .herdr/automations/nightly.luau` |
+| Show personal bots, private chats and device invitations | `sheprd ui panel bots` |
 | Show the Automations section: every host's scripts and runs | `sheprd ui panel automations` |
 | Suggest the person a next step outside any chat, in the status bar's suggestions chip and their next Welcome back card (they take, hide, or dismiss it) | `sheprd suggest add "Review the deploy" --key deploy --reason "It finished" --prompt "Check the deploy logs"` or `--open usage`; `sheprd suggest` lists them |
 | Show the user one coordinator's sessions in the agents panel, or list the groups | `sheprd ui agent-group demo`, `sheprd ui agent-group` |

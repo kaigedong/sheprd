@@ -229,6 +229,7 @@ fn status_name(status: AgentStatus) -> &'static str {
 fn panel_id(panel: ActivityPanel) -> &'static str {
     match panel {
         ActivityPanel::Automations => "automations",
+        ActivityPanel::Bots => "bots",
         ActivityPanel::Issues => "issues",
         ActivityPanel::Library => "library",
         ActivityPanel::Memory => "memory",

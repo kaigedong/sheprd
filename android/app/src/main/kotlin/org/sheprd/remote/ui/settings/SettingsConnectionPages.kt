@@ -78,6 +78,7 @@ internal fun ComputersSettingsPage(
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
+        item(key = "shared-bots") { org.sheprd.remote.ui.workspaces.BotsEntry() }
         if (machines.isEmpty()) {
             item(key = "empty") {
                 EmptyStateView(

@@ -7,6 +7,7 @@ enum Creating: Identifiable, Hashable {
     /// A chat in a workspace of its own, in no project: on `device`'s
     /// home folder.
     case loose(device: String)
+    case bots(device: String)
     /// A workspace, on `device` when the person came from that computer,
     /// as a new worktree of the checkout in `folder` when they came from
     /// its repository, in that repository's Herdr `session` when its
@@ -19,6 +20,7 @@ enum Creating: Identifiable, Hashable {
     var id: String {
         switch self {
         case let .project(device): "project/\(device)"
+        case let .bots(device): "bots/\(device)"
         case let .loose(device): "loose/\(device)"
         case let .workspace(device, folder, session): "workspace/\(device ?? "")/\(folder ?? "")/\(session ?? "")"
         case let .chat(device, workspace, _, _): "chat/\(device)/\(workspace)"

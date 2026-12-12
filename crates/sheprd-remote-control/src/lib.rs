@@ -10,6 +10,7 @@ mod apns;
 pub mod app;
 #[cfg(feature = "server")]
 mod auth;
+pub mod bots;
 pub mod control;
 pub mod core_target;
 #[cfg(feature = "server")]

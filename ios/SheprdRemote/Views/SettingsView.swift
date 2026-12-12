@@ -47,6 +47,7 @@ struct SettingsView: View {
                 SettingsLink("Fleet", symbol: "point.3.connected.trianglepath.dotted", color: .indigo, value: fleetSummary, page: .fleet)
                 SettingsLink("Relays", symbol: "antenna.radiowaves.left.and.right", color: .teal,
                              value: "\(model.savedRelays.relays.count)", page: .relays)
+                NavigationLink { BotsView(device: nil) } label: { Label("Shared Bots", systemImage: "person.2") }
                 GitHubSettingsRow()
                 ProvidersSettingsRow()
             }
