@@ -6,6 +6,7 @@ import Testing
 @Suite struct CreateTests {
     @Test func newOptionsListAgentsAndOfferedFolders() throws {
         let options = try JSONDecoder().decode(NewOptions.self, from: WireTests.fixture("new"))
+        #expect(options.issueTasks == true)
         #expect(options.agents.first == AgentChoice(id: "antigravity", name: "Antigravity"))
         #expect(options.agents.contains(AgentChoice(id: "muse", name: "Muse Code")))
         #expect(options.roots.first?.path == "/Users/me/code")

@@ -149,6 +149,7 @@ class CoreModelFixtureTests {
     @Test
     fun decodesCreationFixturesAndEncodesDaemonFields() {
         val newOpts = SheprdJson.decodeFromString<NewOptions>(v2Fixture("new.json").readText())
+        assertTrue(newOpts.issueTasks)
         assertTrue(newOpts.agents.any { it.id == "claude" })
         assertEquals(listOf("/Users/me/code/herdr-gpui"), newOpts.recent)
         assertEquals(listOf("/Users/me/code"), newOpts.rootPaths)
