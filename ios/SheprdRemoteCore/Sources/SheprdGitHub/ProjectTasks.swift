@@ -24,6 +24,26 @@ public struct ProjectPage<Row: Sendable>: Sendable {
     public let organization: Bool
 }
 
+/// A completed page stays displayed across reconnects and navigation. Only an
+/// explicit request changes the cursor. Cancellation leaves the same page pending.
+public struct ProjectPageRequest: Sendable {
+    public private(set) var generation = 0
+    public private(set) var pending = true
+    public private(set) var after: String?
+
+    public init() {}
+
+    public mutating func request(after cursor: String?) {
+        generation += 1
+        after = cursor
+        pending = true
+    }
+
+    public mutating func finish(_ ticket: Int) {
+        if generation == ticket { pending = false }
+    }
+}
+
 public struct IssueProject: Hashable, Identifiable, Sendable {
     public struct Option: Hashable, Identifiable, Sendable {
         public let id: String

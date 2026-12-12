@@ -168,7 +168,7 @@ internal fun TabRootContent(
 
 @Composable
 internal fun DetailContent(
-    route: DetailRoute,
+    entry: DetailEntry,
     fleet: FleetController,
     activity: FragmentActivity?,
     showBack: Boolean,
@@ -177,7 +177,7 @@ internal fun DetailContent(
     onBack: () -> Unit,
     onPush: (DetailRoute) -> Unit,
 ) {
-    when (route) {
+    when (val route = entry.route) {
         is DetailRoute.Chat -> ChatScreen(
             fleet = fleet,
             key = route.key,
@@ -246,6 +246,7 @@ internal fun DetailContent(
         }
 
         DetailRoute.Projects -> ProjectsScreen(
+            pages = checkNotNull(entry.projectPages),
             fleet = fleet,
             onSettings = onGitHubSettings,
             onBack = onBack,

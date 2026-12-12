@@ -1063,10 +1063,17 @@ class FleetController(
         }
     }
 
-    internal suspend fun projectToken(): String {
+    // A rejected lease can be replaced on the next request. Never replay a write.
+    internal suspend fun <T> withProjectToken(operation: suspend (String) -> T): T {
         check(!networkUnavailable.value) { "Reconnect to GitHub." }
         check(!state.value.demoMode) { "GitHub Projects is unavailable in demo mode." }
-        return resolveGitHubToken("github.com")
+        val token = resolveGitHubToken("github.com")
+        return try {
+            operation(token)
+        } catch (e: org.sheprd.github.ProjectTasks.Unauthorized) {
+            githubAuth.evictLease("github.com", rejectedToken = token)
+            throw e
+        }
     }
 
     private suspend fun resolveGitHubToken(host: String): String =

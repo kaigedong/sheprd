@@ -135,9 +135,10 @@ class GitHubCoordinator(
     }
 
     /** Drops a cached lease (e.g., if GitHub rejected it with HTTP 401). */
-    fun evictLease(host: String) {
+    fun evictLease(host: String, rejectedToken: String? = null) {
         val key = host.trim().lowercase().ifEmpty { "github.com" }
         synchronized(leaseLock) {
+            if (rejectedToken != null && leases[key]?.token != rejectedToken) return
             leases.remove(key)
             if (_activeLease.value?.host.equals(key, ignoreCase = true)) {
                 _activeLease.value = null

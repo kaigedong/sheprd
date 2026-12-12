@@ -25,6 +25,22 @@ class ProjectTasksTests {
             .body(replies.removeFirst().toResponseBody()).build()
     }.build()).projects
 
+    @Test fun unauthorizedReadsAndWritesSignalLeaseEvictionWithoutReplay() = runBlocking {
+        var requests = 0
+        val rejected = GitHubClient(OkHttpClient.Builder().addInterceptor { chain ->
+            val viewer = ++requests == 2
+            Response.Builder().request(chain.request()).code(if (viewer) 200 else 401)
+                .protocol(Protocol.HTTP_1_1).message("Fixture")
+                .body("""{"data":{"viewer":{"login":"me"}}}""".toResponseBody()).build()
+        }.build()).projects
+        val read = runCatching { rejected.memberships("fixture", "I", "me") }
+        assertTrue(read.exceptionOrNull() is ProjectTasks.Unauthorized)
+        assertEquals(1, requests)
+        val write = runCatching { rejected.comment("fixture", "I", "me", "Hello") }
+        assertTrue(write.exceptionOrNull() is ProjectTasks.Unauthorized)
+        assertEquals(3, requests)
+    }
+
     @Test fun savedViewUsesOnlyItsProjectAndIgnoresLinkHost() = runBlocking {
         replies.add("""{"data":{"viewer":{"login":"me"},"repositoryOwner":{"__typename":"Organization","projectsV2":{"nodes":[{"id":"p","title":"Maps","number":7}]}}}}""")
         replies.add("""{"data":{"viewer":{"login":"me"},"node":{"views":{"nodes":[{"id":"v","name":"Mine","number":8}]}}}}""")

@@ -70,6 +70,21 @@ class CreationTracker(
 ) {
     private val _items = MutableStateFlow<List<PendingCreation>>(emptyList())
     val items: StateFlow<List<PendingCreation>> = _items.asStateFlow()
+    internal data class UnsentPrompt(val id: Long, val device: String, val name: String, val text: String)
+    private val _unsent = MutableStateFlow<List<UnsentPrompt>>(emptyList())
+    internal val unsent = _unsent.asStateFlow()
+
+    // No composer exists to hold this draft. Keep it beyond the lifetime of the toast.
+    private fun recoverPrompt(item: PendingCreation, created: Created) {
+        if (item.issue == null || item.request.opens == "shell" || created.prompted ||
+            created.pane != null || item.request.prompt.isBlank()) return
+        _unsent.update { it + UnsentPrompt(item.id, item.device, item.name, item.request.prompt) }
+    }
+
+    internal fun dismissPrompt(id: Long) {
+        _unsent.update { list -> list.filterNot { it.id == id } }
+    }
+
     private var nextId = 0L
     /** What each running creation does once it is made, by id. */
     private val whenMade = java.util.concurrent.ConcurrentHashMap<Long, () -> Unit>()
@@ -140,6 +155,7 @@ class CreationTracker(
                 outcome = CreationOutcome.Ready(created),
             )
         }
+        recoverPrompt(item, created)
         _items.update { it + item }
     }
 
@@ -170,6 +186,7 @@ class CreationTracker(
 
     /** Stops following every creation on a forgotten computer. */
     fun forget(device: String) {
+        _unsent.update { list -> list.filterNot { it.device == device } }
         _items.value.filter { it.device == device }.forEach { dismiss(it.id) }
     }
 
@@ -222,6 +239,8 @@ class CreationTracker(
             val created = status.created
             when {
                 status.step == "done" && created != null -> {
+                    if (_items.value.none { it.id == id }) return
+                    recoverPrompt(item, created)
                     // Ready with no auto-dismiss yet: the screen decides whether it opens now.
                     whenMade.remove(id)?.invoke()
                     update(id) { it.copy(step = status.step, waiting = false, outcome = CreationOutcome.Ready(created)) }

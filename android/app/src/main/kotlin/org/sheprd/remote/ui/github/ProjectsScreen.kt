@@ -31,6 +31,7 @@ internal fun ProjectItemLabel(title: String, metadata: String) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ProjectsScreen(
+    pages: ProjectPages,
     fleet: FleetController,
     onBack: () -> Unit,
     onSettings: () -> Unit,
@@ -41,25 +42,42 @@ internal fun ProjectsScreen(
     val account by remember(fleet) { fleet.settings.map { it.githubLogin }.distinctUntilChanged() }
         .collectAsState(initial = fleet.settings.value.githubLogin)
     val lease by fleet.githubAuth.activeLease.collectAsState()
-    val auth = account.ifBlank { lease?.login.orEmpty() }
-    var owner by rememberSaveable(auth) { mutableStateOf("") }
-    var input by rememberSaveable(auth) { mutableStateOf("") }
-    var login by rememberSaveable(auth) { mutableStateOf<String?>(null) }
-    var organization by rememberSaveable(auth) { mutableStateOf(false) }
-    var project by rememberSaveable(auth) { mutableStateOf<ProjectChoice?>(null) }
-    var view by rememberSaveable(auth) { mutableStateOf<ProjectChoice?>(null) }
-    var query by rememberSaveable(auth) { mutableStateOf("") }
-    var choices by remember(auth) { mutableStateOf(emptyList<ProjectChoice>()) }
-    var rows by remember(auth) { mutableStateOf(emptyList<ProjectTask>()) }
-    var after by remember(auth) { mutableStateOf<String?>(null) }
-    var next by remember(auth) { mutableStateOf<String?>(null) }
-    var error by remember(auth) { mutableStateOf<String?>(null) }
-    var lastRead by remember(auth) { mutableStateOf<String?>(null) }
-    var loading by remember(auth) { mutableStateOf(true) }
-    var generation by remember(auth) { mutableIntStateOf(0) }
+    val auth = account.ifBlank { lease?.takeIf { it.host.equals("github.com", ignoreCase = true) }?.login.orEmpty() }
+    key(auth) {
+        ProjectList(fleet, pages.forAccount(auth), offline, onBack, onSettings, onIssue, onPull)
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ProjectList(
+    fleet: FleetController,
+    results: ProjectResults,
+    offline: Boolean,
+    onBack: () -> Unit,
+    onSettings: () -> Unit,
+    onIssue: (GitHubIssueSummary) -> Unit,
+    onPull: (GitHubPullSummary) -> Unit,
+) {
+    var owner by rememberSaveable { mutableStateOf("") }
+    var input by rememberSaveable { mutableStateOf("") }
+    var login by rememberSaveable { mutableStateOf<String?>(null) }
+    var organization by rememberSaveable { mutableStateOf(false) }
+    var project by rememberSaveable { mutableStateOf<ProjectChoice?>(null) }
+    var view by rememberSaveable { mutableStateOf<ProjectChoice?>(null) }
+    var query by rememberSaveable { mutableStateOf("") }
+    var choices by results.choices
+    var rows by results.rows
+    var after by results.after
+    var next by results.next
+    var error by results.error
+    var lastRead by results.lastRead
+    var pending by results.pending
+    var generation by results.generation
+    val loading = pending && !offline
     fun load(cursor: String? = null) {
         after = cursor
-        loading = true
+        pending = true
         error = null
         generation++
     }
@@ -73,25 +91,22 @@ internal fun ProjectsScreen(
         lastRead = null
         load()
     }
-    LaunchedEffect(auth, generation, offline) {
-        if (offline) {
-            loading = false
-            return@LaunchedEffect
-        }
-        loading = true
+    LaunchedEffect(results, generation, offline) {
+        if (offline || !pending) return@LaunchedEffect
         val request = generation
         val projectAtStart = project
         val viewAtStart = view
         val reader = fleet.github.projects
         try {
-            val token = fleet.projectToken()
             if (projectAtStart != null && viewAtStart != null) {
-                val page = reader.items(token, owner, organization, projectAtStart, viewAtStart, after, checkNotNull(login))
+                val page = fleet.withProjectToken { token ->
+                    reader.items(token, owner, organization, projectAtStart, viewAtStart, after, checkNotNull(login))
+                }
                 if (generation != request) return@LaunchedEffect
                 rows = ((if (after == null) emptyList() else rows) + page.rows).distinctBy { it.id }
                 next = page.after
             } else {
-                val page = reader.choices(token, owner, projectAtStart?.id, after, login)
+                val page = fleet.withProjectToken { reader.choices(it, owner, projectAtStart?.id, after, login) }
                 if (generation != request) return@LaunchedEffect
                 login = page.login
                 if (projectAtStart == null) organization = page.organization
@@ -103,9 +118,8 @@ internal fun ProjectsScreen(
             throw e
         } catch (_: Exception) {
             if (generation == request) error = "Check your GitHub sign-in, owner, Projects access and connection."
-        } finally {
-            if (generation == request) loading = false
         }
+        if (generation == request) pending = false
     }
     val groups = remember(rows, query) {
         val words = query.trim().split(Regex("\\s+"))

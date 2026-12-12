@@ -103,6 +103,7 @@ class ProjectTasks internal constructor(http: OkHttpClient) {
         val request = req.newBuilder().header("Authorization", "Bearer $token")
             .header("Accept", "application/vnd.github+json").build()
         client.newCall(request).execute().use { res ->
+            if (res.code == 401) throw Unauthorized()
             check(res.isSuccessful) { "GitHub (${res.code}). Check access or retry later." }
             val input = checkNotNull(res.body).source()
             check(!input.request(2_097_153)) { "GitHub response too large." }
@@ -185,6 +186,7 @@ class ProjectTasks internal constructor(http: OkHttpClient) {
         check(result.obj("addComment").obj("commentEdge").obj("node").text("id").isNotEmpty())
     }
 
+    class Unauthorized : Exception("GitHub (401). Check your sign-in.")
     class Changed : Exception("Project changed. Refresh and review its current status.")
 
     companion object {

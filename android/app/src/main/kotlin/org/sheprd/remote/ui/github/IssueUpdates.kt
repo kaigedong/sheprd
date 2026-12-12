@@ -43,7 +43,7 @@ internal fun rememberIssueUpdates(
         }
         loading = true
         try {
-            memberships = api.memberships(fleet.projectToken(), issue, login)
+            memberships = fleet.withProjectToken { api.memberships(it, issue, login) }
             problem = null
         } catch (e: CancellationException) {
             throw e
@@ -66,7 +66,7 @@ internal fun rememberIssueUpdates(
                     writing = true
                     scope.launch {
                         try {
-                            api.setStatus(fleet.projectToken(), issue, login, item, option)
+                            fleet.withProjectToken { api.setStatus(it, issue, login, item, option) }
                             reload++
                         } catch (e: CancellationException) {
                             throw e
@@ -109,7 +109,7 @@ internal fun rememberIssueUpdates(
                 posted = false
                 scope.launch {
                     try {
-                        api.comment(fleet.projectToken(), issue, login, draft)
+                        fleet.withProjectToken { api.comment(it, issue, login, draft) }
                         draft = ""
                         composing = false
                         posted = true

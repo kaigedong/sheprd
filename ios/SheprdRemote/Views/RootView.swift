@@ -248,6 +248,19 @@ struct RootView: View {
             } message: {
                 Text(model.notice ?? "")
             }
+            .alert(item: Binding(get: {
+                accountCovers || model.notice != nil || LockState.shared.hidesNames ? nil : model.unsentIssuePrompts.first
+            }, set: { _ in })) { prompt in
+                Alert(title: Text("First prompt not sent"),
+                      message: Text(verbatim: "Open a chat in \(prompt.name) and check before sending.\n\n\(prompt.text)"),
+                      primaryButton: .default(Text("Copy Prompt")) {
+                          UIPasteboard.general.string = prompt.text
+                          model.unsentIssuePrompts.removeAll { $0.id == prompt.id }
+                      },
+                      secondaryButton: .cancel(Text("Dismiss")) {
+                          model.unsentIssuePrompts.removeAll { $0.id == prompt.id }
+                      })
+            }
             // A panel's sheet presents it over itself, as here it would be
             // behind it.
             .sheet(item: Binding(get: { window.panelOpen ? nil : model.creating }, set: { model.creating = $0 })) {

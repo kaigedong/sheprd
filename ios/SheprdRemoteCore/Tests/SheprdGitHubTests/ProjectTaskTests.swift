@@ -10,6 +10,24 @@ struct ProjectTaskTests {
         GitHubResponse(status: 200, body: Data(body.utf8))
     }
 
+    @Test func returningOrReconnectingDoesNotRequestPageOne() {
+        var page = ProjectPageRequest()
+        #expect(page.pending)
+        page.finish(page.generation)
+        #expect(!page.pending)
+        let first = page.generation
+        page.request(after: "more")
+        page.finish(first)
+        #expect(page.pending)
+        #expect(page.after == "more")
+        page.finish(page.generation)
+        #expect(!page.pending)
+        #expect(page.after == "more")
+        page.request(after: nil)
+        #expect(page.pending)
+        #expect(page.after == nil)
+    }
+
     @Test func pagesUseSavedViewAndNeverForwardAuthorizationToALinkHost() async throws {
         let page = GitHubResponse(status: 200, headers: ["Link": #"<https://other.invalid/path?after=abc%2F123>; rel="next""#],
                                   body: Data(#"[{"node_id":"row"}]"#.utf8))

@@ -22,12 +22,15 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.rounded.Forum
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
@@ -40,6 +43,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -260,9 +264,9 @@ fun RootScreen(
                     org.sheprd.remote.ui.chat.ChatDrafts.update(key) { draft ->
                         if (draft.isEmpty) draft.copy(text = item.request.prompt) else draft
                     }
-                }
-                scope.launch {
-                    snackbar.showSnackbar("Worktree created. Check the chat before sending the first prompt.")
+                    scope.launch {
+                        snackbar.showSnackbar("Worktree created. Check the chat before sending the first prompt.")
+                    }
                 }
             }
             if (task != null && workspace != null) {
@@ -384,6 +388,29 @@ fun RootScreen(
         return
     }
 
+    val unsent by fleet.creations.unsent.collectAsState()
+    unsent.firstOrNull()?.let { prompt ->
+        val context = LocalContext.current
+        AlertDialog(
+            onDismissRequest = {},
+            title = { Text("First prompt not sent") },
+            text = {
+                Text("Open a chat in " + prompt.name + " and check before sending.\n\n" + prompt.text,
+                    Modifier.verticalScroll(rememberScrollState()))
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val clipboard = context.getSystemService(android.content.ClipboardManager::class.java)
+                    clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("First prompt", prompt.text))
+                    if (clipboard != null) fleet.creations.dismissPrompt(prompt.id)
+                }) { Text("Copy prompt") }
+            },
+            dismissButton = {
+                TextButton(onClick = { fleet.creations.dismissPrompt(prompt.id) }) { Text("Dismiss") }
+            },
+        )
+    }
+
     // Lowest priority: the stack and the screens' own handlers come first. A tab
     // other than Home goes to Home before Back leaves the app.
     BackHandler(enabled = nav.entries.isEmpty() && nav.tab != RootTab.HOME) { nav.back() }
@@ -458,7 +485,7 @@ fun RootScreen(
         @Composable
         fun Detail(entry: DetailEntry, showBack: Boolean) {
             DetailContent(
-                route = entry.route,
+                entry = entry,
                 fleet = fleet,
                 activity = activity,
                 showBack = showBack,

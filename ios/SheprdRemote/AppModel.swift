@@ -170,6 +170,7 @@ final class AppModel {
     var notice: String?
     /// New workspaces computers are making in the background.
     var creations: [PendingCreation] = []
+    var unsentIssuePrompts: [UnsentIssuePrompt] = []
     var issueLinks: [WorkspaceKey: IssueRoute] = [:]
     /// Counts every move between screens, so a workspace made in the
     /// background knows whether the person moved since asking. Nothing

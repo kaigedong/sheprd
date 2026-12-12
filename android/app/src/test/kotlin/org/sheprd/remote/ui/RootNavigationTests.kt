@@ -22,6 +22,32 @@ class RootNavigationTests {
         return RootNavigation.Saver.restore(saved)!!
     }
 
+    @Test fun projectResultsSurviveBackButStayOutOfSavedStateAndOtherAccounts() {
+        val nav = RootNavigation()
+        nav.push(DetailRoute.Projects)
+        val results = nav.entries.single().projectPages!!.forAccount("me")
+        val row = org.sheprd.github.ProjectTask("id", "Ready", "Map", "luma/atlas")
+        results.rows.value = listOf(row)
+        results.next.value = "page3"
+        results.after.value = "page2"
+        results.pending.value = false
+        results.lastRead.value = "10:30"
+        nav.push(chat)
+        assertTrue(nav.back())
+        val pages = nav.entries.single().projectPages!!
+        val restored = pages.forAccount("me")
+        assertEquals(listOf(row), restored.rows.value)
+        assertEquals("page2", restored.after.value)
+        assertEquals("page3", restored.next.value)
+        assertEquals("10:30", restored.lastRead.value)
+        assertFalse(restored.pending.value)
+        assertTrue(nav.roundTrip().entries.single().projectPages!!.forAccount("me").rows.value.isEmpty())
+        val rejected = pages.forAccount("")
+        assertTrue(rejected.rows.value.isEmpty())
+        assertFalse(rejected.pending.value)
+        assertTrue(pages.forAccount("different").pending.value)
+    }
+
     @Test
     fun `back pops pushed screens one at a time, then leaves the app from Home`() {
         val nav = RootNavigation()

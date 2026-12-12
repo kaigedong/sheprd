@@ -55,8 +55,7 @@ private struct ProjectsScreen: View {
     @State private var next: String?
     @State private var busy = false
     @State private var error: String?
-    @State private var generation = 0
-    @State private var after: String?
+    @State private var pageRequest = ProjectPageRequest()
     @State private var lastRead: Date?
 
     private var shown: [ProjectTask] {
@@ -92,11 +91,11 @@ private struct ProjectsScreen: View {
                 } else if let project {
                     Button { reset(nil, nil) } label: {
                         Label(project.title, systemImage: "rectangle.split.3x1")
-                    }
+                    }.disabled(model.networkUnavailable)
                     if let view {
                         Button { reset(project, nil) } label: {
                             Label(view.title, systemImage: "list.bullet")
-                        }
+                        }.disabled(model.networkUnavailable)
                         TextField("Search loaded items", text: $query).autocorrectionDisabled()
                     }
                 }
@@ -104,7 +103,7 @@ private struct ProjectsScreen: View {
             if let error {
                 Section {
                     Text(error)
-                    Button("Retry") { request(after) }.disabled(model.networkUnavailable)
+                    Button("Retry") { request(pageRequest.after) }.disabled(model.networkUnavailable)
                     NavigationLink("GitHub Settings") { GitHubSettingsView() }
                 }
             }
@@ -152,9 +151,9 @@ private struct ProjectsScreen: View {
         .navigationTitle("Projects")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { Button("Refresh", systemImage: "arrow.clockwise") { request(nil) }.disabled(model.networkUnavailable || busy) }
-        .task(id: model.networkUnavailable ? -1 : generation) {
+        .task(id: model.networkUnavailable ? -1 : pageRequest.generation) {
             guard !model.networkUnavailable else { busy = false; return }
-            if !busy && error == nil { after = nil }
+            guard pageRequest.pending else { return }
             await load()
         }
         .onChange(of: GitHubDirect.shared.ownLogin) { _, _ in
@@ -186,7 +185,6 @@ private struct ProjectsScreen: View {
     }
 
     private func reset(_ project: ProjectChoice?, _ view: ProjectChoice?) {
-        guard !model.networkUnavailable else { return }
         self.project = project
         self.view = view
         choices = []
@@ -198,26 +196,31 @@ private struct ProjectsScreen: View {
     }
 
     private func request(_ cursor: String?) {
-        guard !model.networkUnavailable else { return }
-        after = cursor
-        busy = true
-        generation += 1
+        pageRequest.request(after: cursor)
+        busy = !model.networkUnavailable
+        error = nil
     }
 
     private func load() async {
         #if DEBUG
         if GitHubSample.enabled { error = "Projects are unavailable in demo mode."; busy = false; return }
         #endif
-        let ticket = generation
+        let ticket = pageRequest.generation
+        let after = pageRequest.after
         busy = true
         error = nil
-        defer { if generation == ticket { busy = false } }
+        defer {
+            if !Task.isCancelled, pageRequest.generation == ticket {
+                pageRequest.finish(ticket)
+                busy = false
+            }
+        }
         let source = model.fleet.gitHubLenders
         do {
             if let project, let view, let login {
                 let page = try await GitHubReads.reader.projectTasks(owner: owner, organization: organization,
                     project: project, view: view, after: after, login: login, source: source)
-                guard !Task.isCancelled, generation == ticket else { return }
+                guard !Task.isCancelled, pageRequest.generation == ticket else { return }
                 var kept = after == nil ? [] : rows
                 var seen = Set(kept.map(\.id))
                 kept += page.rows.filter { seen.insert($0.id).inserted }
@@ -226,7 +229,7 @@ private struct ProjectsScreen: View {
             } else {
                 let page = try await GitHubReads.reader.projectChoices(owner: owner, project: project?.id, after: after,
                                                                          login: login, source: source)
-                guard !Task.isCancelled, generation == ticket else { return }
+                guard !Task.isCancelled, pageRequest.generation == ticket else { return }
                 if project == nil { organization = page.organization }
                 login = page.login
                 var kept = after == nil ? [] : choices
@@ -237,7 +240,7 @@ private struct ProjectsScreen: View {
             }
             lastRead = .now
         } catch {
-            guard !Task.isCancelled, generation == ticket else { return }
+            guard !Task.isCancelled, pageRequest.generation == ticket else { return }
             self.error = error.localizedDescription
         }
     }

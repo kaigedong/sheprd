@@ -2,6 +2,13 @@ import Foundation
 import SheprdRemoteCore
 import SwiftUI
 
+/// Survives dismissal of the creation toast when there is no pane to hold a draft.
+struct UnsentIssuePrompt: Identifiable {
+    let id: UUID
+    let name: String
+    let text: String
+}
+
 /// A new workspace its computer is making in the background
 /// (`POST /api/v2/creations`): the form closes as soon as the computer
 /// accepts it, and `CreationToast` follows each step until it is ready.
@@ -236,6 +243,11 @@ extension AppModel {
         if let choices = item.choices { remember(choices, asked: item.started) }
         noteAsked(created, of: item.request, device: item.device)
         if let issue = item.issue { rememberIssue(issue, created: created, device: item.device) }
+        let recover = item.issue != nil && created.pane == nil && !created.prompted
+            && item.request.opens != .shell && !item.request.prompt.isEmpty
+        if recover {
+            unsentIssuePrompts.append(UnsentIssuePrompt(id: id, name: item.name, text: item.request.prompt))
+        }
         guard !item.closed else { return dismissCreation(id) }
         if item.openAutomatically, navigations == item.navigations {
             dismissCreation(id)
@@ -246,7 +258,11 @@ extension AppModel {
         // and the person still hears what did not go.
         if item.request.opens != .shell {
             recentAgent = item.request.agent
-            settle(created, prompt: item.request.prompt, pictures: item.pictures, start: item.request.start, device: item.device)
+            if recover {
+                if let problem = startProblem(created, start: item.request.start, device: item.device) { notice = problem }
+            } else {
+                settle(created, prompt: item.request.prompt, pictures: item.pictures, start: item.request.start, device: item.device)
+            }
         }
         update(id) { $0.outcome = .ready(created) }
         Task {
@@ -260,7 +276,9 @@ extension AppModel {
     private func open(_ created: Created, of item: PendingCreation, settled: Bool = false) {
         if item.issue != nil, created.pane == nil, let workspace = created.workspace {
             pendingWorkspace = WorkspaceKey(device: item.device, workspace: workspace)
-            notice = "Worktree created. Open a chat there to continue."
+            if !unsentIssuePrompts.contains(where: { $0.id == item.id }) {
+                notice = "Worktree created. Open a chat there to continue."
+            }
             return
         }
         if item.request.opens == .shell {
