@@ -327,8 +327,8 @@ impl SheprdWindow {
                             page.inputs[MESSAGE].update(cx, |v, cx| v.clear(cx));
                         }
                         if switching || action == Action::Invite {
-                            for i in PERSON..=BRIEF {
-                                page.inputs[i].update(cx, |v, cx| v.clear(cx));
+                            for input in &page.inputs[PERSON..=BRIEF] {
+                                input.update(cx, |v, cx| v.clear(cx));
                             }
                             page.inviting = false;
                         }
