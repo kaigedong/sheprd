@@ -7,6 +7,8 @@ changelog-changed = Changed
 changelog-fixed = Fixed
 changelog-security = Security
 
+# One entry for all beta builds since the last stable release.
+changelog-recent = Recent
 # $when is how long ago the release came out ("2 hours ago").
 changelog-beta = Beta, { $when }
 changelog-stable = Stable, { $when }

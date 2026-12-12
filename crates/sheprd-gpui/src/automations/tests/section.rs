@@ -71,7 +71,8 @@ fn hosts_show_a_card_each_with_a_row_per_script(cx: &mut gpui::TestAppContext) {
     let second = cx.debug_bounds("automations-host-1").unwrap();
     assert!(first.top() >= header.bottom());
     assert!(second.top() > first.bottom());
-    assert!(cx.debug_bounds("automations-meter").is_some());
+    assert!(cx.debug_bounds("automations-meter-0").is_some());
+    assert!(cx.debug_bounds("automations-cap-0").is_some());
     // The host without the program offers to enable it; this one does not.
     assert!(cx.debug_bounds("automations-enable-1").is_some());
     assert!(cx.debug_bounds("automations-enable-0").is_none());

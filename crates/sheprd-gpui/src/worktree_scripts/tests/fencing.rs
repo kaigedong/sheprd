@@ -12,6 +12,7 @@ fn a_trusted_read_cannot_start_after_the_selection_changes(cx: &mut gpui::TestAp
             launch.workspace = "space-1".into();
             cx.default_global::<Trust>().grant(launch.grant(&config));
             view.worktree_script = Some(Job {
+                tracked: None,
                 launch,
                 step: Step::Reading,
                 cancel: Arc::new(AtomicBool::new(false)),

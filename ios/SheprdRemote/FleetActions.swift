@@ -126,10 +126,10 @@ extension Fleet {
     }
 
     /// The relay a new share of `key`'s chat would use, and its shares.
-    func shareOverview(_ key: PaneKey) async throws -> SessionShare.Overview {
+    func shareOverview(_ key: PaneKey, relay: String?) async throws -> SessionShare.Overview {
         let pane = key.pane
         return try await call(key.device) { client, token in
-            try await client.shareOverview(pane: pane, bearer: token)
+            try await client.shareOverview(pane: pane, relay: relay, bearer: token)
         }
     }
 

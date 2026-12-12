@@ -392,6 +392,13 @@ final class ShortcutStore {
     /// reserved entries such as the issue prompt template.
     var visible: [TextShortcut] { TextShortcuts.visible(shortcuts) }
 
+    /// The shortcuts the composer offers, and a suggested next message
+    /// (`::next shortcut:ID`) may name: the visible ones worth sending.
+    var offered: [TextShortcut] { visible.filter(\.isUsable) }
+
+    /// What a prompt tells the agent of the shortcuts it may suggest.
+    var hints: [ShortcutHint] { ShortcutHint.hints(for: offered) }
+
     /// The issue prompt template the person set, or `nil` for the default.
     var customIssuePrompt: String? { TextShortcuts.customIssuePrompt(in: shortcuts) }
 

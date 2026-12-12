@@ -248,10 +248,10 @@ fn static_snapshot_mode_respects_relay_limits_allows_shorter_times_and_deletes(
     });
 
     // Owner picks a shorter duration (15 min) and creates the static snapshot.
-    view.update(cx, |view, cx| {
-        view.pick_share_lifetime(Some(15 * 60), cx);
-        view.create_share_link(cx);
-    });
+    view.update(cx, |view, cx| view.pick_share_lifetime(Some(15 * 60), cx));
+    // The card shows the new expiry, so Create waits for its redraw.
+    cx.run_until_parked();
+    view.update(cx, |view, cx| view.create_share_link(cx));
     cx.run_until_parked();
     let share_id = view.read_with(cx, |view, cx| {
         let dialog = view.menu.remote_share.as_ref().unwrap();

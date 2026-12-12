@@ -406,7 +406,7 @@ impl SheprdWindow {
                 Flash::success(fl!("agent-notes-sent-waiting")),
                 Delivered::Agent,
             )
-        } else if self.prompt_chat(&target, &text) {
+        } else if self.prompt_chat(&target, &text, cx) {
             drop(pending);
             (Flash::success(fl!("agent-notes-sent")), Delivered::Agent)
         } else if let Some((agent, backend)) = self.core_agent(&target).and_then(|agent| {
@@ -476,7 +476,7 @@ impl SheprdWindow {
     /// depends on what Herdr sees in the chat's terminal. `false` when this
     /// window has no such chat there, including one that only observes an
     /// agent's own terminal, which is typed into as before.
-    fn prompt_chat(&mut self, target: &FeedbackKey, text: &str) -> bool {
+    fn prompt_chat(&mut self, target: &FeedbackKey, text: &str, cx: &App) -> bool {
         use crate::chat::Surface;
         use sheprd_chat_protocol::{Command, MAX_PROMPT_SIZE};
         if text.len() > MAX_PROMPT_SIZE {
@@ -494,7 +494,7 @@ impl SheprdWindow {
         if !ours || chat.target.existing.is_some() {
             return false;
         }
-        let origin = Some(chat.target.origin());
+        let origin = Some(chat.target.origin(cx));
         match chat.send(Command::Prompt {
             attachments: Vec::new(),
             origin,

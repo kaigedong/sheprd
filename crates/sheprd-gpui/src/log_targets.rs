@@ -33,6 +33,7 @@ pub(crate) const LOG_TARGETS: &[&str] = &[
     "sheprd_review",
     "sheprd_rex",
     "sheprd_session",
+    "sheprd_t3",
     "sheprd_terminal",
     "sheprd_tmux",
     "sheprd_traces",

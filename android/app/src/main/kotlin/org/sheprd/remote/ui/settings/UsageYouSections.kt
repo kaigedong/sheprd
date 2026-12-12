@@ -112,7 +112,8 @@ internal fun YouPromptsCard(summary: YouSummary) {
     UsageCard("Your prompts") {
         StatPairs(
             listOf(
-                "Words per prompt" to YouFormat.count(summary.medianWords),
+                // A sum of computers only estimates it from each one's median.
+                "Words per prompt" to (if (summary.medianIsEstimate) "~" else "") + YouFormat.count(summary.medianWords),
                 "Words written" to YouFormat.count(totals.words),
                 "From the phone" to YouFormat.count(totals.phonePrompts),
                 "With an image" to YouFormat.count(totals.imagePrompts),

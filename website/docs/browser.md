@@ -73,7 +73,7 @@ A local page can queue a result for its agent, such as the mockup variant you pi
 - Files are never cached, so `sheprd browser reload` shows an edited file.
 - A Markdown file (`.md`, `.markdown`) opens rendered. Its scripts never run.
 
-Local pages can load a small kit at `/.herdr/kit.css` and `/.herdr/kit.js` for interactive explainers and mockups, and `/.herdr/theme.css` for the window's theme colors. `sheprd browser example` prints a complete page built on it.
+Local pages can load a small kit at `/.sheprd/kit.css` and `/.sheprd/kit.js` for interactive explainers and mockups, and `/.sheprd/theme.css` for the window's theme colors. `sheprd browser example` prints a complete page built on it.
 
 ## Letting agents open pages
 

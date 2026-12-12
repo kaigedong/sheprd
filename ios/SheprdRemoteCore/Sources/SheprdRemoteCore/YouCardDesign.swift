@@ -3,13 +3,11 @@ import Foundation
 /// The looks of the You share card, as `GET /api/v2/usage/you/card`
 /// takes them in `design`. An older computer ignores the parameter and
 /// draws Classic.
-public enum YouCardDesign: String, CaseIterable, Codable, Identifiable, Sendable {
+public enum YouCardDesign: String, ShareCardDesign {
     case classic
     case receipt
     case story
     case grid
-
-    public var id: String { rawValue }
 
     /// The design a person sees first, before picking one.
     public static let preferred: YouCardDesign = .classic
@@ -42,17 +40,6 @@ public enum YouCardDesign: String, CaseIterable, Codable, Identifiable, Sendable
         }
     }
 
-    /// Width over height, for a placeholder while the card is read.
-    public var aspectRatio: Double {
-        let size = pixelSize
-        return Double(size.width) / Double(size.height)
-    }
-
     /// The bundled sample card's resource name, for demo computers.
     public var demoResource: String { "you-card-demo-\(rawValue)" }
-
-    /// The design stored under `raw`, else the preferred one.
-    public static func stored(_ raw: String?) -> YouCardDesign {
-        raw.flatMap(YouCardDesign.init(rawValue:)) ?? preferred
-    }
 }

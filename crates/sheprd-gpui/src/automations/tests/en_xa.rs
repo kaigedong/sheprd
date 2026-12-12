@@ -26,6 +26,8 @@ fn data() -> Vec<String> {
         "cleanup",
         "daily at 03:00",
         "/repo",
+        // The header names the repository automations run on.
+        "repo",
         "pull main",
         "just ci",
         "Changed by git pull",
@@ -147,9 +149,7 @@ fn automations_show_only_messages_and_what_hosts_report() {
             cx.notify();
         });
         section::draw(cx);
-        let mut sample_data = data.clone();
-        sample_data.push("repo".to_owned());
-        assert_translated("samples", &facts(recorder.take()), &sample_data);
+        assert_translated("samples", &facts(recorder.take()), &data);
 
         view.update(cx, |view, cx| {
             view.automations.mode = super::super::Mode::Hosts;

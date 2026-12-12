@@ -318,3 +318,33 @@ fn agent_text_is_cut_at_a_sentence_end() {
     let cut = sentences(&long);
     assert!(cut.ends_with("word\u{2026}"), "{cut}");
 }
+
+#[test]
+fn a_suggested_shortcut_becomes_its_text_or_goes() {
+    use crate::control::shortcuts::{TextShortcut, TextShortcuts};
+    let shortcut = |id: &str, text: String| TextShortcut {
+        id: id.into(),
+        title: "Title".into(),
+        text,
+        uses: 0,
+        pinned: false,
+    };
+    let shortcuts = TextShortcuts::new(
+        [
+            shortcut("ship", "  Commit and open a PR\n".into()),
+            shortcut("long", "x".repeat(500)),
+        ],
+        1,
+    );
+    let alert = Notification {
+        next: vec![
+            "shortcut:ship".into(),
+            "Run it".into(),
+            "shortcut:long".into(),
+            "shortcut:gone".into(),
+        ],
+        ..Notification::new(&CHAT, Kind::TurnEnded, "done".into(), String::new())
+    }
+    .with_shortcuts(&shortcuts);
+    assert_eq!(alert.next, ["Commit and open a PR", "Run it"]);
+}

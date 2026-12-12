@@ -238,6 +238,25 @@ impl Bundle {
                 )
             }
         };
+        // Older Linux installs also have a seed but no setup-guide marker.
+        // Ready images carry the desktop marker across clones.
+        let guide = if guest.os == metadata::GuestOs::Linux
+            && matches!(
+                &boot,
+                BootFiles::LinuxEfi {
+                    seed_iso: Some(_),
+                    ..
+                } | BootFiles::Kvm {
+                    seed_iso: Some(_),
+                    ..
+                }
+            )
+            && !folder.join(store::READY).is_file()
+        {
+            Some(Opening::Shown)
+        } else {
+            guide
+        };
         Ok(Self {
             guest,
             boot,

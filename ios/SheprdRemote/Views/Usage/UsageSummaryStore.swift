@@ -1,6 +1,12 @@
 import Foundation
 import SheprdRemoteCore
 
+extension Fleet {
+    func connectionID(for device: String) -> UUID? {
+        machines.first { $0.id == device }?.connectionID
+    }
+}
+
 /// Token usage summaries read from each computer, kept per computer, range,
 /// and machine so a range picked again shows at once and the Usage screen
 /// keeps what it read while it reads again.
@@ -18,8 +24,11 @@ final class UsageSummaryStore {
 
     struct Entry {
         var summary: UsageSummary?
-        var error: String?
-        var loading = false
+        fileprivate var failure: String?
+        var error: String? { loading ? nil : failure }
+        fileprivate var request: Task<UsageSummary?, Error>?
+        fileprivate var connection: UUID?
+        var loading: Bool { request != nil }
         /// When the last read of it finished, successful or not.
         var readAt: Date?
     }
@@ -30,10 +39,9 @@ final class UsageSummaryStore {
 
     /// Whether `key` needs reading: never read, failed, or read more than
     /// `freshFor` ago.
-    func needsRead(_ key: Key, at now: Date = .now) -> Bool {
+    private func needsRead(_ key: Key, at now: Date = .now) -> Bool {
         guard let entry = entries[key] else { return true }
-        if entry.loading { return false }
-        guard entry.summary != nil, entry.error == nil, let readAt = entry.readAt else { return true }
+        guard entry.summary != nil, entry.failure == nil, let readAt = entry.readAt else { return true }
         return now.timeIntervalSince(readAt) >= Self.freshFor
     }
 
@@ -44,41 +52,67 @@ final class UsageSummaryStore {
     /// the machine picker keeps them while one is picked.
     private(set) var machines: [String: [UsageMachine]] = [:]
 
-    /// Reads `key` unless a read of it is already under way. Marks it
-    /// loading at once so the screen can show progress before any answer.
-    func load(_ key: Key, model: AppModel) async {
-        guard entries[key]?.loading != true else { return }
-        entries[key, default: Entry()].loading = true
-        let offsetMinutes = TimeZone.current.secondsFromGMT() / 60
-        var entry = entries[key] ?? Entry()
-        entry.loading = false
-        if DemoFleet.owns(key.device) {
-            entry.summary = DemoData.usageSummary(
-                of: key.device, range: key.range, host: key.host, offsetMinutes: offsetMinutes
-            )
-            entry.error = nil
-        } else {
-            do {
-                entry.summary = try await model.fleet.call(key.device) { client, token in
-                    try await client.usageSummary(key.range, offsetMinutes: offsetMinutes, host: key.host, bearer: token)
-                }
-                entry.error = nil
-                tooOld.remove(key.device)
-            } catch RemoteError.status(404, _) {
-                tooOld.insert(key.device)
-            } catch is CancellationError {
-                // The screen moved on; what was read stands.
-            } catch let error as URLError where error.code == .cancelled {
-                // The same, from the URL session.
-            } catch {
-                entry.error = error.localizedDescription
+    func load(_ key: Key, model: AppModel, force: Bool = true) async {
+        let connection = model.fleet.connectionID(for: key.device)
+        await load(key, connection: connection, force: force) {
+            let offsetMinutes = TimeZone.current.secondsFromGMT() / 60
+            if DemoFleet.owns(key.device) {
+                return DemoData.usageSummary(
+                    of: key.device, range: key.range, host: key.host, offsetMinutes: offsetMinutes
+                )
+            }
+            return try await model.fleet.call(key.device) { client, token in
+                try await client.usageSummary(key.range, offsetMinutes: offsetMinutes, host: key.host, bearer: token)
             }
         }
-        if key.host == nil, let summary = entry.summary {
-            machines[key.device] = summary.machines
+    }
+
+    /// A reconnect can arrive before the old session challenge finishes.
+    /// Replace that read immediately and ignore its eventual result.
+    func load(
+        _ key: Key, connection: UUID?, force: Bool,
+        read: @escaping @MainActor () async throws -> UsageSummary?
+    ) async {
+        guard !Task.isCancelled else { return }
+        var entry = entries[key] ?? Entry()
+        if let pending = entry.request {
+            guard pending.isCancelled || entry.connection != connection else { return }
+            pending.cancel()
+        } else if !force, !needsRead(key) {
+            return
+        }
+
+        let request = Task { try await read() }
+        entry.connection = connection
+        entry.request = request
+        entries[key] = entry
+        let result = await withTaskCancellationHandler {
+            await request.result
+        } onCancel: {
+            request.cancel()
+        }
+        guard entries[key]?.request == request else { return }
+        entry.request = nil
+        defer { entries[key] = entry }
+        guard !request.isCancelled else { return }
+        do {
+            entry.summary = try result.get()
+            entry.failure = nil
+            tooOld.remove(key.device)
+            if key.host == nil, let summary = entry.summary {
+                machines[key.device] = summary.machines
+            }
+        } catch RemoteError.status(404, _) {
+            entry.failure = nil
+            tooOld.insert(key.device)
+        } catch is CancellationError {
+            return
+        } catch let error as URLError where error.code == .cancelled {
+            return
+        } catch {
+            entry.failure = error.localizedDescription
         }
         entry.readAt = .now
-        entries[key] = entry
     }
 
     // MARK: All computers
@@ -131,19 +165,19 @@ final class UsageSummaryStore {
         force: Bool
     ) async {
         let wholes = online.map { Key(device: $0, range: range, host: nil) }
-        await loadAll(wholes.filter { force || needsRead($0) }, model: model)
+        await loadAll(wholes, model: model, force: force)
         guard parts else { return }
         let hostKeys = UsageCombine.plan(wholeSummaries(range, devices: devices)).parts.flatMap { device, part -> [Key] in
             guard online.contains(device), case .hosts(let hosts) = part else { return [] }
             return hosts.map { Key(device: device, range: range, host: $0) }
         }
-        await loadAll(hostKeys.filter { force || needsRead($0) }, model: model)
+        await loadAll(hostKeys, model: model, force: force)
     }
 
-    private func loadAll(_ keys: [Key], model: AppModel) async {
+    private func loadAll(_ keys: [Key], model: AppModel, force: Bool) async {
         await withTaskGroup(of: Void.self) { group in
             for key in keys {
-                group.addTask { await self.load(key, model: model) }
+                group.addTask { await self.load(key, model: model, force: force) }
             }
         }
     }

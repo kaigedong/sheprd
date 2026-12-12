@@ -5,6 +5,7 @@ mod brief;
 mod core_routing;
 mod favorite;
 mod like;
+mod new_space;
 mod switch;
 mod unread;
 mod voice;

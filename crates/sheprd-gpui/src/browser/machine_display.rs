@@ -12,6 +12,7 @@ use crate::{
         Name,
         backend::kvm::{RfbInput, RfbSession},
         picture::{self, LivePicture},
+        readiness::{self, Readiness},
     },
 };
 use gpui::{prelude::*, *};
@@ -73,33 +74,24 @@ impl SheprdWindow {
             .unwrap_or((1280, 800));
         let theme = &self.theme;
 
-        let picture = match &frame {
-            Some(frame) => div()
-                .debug_selector(|| "kvm-display-frame".into())
-                .size_full()
-                .child(
-                    img(frame.image.clone())
-                        .size_full()
-                        .object_fit(ObjectFit::Contain),
-                )
-                .into_any_element(),
-            None => div()
+        let has_frame = frame.is_some();
+        let picture = div().size_full().relative();
+        let picture = if has_frame {
+            picture.debug_selector(|| "kvm-display-frame".into())
+        } else {
+            picture
                 .debug_selector(|| "kvm-display-connecting".into())
-                .size_full()
                 .flex()
                 .items_center()
                 .justify_center()
                 .text_color(rgb(theme.muted))
                 .child(fl!("machine-display-connecting", name = name.as_str()))
-                .into_any_element(),
         };
 
-        let s_down_left = session.clone();
-        let s_up_left = session.clone();
-        let s_down_right = session.clone();
-        let s_up_right = session.clone();
-        let s_down_mid = session.clone();
-        let s_up_mid = session.clone();
+        // The provisioned Wayland desktop paints a software cursor into
+        // the framebuffer. Keep the host pointer during boot and on other
+        // guests, where the frame may have no cursor at all.
+        let guest_cursor = readiness::state(name) == Readiness::Ready;
         let s_move = session.clone();
         let s_scroll = session.clone();
         let s_mods = session.clone();
@@ -107,9 +99,6 @@ impl SheprdWindow {
         let s_keyup = session.clone();
         let s_blur = session.clone();
 
-        let focus_click = focus.clone();
-        let focus_right = focus.clone();
-        let focus_mid = focus.clone();
         let badge_label = if capture_keys {
             fl!(
                 "machine-display-keys-captured",
@@ -124,7 +113,7 @@ impl SheprdWindow {
             )
         };
 
-        let display = div()
+        let mut display = div()
             .id(("kvm-display", u64::from(id)))
             .debug_selector(|| "kvm-display".into())
             .size_full()
@@ -196,49 +185,13 @@ impl SheprdWindow {
                     });
                 }
             }))
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(move |_, event: &MouseDownEvent, window, cx| {
-                    window.focus(&focus_click, cx);
-                    send_button(id, event.position, resolution, 1, true, &s_down_left, cx);
-                }),
-            )
-            .on_mouse_up(
-                MouseButton::Left,
-                cx.listener(move |_, event: &MouseUpEvent, _, cx| {
-                    send_button(id, event.position, resolution, 1, false, &s_up_left, cx);
-                }),
-            )
-            .on_mouse_down(
-                MouseButton::Middle,
-                cx.listener(move |_, event: &MouseDownEvent, window, cx| {
-                    window.focus(&focus_mid, cx);
-                    send_button(id, event.position, resolution, 2, true, &s_down_mid, cx);
-                }),
-            )
-            .on_mouse_up(
-                MouseButton::Middle,
-                cx.listener(move |_, event: &MouseUpEvent, _, cx| {
-                    send_button(id, event.position, resolution, 2, false, &s_up_mid, cx);
-                }),
-            )
-            .on_mouse_down(
-                MouseButton::Right,
-                cx.listener(move |_, event: &MouseDownEvent, window, cx| {
-                    window.focus(&focus_right, cx);
-                    send_button(id, event.position, resolution, 4, true, &s_down_right, cx);
-                }),
-            )
-            .on_mouse_up(
-                MouseButton::Right,
-                cx.listener(move |_, event: &MouseUpEvent, _, cx| {
-                    send_button(id, event.position, resolution, 4, false, &s_up_right, cx);
-                }),
-            )
             .on_mouse_move(cx.listener(move |_, event: &MouseMoveEvent, _, cx| {
                 let Some((x, y, mask)) = pointer_coords(id, event.position, resolution, cx) else {
                     return;
                 };
+                if guest_cursor {
+                    crate::composition::hide_cursor_until_mouse_moves();
+                }
                 s_move.send_input(RfbInput::Pointer {
                     x,
                     y,
@@ -268,31 +221,55 @@ impl SheprdWindow {
                     button_mask: mask,
                 });
             }))
-            .child(picture)
+            // A nested img can grow taller than a wide, short tab. Paint
+            // and hit-test the very same fitted rectangle instead.
             .child(
-                canvas(
-                    move |bounds, window, cx| {
-                        if let Some(entry) = cx
-                            .default_global::<LocalMachineDisplays>()
-                            .tabs
-                            .get_mut(&id)
-                        {
-                            entry.bounds = Some(bounds);
-                            if !entry.focus.is_focused(window)
-                                && (!entry.pressed_keys.is_empty() || entry.modifiers.modified())
+                picture.child(
+                    canvas(
+                        move |bounds, window, cx| {
+                            let fitted = if has_frame {
+                                frame_bounds(bounds, resolution)
+                            } else {
+                                None
+                            };
+                            if let Some(entry) = cx
+                                .default_global::<LocalMachineDisplays>()
+                                .tabs
+                                .get_mut(&id)
                             {
-                                release_all_keys(entry, &mut |input| s_blur.send_input(input));
+                                entry.bounds = fitted;
+                                if !entry.focus.is_focused(window)
+                                    && (!entry.pressed_keys.is_empty()
+                                        || entry.modifiers.modified())
+                                {
+                                    release_all_keys(entry, &mut |input| s_blur.send_input(input));
+                                }
                             }
-                        }
-                    },
-                    |_, (), _, _| {},
-                )
-                .absolute()
-                .size_full(),
+                            fitted
+                        },
+                        move |bounds, fitted, window, _| {
+                            if let (Some(frame), Some(fitted)) = (frame, fitted)
+                                && let Err(error) = window.paint_image(
+                                    bounds,
+                                    fitted,
+                                    Corners::default(),
+                                    frame.image,
+                                    0,
+                                    false,
+                                )
+                            {
+                                tracing::debug!(%error, "Could not paint the VM display");
+                            }
+                        },
+                    )
+                    .absolute()
+                    .inset_0(),
+                ),
             )
             .child(
                 div()
                     .id(("kvm-capture-toggle", u64::from(id)))
+                    .occlude()
                     .absolute()
                     .top(px(8.))
                     .right(px(8.))
@@ -321,6 +298,31 @@ impl SheprdWindow {
                     }))
                     .child(badge_label),
             );
+        for (button, bit) in [
+            (MouseButton::Left, 1),
+            (MouseButton::Middle, 2),
+            (MouseButton::Right, 4),
+        ] {
+            let focus = focus.clone();
+            let down = session.clone();
+            let up = session.clone();
+            let release = move |_: &mut Self,
+                                event: &MouseUpEvent,
+                                _: &mut Window,
+                                cx: &mut Context<Self>| {
+                send_button(id, event.position, resolution, bit, false, &up, cx);
+            };
+            display = display
+                .on_mouse_down(
+                    button,
+                    cx.listener(move |_, event: &MouseDownEvent, window, cx| {
+                        window.focus(&focus, cx);
+                        send_button(id, event.position, resolution, bit, true, &down, cx);
+                    }),
+                )
+                .on_mouse_up(button, cx.listener(release.clone()))
+                .on_mouse_up_out(button, cx.listener(release));
+        }
         if crate::machine::custom_unbootable_hint(name) {
             let source = cx.entity().downgrade();
             return div()
@@ -399,23 +401,28 @@ fn send_button(
     session: &RfbSession,
     cx: &mut Context<SheprdWindow>,
 ) {
-    let mask = {
-        let displays = cx.default_global::<LocalMachineDisplays>();
-        let Some(entry) = displays.tabs.get_mut(&id) else {
-            return;
-        };
-        if pressed {
-            entry.buttons |= bit;
-        } else {
-            entry.buttons &= !bit;
-        }
-        entry.buttons
+    let displays = cx.default_global::<LocalMachineDisplays>();
+    let Some(entry) = displays.tabs.get_mut(&id) else {
+        return;
     };
-    if let Some((x, y, _)) = pointer_coords(id, pos, resolution, cx) {
+    // Ignore presses in the black bars, but always finish an existing drag
+    // at the nearest edge, even if the release is outside the display.
+    if !pressed && entry.buttons & bit == 0 {
+        return;
+    }
+    let point = entry
+        .bounds
+        .and_then(|bounds| frame_point(bounds, pos, resolution, !pressed));
+    if pressed && point.is_some() {
+        entry.buttons |= bit;
+    } else {
+        entry.buttons &= !bit;
+    }
+    if let Some((x, y)) = point {
         session.send_input(RfbInput::Pointer {
             x,
             y,
-            button_mask: mask,
+            button_mask: entry.buttons,
         });
     }
 }
@@ -428,43 +435,39 @@ fn pointer_coords(
 ) -> Option<(u16, u16, u8)> {
     let displays = cx.default_global::<LocalMachineDisplays>();
     let entry = displays.tabs.get(&id)?;
-    let bounds = entry.bounds?;
-    let (x, y) = map_contained_point(
-        f32::from(pos.x - bounds.origin.x),
-        f32::from(pos.y - bounds.origin.y),
-        f32::from(bounds.size.width),
-        f32::from(bounds.size.height),
-        resolution.0,
-        resolution.1,
-    )?;
+    let (x, y) = frame_point(entry.bounds?, pos, resolution, entry.buttons != 0)?;
     Some((x, y, entry.buttons))
 }
 
-/// Maps a point `(px, py)` inside a `(bw, bh)` box displaying an
-/// `ObjectFit::Contain` image of size `(fw, fh)` to guest framebuffer pixels.
-pub(crate) fn map_contained_point(
-    px: f32,
-    py: f32,
-    bw: f32,
-    bh: f32,
-    fw: u16,
-    fh: u16,
-) -> Option<(u16, u16)> {
-    if bw <= 0.0 || bh <= 0.0 || fw == 0 || fh == 0 {
+/// Use the same letterboxing as GPUI's image painter, in window coordinates.
+fn frame_bounds(bounds: Bounds<Pixels>, (width, height): (u16, u16)) -> Option<Bounds<Pixels>> {
+    if bounds.size.width <= px(0.) || bounds.size.height <= px(0.) || width == 0 || height == 0 {
         return None;
     }
-    let fw_f = f32::from(fw);
-    let fh_f = f32::from(fh);
-    let scale = (bw / fw_f).min(bh / fh_f);
-    let drawn_w = fw_f * scale;
-    let drawn_h = fh_f * scale;
-    let pad_x = (bw - drawn_w) * 0.5;
-    let pad_y = (bh - drawn_h) * 0.5;
-    let rel_x = ((px - pad_x) / drawn_w).clamp(0.0, 1.0);
-    let rel_y = ((py - pad_y) / drawn_h).clamp(0.0, 1.0);
-    let gx = (rel_x * (fw_f - 1.0)).round() as u16;
-    let gy = (rel_y * (fh_f - 1.0)).round() as u16;
-    Some((gx.min(fw - 1), gy.min(fh - 1)))
+    let image = size(
+        DevicePixels(i32::from(width)),
+        DevicePixels(i32::from(height)),
+    );
+    Some(ObjectFit::Contain.get_bounds(bounds, image))
+}
+
+fn frame_point(
+    bounds: Bounds<Pixels>,
+    pos: Point<Pixels>,
+    (width, height): (u16, u16),
+    dragging: bool,
+) -> Option<(u16, u16)> {
+    if !dragging && !bounds.contains(&pos) {
+        return None;
+    }
+    let offset = pos - bounds.origin;
+    let pixel = |fraction: f32, length: u16| {
+        (fraction.clamp(0., 1.) * f32::from(length - 1)).round() as u16
+    };
+    Some((
+        pixel(offset.x / bounds.size.width, width),
+        pixel(offset.y / bounds.size.height, height),
+    ))
 }
 
 fn is_host_app_shortcut(key: &Keystroke) -> bool {

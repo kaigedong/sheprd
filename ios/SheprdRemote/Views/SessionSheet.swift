@@ -13,6 +13,8 @@ struct SessionSheet: View {
     /// from older computers. Shown with the service owning the
     /// conversation, such as T3 Code, when there is one.
     let backend: String?
+    /// The chat's plan credit, for each other choice's factor.
+    var credit: ChatCreditFeed?
     /// The chat's pane is gone; the chat screen leaves with the sheet.
     let onClosed: () -> Void
     @State private var problem: String?
@@ -243,7 +245,9 @@ struct SessionSheet: View {
     private func choiceCard(_ setting: SessionSettings.Picker) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(setting.name).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
-            SessionChoicePicker(setting: setting) { send(setting.command($0)) }
+            SessionChoicePicker(setting: setting, factors: setting.option.flatMap { credit?.credit?.factors[$0] } ?? [:]) {
+                send(setting.command($0))
+            }
         }
         .card()
     }
@@ -261,7 +265,9 @@ struct SessionSheet: View {
                                 Button {
                                     send(.setOption(id: option.id, value: .choice(choice.id)))
                                 } label: {
-                                    if choice.id == current { Label(choice.name, systemImage: "checkmark") } else { Text(choice.name) }
+                                    // A menu row takes no pill: the factor follows the name.
+                                    let name = credit?.credit?.label(choice.name, option: option.id, choice: choice.id) ?? choice.name
+                                    if choice.id == current { Label(choice.name, systemImage: "checkmark") } else { Text(verbatim: name) }
                                 }
                             }
                         } label: {

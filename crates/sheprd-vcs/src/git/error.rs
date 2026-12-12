@@ -17,8 +17,12 @@ pub enum Error {
     },
     #[error("No local checkout is focused.")]
     NoCheckout,
+    #[error("This folder is not in a Git checkout.")]
+    NotCheckout,
     #[error("Nothing to commit: the checkout has no changes.")]
     NothingToCommit,
+    #[error("This workspace is no longer on {branch}.")]
+    OtherBranch { branch: String },
     #[error("Could not {operation}.")]
     Process {
         operation: &'static str,

@@ -4,7 +4,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
@@ -138,7 +137,7 @@ private val DrawScope.ringRadius: Float get() = (size.minDimension - Tokens.Size
 private fun DrawScope.ring(dashes: PathEffect? = null) = Stroke(width = Tokens.Size.orbitStroke.toPx(), pathEffect = dashes)
 
 /**
- * A chat row's status line, between its title and preview: a [StatusGlyph]
+ * A chat row's status line, at the end of its footer: a [StatusGlyph]
  * and what `ChatRowStatus` says of the chat, such as "Working · 4m 12s",
  * which counts up here so the rest of the row stays still.
  */
@@ -156,7 +155,7 @@ fun StatusLine(chat: Home.ChatRow, modifier: Modifier = Modifier) {
         }
     }
     Row(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier,
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Tokens.Space.s),
     ) {
@@ -164,7 +163,7 @@ fun StatusLine(chat: Home.ChatRow, modifier: Modifier = Modifier) {
         StatusGlyph(status.state, Modifier.clearAndSetSemantics {})
         Text(
             text = status.text,
-            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium, fontFeatureSettings = "tnum"),
+            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium, fontFeatureSettings = "tnum"),
             color = status.state.ink().current,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,

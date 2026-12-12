@@ -16,7 +16,7 @@ pub(crate) mod host;
 mod mode;
 #[cfg(feature = "integration-test")]
 pub(crate) mod native;
-mod render;
+pub(in crate::remote) mod render;
 
 pub(crate) use host::pane_key;
 
@@ -239,10 +239,11 @@ impl SheprdWindow {
             backend,
             enabled,
             mode: ShareMode::Live,
-            // D5 deliberate defaults: FromNow, tool text excluded, 1 hour.
+            // D5 deliberate defaults: FromNow, tool text excluded, 1 hour,
+            // and the transcript card: a link always asks for an image.
             history: ShareHistory::FromNow,
             include_tools: false,
-            card: ShareCard::None,
+            card: ShareCard::Transcript,
             card_image: None,
             created_card: ShareCard::None,
             lifetime_secs: 60 * 60,

@@ -33,8 +33,10 @@ class SignStandalone(unittest.TestCase):
         self.app = self.work / "unsigned.app"
         (self.app / "Contents/MacOS").mkdir(parents=True)
         for name in ("sheprd", "sheprd-acp", "sheprd-remote-control", "sheprd-automate", "sheprd-notify",
-                     "sheprd-nearby", "herdr-core", "herdr-acp", "herdr-remote-control", "herdr-automate", "herdr-nearby"):
+                     "sheprd-nearby", "herdr-core"):
             (self.app / "Contents/MacOS" / name).write_text("never run")
+        for helper in ("acp", "remote-control", "automate", "nearby"):
+            (self.app / f"Contents/MacOS/herdr-{helper}").symlink_to(f"sheprd-{helper}")
         (self.app / "Contents/MacOS/sheprd").chmod(0o755)
         (self.app / "Contents/Resources").mkdir()
         (self.app / "Contents/Resources/THIRD-PARTY-NOTICES.txt").write_text("Third-party license text\n")
@@ -87,6 +89,15 @@ class SignStandalone(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         calls = self.calls() if self.log.exists() else []
         self.assertFalse([call for call in calls if call[0] == "security"])
+
+    def test_wrong_legacy_target_fails_before_signing(self):
+        alias = self.app / "Contents/MacOS/herdr-acp"
+        alias.unlink()
+        alias.symlink_to("sheprd-automate")
+        result = self.sign()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Invalid legacy helper link: herdr-acp", result.stderr)
+        self.assertFalse(any(call[0] == "codesign" for call in self.calls()))
 
     def test_no_executables_signs_only_the_app(self):
         result = self.sign()

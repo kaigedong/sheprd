@@ -38,14 +38,17 @@ final class ChatScreenObserver {
     private(set) var activeQuestion: Permission?
     private(set) var auth: AuthPrompt?
     private(set) var workspacePill: WorkspacePill?
-    /// The page of the pull request of the branch the workspace has out.
-    private(set) var branchPullRequest: String?
+    /// The pull request of the branch the workspace has out, with the
+    /// state the computer's badge gives it.
+    private(set) var branchPullRequest: Home.PullRequest?
     private(set) var computer: Computer?
     private(set) var terminal: TerminalItem?
     private(set) var favoriteTarget: FavoriteTarget?
     private(set) var backendName: String?
     /// Snapshot handed to `Composer`, updated only when `ComposerKey` changes.
     private(set) var composerTranscript: Transcript?
+    /// The chat's plan credit, for the composer and the Session sheet.
+    let credit: ChatCreditFeed
 
     @ObservationIgnored private var composerKey: ComposerKey?
     @ObservationIgnored private var dismissedQuestion: PermissionId?
@@ -67,12 +70,14 @@ final class ChatScreenObserver {
         self.key = key
         self.fallbackTitle = fallbackTitle
         self.name = fallbackTitle
+        credit = ChatCreditFeed(key: key)
     }
 
     func attach(store: ChatStore, model: AppModel) {
         self.store = store
         self.model = model
         active = true
+        credit.start(model: model)
         refresh()
     }
 
@@ -80,6 +85,7 @@ final class ChatScreenObserver {
         active = false
         queued = false
         store = nil
+        credit.stop()
     }
 
     func dismissActiveQuestion() {
@@ -98,7 +104,7 @@ final class ChatScreenObserver {
 
     private struct Snapshot {
         var workspacePill: WorkspacePill?
-        var branchPullRequest: String?
+        var branchPullRequest: Home.PullRequest?
         var computer: Computer?
         var terminal: TerminalItem?
         var favoriteTarget: FavoriteTarget?
@@ -155,7 +161,7 @@ final class ChatScreenObserver {
             }
             return Snapshot(
                 workspacePill: (item?.workspace ?? term?.workspace).map { WorkspacePill(id: $0.id, label: $0.label) },
-                branchPullRequest: (item?.workspace ?? term?.workspace)?.pullRequest?.url,
+                branchPullRequest: (item?.workspace ?? term?.workspace)?.pullRequest,
                 computer: item?.computer ?? term?.computer,
                 terminal: term,
                 favoriteTarget: favoriteTarget,
@@ -261,6 +267,9 @@ final class ChatScreenObserver {
             commandNames: live.commands.map(\.name),
             nextStep: NextStep.offer(in: live)
         )
+        // A terminal agent's composer types into its terminal: no credit.
+        if snap.terminal == nil { credit.update(ChatCreditTrigger(live)) }
+
         if composerKey != nextComposerKey {
             composerKey = nextComposerKey
             composerTranscript = live

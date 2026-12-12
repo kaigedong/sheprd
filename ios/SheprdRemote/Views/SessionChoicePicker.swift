@@ -7,6 +7,9 @@ import SwiftUI
 /// grow with the text size, so accessibility sizes always get the list.
 struct SessionChoicePicker: View {
     let setting: SessionSettings.Picker
+    /// Each other choice's plan credit against the current one, by choice
+    /// id, such as `~0.4×`.
+    var factors: [String: String] = [:]
     let pick: (String) -> Void
     @Environment(\.dynamicTypeSize) private var textSize
 
@@ -31,7 +34,11 @@ struct SessionChoicePicker: View {
     private var segments: some View {
         VStack(alignment: .leading, spacing: Tokens.Space.s) {
             Picker(setting.name, selection: Binding(get: { setting.current }, set: choose)) {
-                ForEach(setting.choices) { Text($0.name).tag($0.id) }
+                // A segment takes no pill: the factor follows the name, and
+                // the list takes over when that no longer fits.
+                ForEach(setting.choices) { choice in
+                    Text(verbatim: factors[choice.id].map { "\(choice.name) \($0)" } ?? choice.name).tag(choice.id)
+                }
             }
             .pickerStyle(.segmented)
             if let description = setting.picked?.description {
@@ -58,6 +65,7 @@ struct SessionChoicePicker: View {
                             }
                         }
                         Spacer(minLength: 0)
+                        if !selected, let factor = factors[choice.id] { CreditFactorPill(factor: factor) }
                         if selected { Image(systemName: "checkmark").foregroundStyle(.tint).fontWeight(.semibold) }
                     }
                     .padding(.vertical, Tokens.Space.s)

@@ -69,7 +69,17 @@ public struct PrivateRelayTokens: Codable, Equatable, Sendable {
 
     /// What a computer is sent: every private relay, and its token.
     public var offer: Offer {
-        Offer(relays: tokens.keys.sorted(), tokens: tokens)
+        offer(including: [])
+    }
+
+    /// The phone replaces its whole offer on every update. Keep private
+    /// tokens alongside any extra relays approved for just this pairing.
+    public func offer(including additional: [RelayEndpoint]) -> Offer {
+        var relays = tokens.keys.sorted()
+        for endpoint in additional where endpoint.secure && relays.count < Self.limit {
+            if !relays.contains(endpoint.description) { relays.append(endpoint.description) }
+        }
+        return Offer(relays: relays, tokens: tokens)
     }
 
     /// `PUT /api/relay/shared`'s body. An empty one withdraws what this

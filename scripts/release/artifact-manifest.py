@@ -59,9 +59,8 @@ def host_agent_archive(version):
 
 UPDATER_SIGNATURES = ("update-manifest.sig", "package-manifest.sig", "windows-manifest.sig",
                       "host-manifest.sig")
-# Installed updaters reject any GitHub release carrying an asset larger than
-# 256 MiB (crates/sheprd-updater/src/release.rs: ARCHIVE_LIMIT).
-ASSET_SIZE_LIMIT = 268435456
+# Match ARCHIVE_LIMIT in crates/sheprd-updater/src/release.rs for every asset.
+ASSET_SIZE_LIMIT = 1024 * 1024 * 1024
 
 
 def package_aliases(version, legacy=False):
@@ -111,7 +110,7 @@ def check_files(directory, names, *, max_size=None):
             size = path.stat().st_size
             if size > max_size:
                 raise ValueError(
-                    f"Release asset exceeds installed updaters' {max_size}-byte limit: "
+                    f"Release asset exceeds the updater's {max_size}-byte limit: "
                     f"{path.name} ({size} bytes)"
                 )
     for signature in UPDATER_SIGNATURES:

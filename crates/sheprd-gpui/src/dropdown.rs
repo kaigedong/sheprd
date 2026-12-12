@@ -294,17 +294,26 @@ pub(crate) fn dropdown(
                 .text_color(rgb(theme.subtext())),
         )
         .children(open.map(|open| {
-            deferred(
-                anchored()
-                    .snap_to_window_with_margin(px(8.))
-                    .child(crate::motion::pop_in(
-                        popover_list(theme, open, on_pick, move |window, cx| {
-                            dismiss_list(window, cx)
-                        }),
-                        SharedString::from(format!("{id}-list")),
-                    )),
-            )
-            .with_priority(1)
+            // Pinned to the button's bottom edge: as a child of the centered
+            // row, the list would start halfway down the button.
+            div()
+                .absolute()
+                .inset_s(px(0.))
+                .top_full()
+                .mt(px(4.))
+                .w_full()
+                .h(px(1.))
+                .child(
+                    deferred(anchored().snap_to_window_with_margin(px(8.)).child(
+                        crate::motion::pop_in(
+                            popover_list(theme, open, on_pick, move |window, cx| {
+                                dismiss_list(window, cx)
+                            }),
+                            SharedString::from(format!("{id}-list")),
+                        ),
+                    ))
+                    .with_priority(1),
+                )
         }))
 }
 

@@ -54,7 +54,7 @@ struct RelaysView: View {
                 ForEach(relays, id: \.self) { relay in
                     let naming = model.computers(naming: relay)
                     // What a computer naming it calls it, in `[remote] relays`.
-                    let label = naming.lazy.compactMap { $0.relay?.label(for: relay) }.first
+                    let label = model.savedRelayLabel(for: relay)
                     RelayRow(
                         relay: relay, label: label, diagnostic: reach[relay], naming: naming.map(model.displayName),
                         isPrivate: model.privateRelays.token(for: relay) != nil

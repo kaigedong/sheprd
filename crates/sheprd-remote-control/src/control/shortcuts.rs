@@ -128,6 +128,26 @@ impl TextShortcuts {
             .filter(|shortcut| !shortcut.is_reserved())
     }
 
+    /// What a prompt tells the agent of these shortcuts, so it can suggest
+    /// one as the next message (`sheprd_chat_protocol::shortcut_hint`):
+    /// the visible ones, pinned first and then most used, ties in list
+    /// order, as many as a prompt carries.
+    pub fn hints(&self) -> Vec<sheprd_chat_protocol::ShortcutHint> {
+        let mut visible: Vec<&TextShortcut> = self.visible().collect();
+        visible.sort_by_key(|shortcut| (!shortcut.pinned, std::cmp::Reverse(shortcut.uses)));
+        sheprd_chat_protocol::shortcut_hint::bounded(visible.into_iter().filter_map(|shortcut| {
+            sheprd_chat_protocol::ShortcutHint::new(&shortcut.id, &shortcut.label())
+        }))
+    }
+
+    /// The visible shortcut whose id `step`, a `::next` suggestion, names
+    /// (`::next shortcut:ID`); `None` for a suggestion in words or a
+    /// shortcut this list does not hold.
+    pub fn named_by(&self, step: &str) -> Option<&TextShortcut> {
+        let id = sheprd_chat_protocol::shortcut_hint::shortcut_id(step)?;
+        self.visible().find(|shortcut| shortcut.id == id)
+    }
+
     /// Whether this list carries any metadata (`uses`, `pinned`, or non-default
     /// `sort`) that an older daemon would drop when round-tripping JSON.
     pub fn has_metadata(&self) -> bool {

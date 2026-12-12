@@ -1,4 +1,4 @@
-// Sheprd explainer kit. Sheprd serves this file at /.herdr/kit.js to
+// Sheprd explainer kit. Sheprd serves this file at /.sheprd/kit.js to
 // local pages; it needs kit.css and no other library. Everything it puts on
 // the page goes in through textContent, so data is never parsed as HTML.
 //

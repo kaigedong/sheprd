@@ -66,6 +66,11 @@ const REJECTED_LIMIT: Duration = Duration::from_secs(6 * 60 * 60);
 const MANUAL_SPACING: Duration = Duration::from_secs(10);
 /// Hosts are few; an unbounded catalog still cannot grow the cache past this.
 const HOST_LIMIT: usize = 16;
+/// The least time between a host's read and a [`Usage::snapshot`] read, so
+/// reads asked for as work ends stay well under the services' limits.
+const SNAPSHOT_SPACING: Duration = Duration::from_secs(5 * 60);
+/// Answers kept for [`Usage::take_fresh`] until the app takes them.
+const FRESH_LIMIT: usize = 64;
 
 /// One provider on the shown host: its last good report, and why the latest
 /// refresh failed if it did. The error stays typed, so each window shows it
@@ -215,6 +220,19 @@ pub struct Usage {
     /// Whether the next dispatched read was requested manually, so cached
     /// missing keyring entries are retried immediately.
     manual_refresh: bool,
+    /// A read asked for at a boundary of work, and when it may start.
+    snapshot: Option<(Host, Instant)>,
+    /// Answers since [`Usage::take_fresh`] last ran, newest last.
+    fresh: Vec<Fresh>,
+}
+
+/// One provider's answer as it came, for the app to keep in the credit
+/// ledger.
+#[derive(Clone, Debug)]
+pub struct Fresh {
+    pub host: Host,
+    pub report: Report,
+    pub at: SystemTime,
 }
 
 impl Usage {
@@ -278,6 +296,61 @@ impl Usage {
     /// Providers denied since the last call, whose grants should be dropped.
     pub fn take_denied(&mut self) -> Vec<Provider> {
         std::mem::take(&mut self.denied)
+    }
+
+    /// Answers that came since the last call, oldest first; made-up demo
+    /// answers are left out.
+    pub fn take_fresh(&mut self) -> Vec<Fresh> {
+        std::mem::take(&mut self.fresh)
+    }
+
+    /// Reads `host` because work there just ended or changed its model or
+    /// thinking level, so the credit ledger has a reading at that moment.
+    /// The read starts [`SNAPSHOT_SPACING`] after the host's last one at the
+    /// earliest, also while the window is in the background, and never
+    /// while the host waits out a rate limit.
+    pub fn snapshot(&mut self, host: Host, now: Instant) {
+        let start = self
+            .entries
+            .get(&host)
+            .and_then(|entry| entry.requested)
+            .map_or(now, |requested| (requested + SNAPSHOT_SPACING).max(now));
+        if self
+            .snapshot
+            .as_ref()
+            .is_none_or(|(_, pending)| start < *pending)
+        {
+            self.snapshot = Some((host, start));
+        }
+    }
+
+    /// Starts the boundary read [`Self::snapshot`] asked for once it is due.
+    fn dispatch_snapshot(
+        &mut self,
+        config: &UsageConfig,
+        granted: &HashSet<Provider>,
+        now: Instant,
+    ) -> bool {
+        let Some((host, start)) = self.snapshot.clone() else {
+            return false;
+        };
+        if start > now {
+            return false;
+        }
+        self.snapshot = None;
+        let entry = self.entries.entry(host.clone()).or_default();
+        // A read since the request answers it already, and a service that
+        // limited the last read is left alone until its wait is over.
+        let since = entry
+            .requested
+            .map(|requested| now.duration_since(requested));
+        if since.is_some_and(|since| {
+            since < SNAPSHOT_SPACING || (entry.rate_limited && since < RATE_LIMITED)
+        }) {
+            return false;
+        }
+        entry.due = Some(now);
+        self.dispatch_host(host, config, granted, now)
     }
 
     /// Reads the tracked host on the next poll, unless it was just read.
@@ -366,8 +439,13 @@ impl Usage {
             self.queued = None;
             self.manual_refresh = false;
         }
+        if !config.show {
+            self.snapshot = None;
+        }
         if self.busy.is_none() && config.show {
-            if let Some(queued) = self.queued.take() {
+            if self.dispatch_snapshot(config, granted, now) {
+                changed = true;
+            } else if let Some(queued) = self.queued.take() {
                 if self.dispatch_host(queued.clone(), config, granted, now) {
                     changed = true;
                 } else if self
@@ -477,6 +555,20 @@ impl Usage {
                     .readings
                     .iter()
                     .position(|reading| reading.provider == provider);
+                // Made-up demo numbers never reach the ledger.
+                if let Ok(report) = &report
+                    && host != Host::Demo
+                    && !demo()
+                {
+                    if self.fresh.len() >= FRESH_LIMIT {
+                        self.fresh.remove(0);
+                    }
+                    self.fresh.push(Fresh {
+                        host: host.clone(),
+                        report: report.clone(),
+                        at: SystemTime::now(),
+                    });
+                }
                 let reading = match report {
                     Ok(report) => Reading {
                         provider,

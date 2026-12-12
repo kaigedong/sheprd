@@ -609,6 +609,7 @@ impl SheprdWindow {
             .then(|| self.chats.pane(&pane_id))
             .flatten();
         let Some(chat) = chat else {
+            view.update(cx, |view, _| view.set_covered(false));
             return self.core_pane_menu_area(tab, terminal, view.clone(), cx);
         };
         // The cells' last size shapes the chat's rail; it covers the pane.
@@ -617,17 +618,22 @@ impl SheprdWindow {
             .bounds()
             .map(|bounds| bounds.size)
             .unwrap_or_default();
-        let overlay = if chat.available() {
-            if self.chats.raw(&pane_id) {
-                self.render_chat_switch(&pane_id, Place::Fill(size), cx)
-            } else {
-                self.render_chat(chat, Place::Fill(size), cx)
-            }
-        } else if chat.loading() && !self.chats.raw(&pane_id) {
+        let raw = self.chats.raw(&pane_id);
+        let covered = chat.available() && !raw;
+        let overlay = if covered {
+            self.render_chat(chat, Place::Fill(size), cx)
+        } else if chat.available() {
+            self.render_chat_switch(&pane_id, Place::Fill(size), cx)
+        } else if chat.loading() && !raw {
             self.render_acp_chat_loading(chat, Place::Fill(size), cx)
         } else {
+            view.update(cx, |view, _| view.set_covered(false));
             return self.core_pane_menu_area(tab, terminal, view.clone(), cx);
         };
+        // The chat paints its own ground, and on macOS leaves a page in it
+        // unpainted to show from beneath: the terminal's cells and ground
+        // under it would cover the page and stay put while the chat scrolls.
+        view.update(cx, |view, _| view.set_covered(covered));
         div()
             .relative()
             .flex()

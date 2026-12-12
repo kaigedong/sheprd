@@ -14,7 +14,7 @@ mod mute;
 mod notes;
 mod progress;
 mod remote;
-mod spaces;
+pub(super) mod spaces;
 #[cfg(test)]
 mod tests;
 mod worktrees;
@@ -44,7 +44,10 @@ pub(super) fn serve(
         ));
         return;
     }
+    let wait = op.wait_seconds();
     if let WorkOp::KeptCreate {
+        agent,
+        prompt,
         branch,
         backend,
         base,
@@ -53,12 +56,14 @@ pub(super) fn serve(
     } = op
     {
         let dialog = worktrees::Dialog::Create(worktrees::Create {
+            agent,
+            prompt,
             branch,
             backend,
             base,
             cwd,
         });
-        worktrees::create_now(caller, dialog, incoming, watches, cx);
+        worktrees::create_now(caller, dialog, incoming, watches, wait, cx);
         return;
     }
     if let WorkOp::CloseFinishedTabs { ids, dry_run } = op {
@@ -152,6 +157,8 @@ fn serve_now(caller: Caller, op: WorkOp, incoming: socket::Incoming, cx: &mut Ap
             in_window(&caller, cx, |view, _, cx| close::list(view, &caller, cx))
         }
         WorkOp::KeptCreate {
+            agent,
+            prompt,
             branch,
             backend,
             base,
@@ -162,6 +169,8 @@ fn serve_now(caller: Caller, op: WorkOp, incoming: socket::Incoming, cx: &mut Ap
                 view,
                 &caller,
                 worktrees::Dialog::Create(worktrees::Create {
+                    agent,
+                    prompt,
                     branch,
                     backend,
                     base,

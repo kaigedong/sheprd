@@ -1,4 +1,5 @@
 import Foundation
+import SheprdRemoteCore
 
 /// The pull requests the signed-in account wrote, and those asking for its
 /// review, on any repository it can read: GitHub searches in one GraphQL
@@ -126,6 +127,22 @@ public struct GitHubSearchPull: Hashable, Sendable, Identifiable, Codable {
 
     /// `owner/repo`, as the row shows it.
     public var repository: String { "\(owner)/\(repo)" }
+
+    /// What its badge says from what a search knows: as
+    /// `GitHubPullRequest.tone` without the merge state or queue, so green
+    /// checks with no review left to give read ready even if it conflicts.
+    public var tone: Home.PullRequest.Tone {
+        switch state {
+        case .merged: return .merged
+        case .closed: return .attention
+        case .unknown: return .other
+        case .open where isDraft: return .other
+        case .open: break
+        }
+        if checks.failing > 0 || reviewDecision == .changesRequested { return .attention }
+        if checks.pending > 0 || reviewDecision == .reviewRequired { return .waiting }
+        return .ready
+    }
 
     /// Its page on GitHub, built from the checked parts rather than taken
     /// from the answer, so a link is always `https` on its own host.

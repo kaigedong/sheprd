@@ -423,7 +423,7 @@ fn samples_list_and_install_sample_into_repository() {
 
     let install = Command::InstallSample {
         id: "pr-greptile-five".to_owned(),
-        repo: repo.clone(),
+        repo: Some(repo.clone()),
         json: true,
     };
     let (code, text) = output(&install, paths);
@@ -449,6 +449,68 @@ fn samples_list_and_install_sample_into_repository() {
         "{:?}",
         status.scripts
     );
+}
+
+#[cfg(unix)]
+#[test]
+fn install_sample_without_repo_makes_a_personal_script() {
+    let fixture = crate::testing::Fixture::new();
+    let paths = &fixture.paths;
+    let install = Command::InstallSample {
+        id: "nightly-ci".to_owned(),
+        repo: None,
+        json: true,
+    };
+    let (code, text) = output(&install, paths);
+    assert_eq!(code, ExitCode::SUCCESS, "{text}");
+    assert!(paths.personal().join("nightly-ci.luau").is_file());
+
+    // A personal sample registers no repository and waits for approval.
+    let (code, text) = output(&Command::Status { json: true }, paths);
+    assert_eq!(code, ExitCode::SUCCESS);
+    let status: sheprd_automation::report::Status = serde_json::from_str(&text).unwrap();
+    assert!(status.repos.is_empty(), "{:?}", status.repos);
+    assert!(
+        status.scripts.iter().any(|s| s.name == "nightly-ci"
+            && s.repo.is_none()
+            && s.state == sheprd_automation::report::ScriptState::AwaitingApproval),
+        "{:?}",
+        status.scripts
+    );
+    assert_eq!(
+        parse(args(&["install-sample", "pr-gate"])).unwrap(),
+        Command::InstallSample {
+            id: "pr-gate".to_owned(),
+            repo: None,
+            json: false,
+        }
+    );
+}
+
+#[test]
+fn repo_remove_takes_every_path_given() {
+    assert_eq!(
+        parse(args(&["repo", "remove", "/code/app", "/wt/app/pr-1"])).unwrap(),
+        Command::Repo {
+            action: RepoAction::Remove(vec!["/code/app".into(), "/wt/app/pr-1".into()]),
+            json: false,
+        }
+    );
+    assert!(parse(args(&["repo", "remove"])).is_err());
+}
+
+#[test]
+fn parses_the_token_cap() {
+    assert_eq!(
+        parse(args(&["caps", "tokens-per-day", "20000000", "--json"])).unwrap(),
+        Command::SetTokensPerDay {
+            tokens: 20_000_000,
+            json: true,
+        }
+    );
+    assert!(parse(args(&["caps", "tokens-per-day", "lots"])).is_err());
+    assert!(parse(args(&["caps", "agents", "3"])).is_err());
+    assert!(parse(args(&["caps"])).is_err());
 }
 
 #[test]

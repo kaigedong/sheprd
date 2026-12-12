@@ -42,9 +42,9 @@ extension Transcript {
             Entry(id: 5, kind: .agent(text: """
             The iOS build is ready.
 
-            ::button[Install with OTA](https://example.com/ota/abc)
             ::button[Open the PR](https://github.com/o/r/pull/1)
-            ::button[See the CI run](https://github.com/o/r/actions/runs/1)
+            ::button[Install with OTA](https://example.com/ota/old){expires=2000-01-01T00:00:00Z}
+            ::button[Install today's](https://example.com/ota/new){expires=2999-01-01T00:00:00Z}
             """)),
         ]
         return transcript

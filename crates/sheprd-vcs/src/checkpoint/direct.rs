@@ -45,6 +45,29 @@ pub fn create(
     script::parse_capture(&run(checkout, &body, LIMITS)?)
 }
 
+/// Put the checkout back to checkpoint `id`, after capturing the current
+/// state, as the app's checkpoints dialog does, so a restore can be undone.
+/// The caller holds the checkout's claim (`git::claim::claim`) throughout:
+/// the script does not take it again.
+pub fn restore(
+    checkout: &Checkout,
+    id: &str,
+    run: impl FnOnce(&Checkout, &str, ScriptLimits) -> Result<String>,
+) -> Result<()> {
+    if !script::valid_id(id) {
+        return Err(Error::Missing.into());
+    }
+    let body = script::restore(
+        checkout,
+        id,
+        "Before restoring a checkpoint",
+        &stamp(),
+        KEEP,
+        script::Claim::Held,
+    );
+    run(checkout, &body, LIMITS).map(drop)
+}
+
 /// The patch from checkpoint `from` to `to`, or to the working tree, as Git
 /// printed it: a file's bytes need not be UTF-8.
 pub fn diff(

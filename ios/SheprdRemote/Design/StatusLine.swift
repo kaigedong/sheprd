@@ -1,12 +1,12 @@
 import SheprdRemoteCore
 import SwiftUI
 
-/// The line between a chat row's title and its preview: a `StatusGlyph` and
+/// The status at the trailing edge of a chat row’s footer: a `StatusGlyph` and
 /// words in the status's ink (`ChatStatusLine`). A running turn counts up by
 /// the second, and "3m ago" ages by the minute.
 struct StatusLine: View {
     @Environment(\.appFont) private var appFont
-    @ScaledMetric(relativeTo: .subheadline) private var scaled = Tokens.Icon.xs
+    @ScaledMetric(relativeTo: .caption) private var scaled = Tokens.Icon.xs
     var line: ChatStatusLine
 
     private var side: CGFloat { max(scaled, Tokens.Icon.xs) }
@@ -23,14 +23,13 @@ struct StatusLine: View {
                 TimelineView(.everyMinute) { words(at: $0.date) }
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(line.spoken)
     }
 
     private func words(at now: Date) -> some View {
         Text(line.text(at: now))
-            .font(appFont.font(for: .subheadline, weight: .medium).monospacedDigit())
+            .font(appFont.font(for: .caption, weight: .medium).monospacedDigit())
             .foregroundStyle(line.tone?.ink ?? Color.secondary)
             .lineLimit(1)
     }

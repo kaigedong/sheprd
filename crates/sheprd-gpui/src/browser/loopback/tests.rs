@@ -139,7 +139,7 @@ fn serves_local_html_assets_markdown_kit_and_bridge() {
     assert_eq!(html.header("x-content-type-options"), Some("nosniff"));
     assert!(
         html.body_str()
-            .contains(r#"<head><script src="/.herdr/bridge.js"></script><title>Hi</title>"#)
+            .contains(r#"<head><script src="/.sheprd/bridge.js"></script><title>Hi</title>"#)
     );
 
     // HEAD returns headers and content length without body.
@@ -179,12 +179,12 @@ fn serves_local_html_assets_markdown_kit_and_bridge() {
 
     // Kit and bridge assets work both root-relative and token-relative.
     for (path, kind) in [
-        ("/.herdr/kit.css", "text/css; charset=utf-8"),
-        ("/.herdr/kit.js", "text/javascript; charset=utf-8"),
-        ("/.herdr/theme.css", "text/css; charset=utf-8"),
-        ("/.herdr/bridge.js", "text/javascript; charset=utf-8"),
+        ("/.sheprd/kit.css", "text/css; charset=utf-8"),
+        ("/.sheprd/kit.js", "text/javascript; charset=utf-8"),
+        ("/.sheprd/theme.css", "text/css; charset=utf-8"),
+        ("/.sheprd/bridge.js", "text/javascript; charset=utf-8"),
         (
-            &format!("/p/{token}/.herdr/kit.css"),
+            &format!("/p/{token}/.sheprd/kit.css"),
             "text/css; charset=utf-8",
         ),
     ] {
@@ -231,7 +231,7 @@ fn rejects_bad_host_and_web_origins() {
     let port = loopback.port().unwrap();
     let token = extract_token(&url);
     let page_path = format!("/p/{token}/index.html");
-    let send_path = format!("/p/{token}/.herdr/send");
+    let send_path = format!("/p/{token}/.sheprd/send");
 
     // DNS rebinding & bad Host headers.
     for raw_host in [
@@ -340,7 +340,7 @@ fn refuses_path_traversal_dot_files_symlinks_and_size_limits() {
     assert_eq!(get(port, &format!("/p/{token}/escape.txt"), "").status, 403);
 
     // Oversized POST body -> 413.
-    let send_path = format!("/p/{token}/.herdr/send");
+    let send_path = format!("/p/{token}/.sheprd/send");
     let huge = format!(
         "POST {send_path} HTTP/1.1\r\n\
          Host: 127.0.0.1:{port}\r\n\
@@ -394,7 +394,7 @@ fn post_send_accepts_only_valid_sent_reports_and_replaces_unconfirmed() {
         .unwrap();
     let port = loopback.port().unwrap();
     let token = extract_token(&url);
-    let send_path = format!("/p/{token}/.herdr/send");
+    let send_path = format!("/p/{token}/.sheprd/send");
     let origin = format!("Origin: http://127.0.0.1:{port}\r\n");
 
     // Non-Send reports and malformed payloads are rejected with 400.
@@ -450,7 +450,7 @@ fn end_to_end_send_requires_explicit_confirmation_in_window(cx: &mut gpui::TestA
     std::fs::create_dir_all(&site).unwrap();
     std::fs::write(
         site.join("mockup.html"),
-        "<!doctype html><meta charset=\"utf-8\"><script src=\"/.herdr/kit.js\"></script>",
+        "<!doctype html><meta charset=\"utf-8\"><script src=\"/.sheprd/kit.js\"></script>",
     )
     .unwrap();
     let file = LocalFile::new(&site.join("mockup.html").canonicalize().unwrap(), None).unwrap();
@@ -480,11 +480,11 @@ fn end_to_end_send_requires_explicit_confirmation_in_window(cx: &mut gpui::TestA
     assert!(
         fetched
             .body_str()
-            .starts_with(r#"<!doctype html><script src="/.herdr/bridge.js"></script>"#)
+            .starts_with(r#"<!doctype html><script src="/.sheprd/bridge.js"></script>"#)
     );
 
-    // Page posts a result via `/.herdr/send`.
-    let send_path = format!("/p/{token}/.herdr/send");
+    // Page posts a result via `/.sheprd/send`.
+    let send_path = format!("/p/{token}/.sheprd/send");
     let posted = post_json(
         port,
         &send_path,
@@ -592,7 +592,7 @@ fn confirm_does_not_deliver_to_different_host_sharing_pane_id(cx: &mut gpui::Tes
     let token = extract_token(&url);
     let posted = post_json(
         port,
-        &format!("/p/{token}/.herdr/send"),
+        &format!("/p/{token}/.sheprd/send"),
         r#"{"kind":"send","summary":"Scoped result","data":{"ok":true}}"#,
         &format!("Origin: http://127.0.0.1:{port}\r\n"),
     );
@@ -660,6 +660,8 @@ fn slow_request_does_not_delay_server_shutdown() {
     );
 }
 
+mod legacy_paths;
+
 #[test]
 fn inject_bridge_places_script_cleanly() {
     let with_head = String::from_utf8(inject_bridge(
@@ -668,7 +670,7 @@ fn inject_bridge_places_script_cleanly() {
     .unwrap();
     assert_eq!(
         with_head,
-        r#"<!doctype html><html><HEAD lang="en"><script src="/.herdr/bridge.js"></script><title>T</title></HEAD></html>"#
+        r#"<!doctype html><html><HEAD lang="en"><script src="/.sheprd/bridge.js"></script><title>T</title></HEAD></html>"#
     );
 
     let doctype_only = String::from_utf8(inject_bridge(
@@ -677,7 +679,7 @@ fn inject_bridge_places_script_cleanly() {
     .unwrap();
     assert_eq!(
         doctype_only,
-        "<!doctype html><script src=\"/.herdr/bridge.js\"></script>\n<meta charset=\"utf-8\">"
+        "<!doctype html><script src=\"/.sheprd/bridge.js\"></script>\n<meta charset=\"utf-8\">"
     );
 
     let already = b"<!doctype html><script src=\"/.herdr/bridge.js\"></script><body>hi</body>";
@@ -724,21 +726,21 @@ fn theme_switch_updates_served_theme_css_and_example_page_loads() {
     assert_eq!(page.status, 200);
     let html = page.body_str();
     let bridge_pos = html
-        .find(r#"<script src="/.herdr/bridge.js"></script>"#)
+        .find(r#"<script src="/.sheprd/bridge.js"></script>"#)
         .unwrap();
     let kit_pos = html
-        .find(r#"<script src="/.herdr/kit.js"></script>"#)
+        .find(r#"<script src="/.sheprd/kit.js"></script>"#)
         .unwrap();
     // The bridge must load before kit.js so `SheprdKit.inSheprd` is true.
     assert!(bridge_pos < kit_pos);
 
-    let dark_css = get(port, "/.herdr/theme.css", "");
+    let dark_css = get(port, "/.sheprd/theme.css", "");
     assert_eq!(dark_css.status, 200);
     assert!(dark_css.body_str().contains("color-scheme: dark;"));
     assert!(dark_css.body_str().contains("--hk-bg: #15171a;"));
 
     loopback.set_theme(&light);
-    let light_css = get(port, "/.herdr/theme.css", "");
+    let light_css = get(port, "/.sheprd/theme.css", "");
     assert_eq!(light_css.status, 200);
     assert!(light_css.body_str().contains("color-scheme: light;"));
     assert!(light_css.body_str().contains("--hk-bg: #fbfcf8;"));

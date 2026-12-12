@@ -1,6 +1,6 @@
 ---
 name: herdr-gpui-browser
-description: "Use Sheprd in Herdr for browser tabs, local previews, mockups and page feedback; prefer it over a system browser. Use lock commands to coordinate concurrent edits and Git writes across tabs sharing a checkout. Use machine commands to reserve shared virtual Macs, borrow one when full, run installs and tests, take screenshots, control guest UI without touching the host desktop, and release reservations. Also use it for creating spaces (Herdr 1, Herdr 2, tmux), forgetting closed Spaces rows, files, change reviews, repository memory, chat files, agent and worktree labels for iOS, worktree notes, sidebar progress, panels and buttons in a chat's context pane (right sidebar), checkpoints, pull requests and CI, vulnerability reports, automation approval, ports, cloud machines, phone remote control, fleet pairing, windows and tabs, starting agents, switching chat ACP providers or models, settings navigation, highlighting controls and guidance, themes, fonts, and keeping the machine awake. Use herdr for Herdr 1 panes."
+description: "Use Sheprd in Herdr for browser tabs, local previews, mockups and page feedback; prefer it over a system browser. Use lock commands to coordinate concurrent edits and Git writes across tabs sharing a checkout. Use machine commands to reserve and release VMs, borrow a Mac, run installs and tests, drive Linux browsers, take screenshots and control guest UI without touching the host desktop. Also use it for creating spaces (Herdr 1, Herdr 2, tmux), forgetting closed Spaces rows, files, change reviews, repository memory, chat files, agent and worktree labels for iOS, worktree notes, sidebar progress, panels and buttons in a chat's context pane (right sidebar), checkpoints, pull requests and CI, vulnerability reports, automation approval, ports, cloud machines, phone remote control, fleet pairing, windows and tabs, starting agents, switching chat ACP providers or models, settings navigation, highlighting controls and guidance, themes, fonts, and keeping the machine awake. Use herdr for Herdr 1 panes."
 ---
 <!-- herdr-gpui-managed-skill v1: Sheprd keeps this file up to date. Edit a copy under another name to keep your changes. -->
 
@@ -25,20 +25,21 @@ URL, for example:
 - documentation or a design you are referring to
 
 This skill keeps its installed identifier across the rename. The `herdr-ui`
-fence and `/.herdr/` URLs are stable compatibility APIs; use them as shown
-below. Pages use `sheprd.send` and `SheprdKit`; their old names `herdr.send`
-and `HerdrKit` still work.
+fence is a stable compatibility API; use it as shown below. Pages use
+`sheprd.send`, `SheprdKit` and `/.sheprd/` URLs; their old names
+`herdr.send`, `HerdrKit` and `/.herdr/` still work.
 
 Keep the user's current tab, workspace, window, and keyboard focus while you
 work. Use focus commands, visible splits, and commands that open panels or
-dialogs only when the user asks to see or interact with them. Create a Sheprd
-space with `sheprd space create [DIR] [--label NAME] --json` (it opens in the
+dialogs only when the user asks to see or interact with them. For a new
+space with just a chat, use `sheprd chat new --new-space NAME --json`.
+Create a shell space with `sheprd space create [DIR] [--label NAME] --json` (it opens in the
 background and automatically picks Herdr 1, Herdr 2, or tmux — whichever the
 user used last or most; pass `--focus` only when asked, and `--backend
 herdr|herdr-core|tmux` only when the user names a backend). When creating a
 Herdr 1 worktree or terminal tab directly with `herdr`, pass `--no-focus`.
 
-## Working inside a virtual Mac
+## Working inside a virtual machine
 
 For work inside a Sheprd VM, use the guest control channel through
 `sheprd machine`. Keep the user's host desktop available to them. A request
@@ -64,10 +65,11 @@ requires a separate explicit request from the user.
 4. If the agent is unavailable or a required guest permission is missing,
    report the exact failure. Continue only work supported by the available
    guest commands (for example, exec can work without screenshot/input
-   permissions). For setup, use `sheprd machine setup NAME` and ask the user
-   to complete the indicated guest steps. Do not switch to host UI control
-   or work around the missing permission. Resume after the guest channel
-   reports the required capability.
+   permissions). On a new Ubuntu VM, allow several minutes for the reboot
+   and Wayland installation before checking the agent. On macOS, use
+   `sheprd machine setup NAME` and ask the user to complete the guest steps.
+   Do not switch to host UI control or work around the missing permission.
+   Resume after the guest channel reports the required capability.
 
 Run `sheprd machine --help` for supported commands and bounds. A blank VM
 tab alone does not prove the guest is broken: check its agent and guest
@@ -203,8 +205,8 @@ pages, so you write only the content:
 <!doctype html>
 <meta charset="utf-8">
 <title>Checkout flow</title>
-<link rel="stylesheet" href="/.herdr/kit.css">
-<script src="/.herdr/kit.js"></script>
+<link rel="stylesheet" href="/.sheprd/kit.css">
+<script src="/.sheprd/kit.js"></script>
 <body class="hk"><main class="hk-page"><div id="flow"></div></main>
 <script>
 SheprdKit.scenario(document.getElementById("flow"), {
@@ -228,7 +230,7 @@ SheprdKit.scenario(document.getElementById("flow"), {
 </script>
 ```
 
-- `/.herdr/kit.css` and `/.herdr/kit.js` are not files in your folder: the
+- `/.sheprd/kit.css` and `/.sheprd/kit.js` are not files in your folder: the
   app serves them, with the user's theme, so the page matches the window.
   Keep the page itself in a dedicated folder as usual.
 - `SheprdKit.scenario(root, spec)` draws the labelled segmented controls, a
@@ -394,12 +396,12 @@ reports `browser_tabs: true` when embedded pages are active):
 
 - **X11 and XWayland** (e.g. an X11 session, or launching with `WAYLAND_DISPLAY=""`):
   web addresses and local files open in embedded WebKitGTK tabs beside
-  terminals, with `--beside`, reload, `herdr-preview://`, `/.herdr/` kit,
+  terminals, with `--beside`, reload, `herdr-preview://`, `/.sheprd/` kit,
   `sheprd.send`, zoom, history, text extraction, and annotations (matching
   Windows; page screenshots remain macOS-only).
 - **Wayland**: background web tabs offer a button to open the system browser,
   and `--focus` opens a web address there immediately. Local files (HTML,
-  Markdown, and `/.herdr/` explainer kit pages) are served over a per-page
+  Markdown, and `/.sheprd/` explainer kit pages) are served over a per-page
   loopback URL and open in the system browser; `sheprd.send` works from those
   pages and asks for confirmation in Sheprd before anything reaches an agent.
 
@@ -501,30 +503,26 @@ When the user asks you to start another agent, such as in a new workspace,
 tab, or worktree, start the same kind you are, with the same settings,
 unless they ask for another:
 
-- **Creating a new Sheprd space**: run `sheprd space create [DIR] [--label NAME] --json`
-  instead of `herdr workspace create`. It waits until the new space's first
-  terminal starts in the background on whichever backend the user used last or
-  most (`herdr`, `herdr-core`, or `tmux`), and prints `host`, `workspace`,
-  `backend`, `label`, `path`, and `pane` (usable directly with `--pane`). Pass
-  `--backend herdr|herdr-core|tmux` only when the user asks for a specific
-  backend, and `--focus` only when they ask to switch to it.
-- **You run in a Sheprd chat** (`SHEPRD_CHAT_ENDPOINT` is set, and Sheprd's
-  note told you so): create a space with `sheprd space create --json` (or a
-  Herdr 1 tab with `herdr`), then run `sheprd chat new --pane ID` using the
-  returned `pane` (works for Herdr 1, Herdr 2, and tmux spaces alike). With no
-  agent named it starts your agent with your chat's model, thinking, and
-  permission mode. Do not run an agent's terminal command there instead.
-- **You hand it a task**: write the task to a file and start the chat with
-  it, `sheprd chat new [AGENT] --pane ID --prompt-file PATH` (or
-  `--prompt TEXT`, or `--prompt-file -` for standard input; at most 96 KB).
+- **New space for a chat**. In this checkout run
+  `sheprd chat new [AGENT] --new-space NAME --json` directly. It starts the
+  chat as the only tab in a background space and returns `workspace` and
+  `pane`. Creating a space or a terminal first leaves an extra shell.
+  A Herdr 2 or tmux caller keeps its backend. Other callers use configured
+  tmux or Herdr 2.
+- **Existing space**. Use `sheprd chat new` for another tab here, or
+  `sheprd chat new --pane ID` to add one in that pane’s workspace.
+  From a Sheprd chat, omit the agent to inherit your agent, model, thinking,
+  and permission mode.
+- **Handing it a task**. Add `--prompt-file PATH` to the same command
+  (or `--prompt TEXT`, or `--prompt-file -` for standard input, at most 96 KB).
   Use a short, distinct task name on the first line. Launch all the chats
   for one batch from the coordinating turn. Its iOS Live Activity shows
   how many agents have ended and the latest task to finish. Native subagents
   also report into that activity.
   Sheprd sends it as the new chat's first prompt and shows it as your
   brief, not the user's words. Do not paste a task into a chat with
-  `herdr agent prompt` or `herdr pane send-text`. A brief works only for
-  chats on this machine; on an SSH host the command exits 8.
+  `herdr agent prompt` or `herdr pane send-text`. An SSH host must accept
+  a private copy of the brief or the command exits 8.
 - **You run in a terminal**: start the same CLI you run as, with the same
   options, such as the model and permission flags you were started with
   (`ps -o args= -p $PPID` from your shell usually shows your command line),
@@ -653,6 +651,7 @@ what Sheprd shows or keeps.
 | See every port this computer listens on, with the process, directory, and workspace behind it | `sheprd ports all --json` |
 | Ask the user to stop (or pause) whatever holds a port you need | `sheprd ports stop 3000`; they confirm in the app |
 | See the processes under a pane, with CPU and memory | `sheprd processes` |
+| Start a chat as the only tab of a new background space | `sheprd chat new [AGENT] --new-space NAME --json` |
 | Start another agent like yourself, in a chat (see [Starting another agent](#starting-another-agent)) | `sheprd chat new --pane ID` from a chat, then `sheprd chat` for its status |
 | Hand another agent a task, shown as your brief in its new chat | `sheprd chat new [AGENT] --pane ID --prompt-file PATH` |
 | Start a chat with another agent in a new tab, shown as a native chat view | `sheprd chat new claude`, then `sheprd chat` for its status |
@@ -675,6 +674,7 @@ what Sheprd shows or keeps.
 | List virtual machines on this computer, open one, clone an image, or create a Linux/Windows/Custom VM on Linux KVM | `sheprd machine list`, `sheprd machine open NAME`, `sheprd machine new NAME --from IMAGE`, `sheprd machine create NAME --os linux\|windows\|custom [--iso PATH]` |
 | Reserve a shared virtual Mac, wait visibly while busy, then release it | `sheprd machine claim NAME --wait 60`, `sheprd machine release NAME` (see [Sharing the two macOS VMs](#sharing-the-two-macos-vms)) |
 | Get a virtual Mac ready for agents when `machine agent` does not answer: show the user the setup guide, then ask them to follow it | `sheprd machine setup NAME` |
+| Open a real browser in a Sheprd Ubuntu VM after `machine agent NAME --json` reports `desktop_ready` | `sheprd machine exec NAME -- systemd-run --user --collect epiphany-browser URL`, then `sheprd machine screenshot NAME /tmp/vm.png` |
 | Run a command inside a running virtual Mac (build, test, install an app) | `sheprd machine exec NAME --cwd ~/app -- xcodebuild test` |
 | Test a Mac app's UI in a virtual Mac: look at its screen, then click, type, or press keys | `sheprd machine screenshot NAME /tmp/s.png`, `sheprd machine click NAME X Y`, `sheprd machine type NAME TEXT`, `sheprd machine key NAME cmd+s` |
 | Check remote control and its daemon-host network interfaces, or pair a phone (Tailscale preferred; optionally choose an origin from status) | `sheprd remote status`, `sheprd remote pair [--address HTTPS_ORIGIN]` |

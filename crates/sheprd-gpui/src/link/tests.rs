@@ -3,9 +3,11 @@
 use super::*;
 
 mod branding;
+mod handoff;
 #[cfg(not(windows))]
 mod posix;
 mod relay;
+mod share;
 
 #[cfg(windows)]
 const CHECKOUT: &str = r"C:\Users\me\src\herdr-gpui";

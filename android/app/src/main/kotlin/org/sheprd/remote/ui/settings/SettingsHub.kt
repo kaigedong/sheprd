@@ -83,7 +83,6 @@ import org.sheprd.remote.ui.design.SettingsIconTile
 import org.sheprd.remote.ui.design.SettingsItemPosition
 import org.sheprd.remote.ui.design.SettingsNavRow
 import org.sheprd.remote.ui.design.SettingsSectionHeader
-import org.sheprd.remote.ui.design.SettingsStatusPill
 import org.sheprd.remote.ui.design.SettingsSwitchRow
 import org.sheprd.remote.ui.design.catalog.CatalogIcon
 import org.sheprd.remote.vault.VaultPhase
@@ -551,40 +550,14 @@ internal fun LazyListScope.settingsSections(model: SettingsHubModel, actions: Se
                 position = SettingsItemPosition.MIDDLE,
                 onClick = { actions.onNavigate(SettingsPage.VAULT) },
             )
-            SettingsCardItem(position = SettingsItemPosition.LAST) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 13.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                ) {
-                    SettingsIconTile(
-                        icon = Icons.Rounded.Info,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                    ) {
-                        Text(
-                            text = "Sheprd for Android",
-                            style = MaterialTheme.typography.bodyLarge,
-                            fontWeight = FontWeight.Medium,
-                        )
-                        Text(
-                            text = "Version ${BuildConfig.VERSION_NAME}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    SettingsStatusPill(
-                        text = "v${BuildConfig.VERSION_NAME}",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        monospace = true,
-                    )
-                }
-            }
+            SettingsNavRow(
+                icon = Icons.Rounded.Info,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                title = "Version ${BuildConfig.VERSION_NAME}",
+                subtitle = "Changelog",
+                position = SettingsItemPosition.LAST,
+                onClick = { actions.onNavigate(SettingsPage.CHANGELOG) },
+            )
         }
     }
 }

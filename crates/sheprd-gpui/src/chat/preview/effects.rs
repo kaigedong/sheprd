@@ -51,6 +51,14 @@ pub(super) fn entries() -> Vec<Entry> {
             text: format!("::{}\nThis message plays {}.", effect.name(), effect.name()), // i18n: data
         },
     }));
+    // Last, so it shows at the bottom: a live button, one whose link
+    // expired, and one that expires later.
+    entries.push(Entry {
+        id: EntryId(FIRST_SCREEN + Screen::ALL.len() as u64),
+        kind: EntryKind::Agent {
+            text: "The iOS build is ready.\n\n::button[Open the PR](https://github.com/o/r/pull/1)\n::button[Install with OTA](https://example.com/ota/old){expires=2000-01-01T00:00:00Z}\n::button[Install today's](https://example.com/ota/new){expires=2999-01-01T00:00:00Z}".into(), // i18n: data
+        },
+    });
     entries
 }
 

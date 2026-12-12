@@ -11,6 +11,7 @@ use sheprd_chat_protocol::{
     directive::{self, Directive},
     next_step::{collect, next_line},
 };
+use sheprd_remote_control::control::shortcuts::TextShortcuts;
 
 /// The suggestions a chat offers, main first, and the agent message they
 /// came with, which dismissing them is remembered by.
@@ -21,6 +22,42 @@ pub(crate) struct Offer {
     pub(crate) continues: bool,
     pub(crate) entry: EntryId,
     pub(crate) steps: Vec<String>,
+}
+
+/// One suggestion as its chip shows it.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct Chip {
+    /// What the chip says.
+    pub(crate) label: String,
+    /// What a click sends.
+    pub(crate) text: String,
+    /// The text shortcut it names, whose use a click counts.
+    pub(crate) shortcut: Option<String>,
+}
+
+/// `steps` as chips: one in words as it is, one naming a text shortcut
+/// (`::next shortcut:ID`) as that shortcut in `shortcuts`, its title shown
+/// and its whole text sent, and left out when this app holds no such
+/// shortcut.
+pub(crate) fn chips(steps: Vec<String>, shortcuts: &TextShortcuts) -> Vec<Chip> {
+    steps
+        .into_iter()
+        .filter_map(|step| {
+            if sheprd_chat_protocol::shortcut_hint::shortcut_id(&step).is_none() {
+                return Some(Chip {
+                    label: step.clone(),
+                    text: step,
+                    shortcut: None,
+                });
+            }
+            let shortcut = shortcuts.named_by(&step)?;
+            Some(Chip {
+                label: shortcut.label(),
+                text: shortcut.text.clone(),
+                shortcut: Some(shortcut.id.clone()),
+            })
+        })
+        .collect()
 }
 
 /// The suggestions `text`'s `::next` lines outside code offer, main first.

@@ -213,25 +213,25 @@ class HttpAnnouncementSource(
         .build(),
 ) : AnnouncementSource {
     override suspend fun download(): AnnouncementFiles? = withContext(Dispatchers.IO) {
-        val file = get(AnnouncementRules.URL, AnnouncementRules.MAX_FILE_BYTES) ?: return@withContext null
+        val file = client.boundedGet(AnnouncementRules.URL, AnnouncementRules.MAX_FILE_BYTES) ?: return@withContext null
         AnnouncementFiles(
             file = file,
-            openpgp = get(AnnouncementRules.OPENPGP_URL, AnnouncementRules.MAX_OPENPGP_BYTES),
-            ed25519 = get(AnnouncementRules.ED25519_URL, AnnouncementRules.ED25519_BYTES),
+            openpgp = client.boundedGet(AnnouncementRules.OPENPGP_URL, AnnouncementRules.MAX_OPENPGP_BYTES),
+            ed25519 = client.boundedGet(AnnouncementRules.ED25519_URL, AnnouncementRules.ED25519_BYTES),
         )
     }
+}
 
-    /** The body of [url], or null on 404; throws [IOException] on any other failure or past [max] bytes. */
-    private fun get(url: String, max: Int): ByteArray? {
-        val request = Request.Builder().url(url).build()
-        client.newCall(request).execute().use { response ->
-            if (response.code == 404) return null
-            if (!response.isSuccessful) throw IOException("$url answered HTTP ${response.code}")
-            val body = response.body ?: throw IOException("$url answered no body")
-            if (body.contentLength() > max) throw IOException("$url is over $max bytes")
-            val bytes = body.source()
-            if (bytes.request(max + 1L)) throw IOException("$url is over $max bytes")
-            return bytes.readByteArray()
-        }
+/** The body of [url], or null on 404; throws [IOException] on any other failure or past [max] bytes. */
+internal fun OkHttpClient.boundedGet(url: String, max: Int): ByteArray? {
+    val request = Request.Builder().url(url).build()
+    newCall(request).execute().use { response ->
+        if (response.code == 404) return null
+        if (!response.isSuccessful) throw IOException("$url answered HTTP ${response.code}")
+        val body = response.body ?: throw IOException("$url answered no body")
+        if (body.contentLength() > max) throw IOException("$url is over $max bytes")
+        val bytes = body.source()
+        if (bytes.request(max + 1L)) throw IOException("$url is over $max bytes")
+        return bytes.readByteArray()
     }
 }

@@ -7,6 +7,8 @@ pub enum WorktreeCommand {
     Groups,
     List,
     Create {
+        agent: Option<String>,
+        prompt: Option<String>,
         backend: Option<sheprd_backend::WorktreeBackend>,
         /// What the new branch starts from: a local branch or `HEAD` in the
         /// dialog; with `yes`, also a remote branch, tag, or commit.
@@ -92,23 +94,41 @@ pub(super) fn worktree(args: &mut Args) -> Result<WorktreeCommand, CliError> {
     Ok(match verb.to_str() {
         Some("list") => WorktreeCommand::List,
         Some("groups") => WorktreeCommand::Groups,
-        Some("create") => WorktreeCommand::Create {
-            backend: args
-                .text_option("--backend")?
-                .map(|name| {
-                    sheprd_backend::WorktreeBackend::parse(&name).ok_or(CliError::InvalidValue(
-                        "--backend (herdr, herdr-core, tmux, t3code)",
-                    ))
-                })
-                .transpose()?,
-            base: args.text_option("--base")?.map(bounded).transpose()?,
-            cwd: args
-                .option("--cwd")?
-                .map(|path| super::spaces::absolute(path, "--cwd"))
-                .transpose()?,
-            yes: args.flag("--yes"),
-            branch: args.optional_text()?.map(bounded).transpose()?,
-        },
+        Some("create") => {
+            let agent = args.text_option("--agent")?;
+            if agent
+                .as_ref()
+                .is_some_and(|name| name.parse::<sheprd_chat_protocol::Agent>().is_err())
+            {
+                return Err(CliError::InvalidValue("--agent"));
+            }
+            let prompt = args.text_option("--prompt")?.map(bounded).transpose()?;
+            if prompt
+                .as_ref()
+                .is_some_and(|text| text.trim().is_empty() || agent.is_none())
+            {
+                return Err(CliError::InvalidValue("--prompt needs text and --agent"));
+            }
+            WorktreeCommand::Create {
+                agent,
+                prompt,
+                backend: args
+                    .text_option("--backend")?
+                    .map(|name| {
+                        sheprd_backend::WorktreeBackend::parse(&name).ok_or(CliError::InvalidValue(
+                            "--backend (herdr, herdr-core, tmux, t3code)",
+                        ))
+                    })
+                    .transpose()?,
+                base: args.text_option("--base")?.map(bounded).transpose()?,
+                cwd: args
+                    .option("--cwd")?
+                    .map(|path| super::spaces::absolute(path, "--cwd"))
+                    .transpose()?,
+                yes: args.flag("--yes"),
+                branch: args.optional_text()?.map(bounded).transpose()?,
+            }
+        }
         Some("open") => WorktreeCommand::Open,
         Some("delete") => WorktreeCommand::Delete,
         Some("status") => WorktreeCommand::Status,

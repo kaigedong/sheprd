@@ -107,11 +107,16 @@ async fn file(root: PathBuf, path: String, theme: String) -> Response {
 
 /// The explainer kit a mockup links, as the desktop serves it beside the
 /// page; files whose names start with a dot are never read from the folder.
+/// `/.herdr/` is the folder's name before the Sheprd rename, for pages
+/// written for it.
 fn kit(path: &str, theme: String) -> Option<(String, &'static str)> {
-    Some(match path {
-        "/.herdr/kit.css" => (KIT_CSS.to_owned(), "text/css; charset=utf-8"),
-        "/.herdr/kit.js" => (KIT_JS.to_owned(), "text/javascript; charset=utf-8"),
-        "/.herdr/theme.css" => (theme, "text/css; charset=utf-8"),
+    let file = ["/.sheprd/", "/.herdr/"]
+        .iter()
+        .find_map(|folder| path.strip_prefix(folder))?;
+    Some(match file {
+        "kit.css" => (KIT_CSS.to_owned(), "text/css; charset=utf-8"),
+        "kit.js" => (KIT_JS.to_owned(), "text/javascript; charset=utf-8"),
+        "theme.css" => (theme, "text/css; charset=utf-8"),
         _ => return None,
     })
 }

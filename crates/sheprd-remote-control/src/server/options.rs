@@ -114,6 +114,9 @@ pub enum ParseError {
         #[source]
         source: crate::relay_label::Error,
     },
+    /// Never repeats the argument: it may be a share link and its secret.
+    #[error("share-open reads the link on stdin, never from the command line")]
+    ShareOpenArgument,
     #[error("unknown option {0}")]
     Unknown(String),
     #[error("{option} has an invalid value")]
@@ -140,6 +143,11 @@ pub enum Invocation {
     PushStatus {
         state_dir: Option<PathBuf>,
     },
+    /// Runs one operation for a client's `Link` (`crate::ops`): its request
+    /// as JSON on standard input, its reply as JSON on standard output.
+    Call {
+        name: String,
+    },
     /// Prints the pull request badges the running daemon shows as JSON, or
     /// nothing when none answers (`app::pull_requests`).
     PullRequests {
@@ -155,6 +163,9 @@ pub enum Invocation {
     Share {
         state_dir: Option<PathBuf>,
     },
+    /// Fetches the shared session a share link on stdin names, as a guest,
+    /// and prints its transcript as JSON (`sharing::open`). Needs no daemon.
+    ShareOpen,
     /// Marks a device near or away, for Sheprd on the computer the phone
     /// is near (`app::presence`).
     Presence {
@@ -281,7 +292,9 @@ Usage: sheprd-remote-control serve --state-dir DIR [options]
        sheprd-remote-control relay-info [--state-dir DIR]
        sheprd-remote-control push-status [--state-dir DIR]
        sheprd-remote-control pull-requests [--state-dir DIR]
+       sheprd-remote-control call NAME < REQUEST.json
        sheprd-remote-control share [--state-dir DIR] < REQUEST.json
+       sheprd-remote-control share-open < LINK
        sheprd-remote-control presence --device ID --near|--away [--state-dir DIR]
        sheprd-remote-control labels [list|add TAG|rename OLD NEW|remove TAG] [--worktree] [--pane ID | --workspace ID] [--json]
        sheprd-remote-control tags [--offer] [--state-dir DIR] [< TAGS.json]
@@ -378,6 +391,17 @@ pull-requests prints the pull request badges the daemon running here
 shows phones, as JSON, so Sheprd on another computer shows this computer's
 workspaces' pull requests as read with this computer's own accounts; it
 prints nothing when no daemon answers.
+call runs one operation for Sheprd on another computer, such as
+checkpoint.list: its request as JSON on standard input, and on standard
+output {\"ok\": ANSWER} or {\"refused\": {\"kind\", \"message\"}}.
+call capabilities lists the operations this build knows.
+share-open reads a share link on stdin, never from the command line, as
+its #fragment is the secret, and fetches that shared session as its
+browser viewer does, with no daemon running. It prints one JSON object,
+{\"version\":1,\"relay\",\"mode\":\"live\"|\"static\",\"transcript\"}, with a live
+share's older messages before its current view, within 30 seconds, 4 MiB,
+and 5000 messages. Exit codes: 2 not a share link, 3 the share ended,
+4 it expired, 5 offline, 6 it needs a newer version, 1 anything else.
 presence --near marks a phone near Sheprd on another computer, so the
 daemon here holds its alerts too until presence --away, or until two
 minutes pass without another --near; Sheprd there runs it over SSH.
@@ -411,6 +435,14 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Invocation, Par
     }
     match args.next().as_deref().and_then(|arg| arg.to_str()) {
         Some("serve") => {}
+        // `call NAME` and nothing else: the name is checked when it runs.
+        Some("call") => {
+            let name = args.next().and_then(|name| name.into_string().ok());
+            return match (name, args.next()) {
+                (Some(name), None) => Ok(Invocation::Call { name }),
+                _ => Err(ParseError::Value { option: "call" }),
+            };
+        }
         Some(verb @ ("enroll" | "revoke")) => return parse_host(verb == "enroll", args),
         // Takes `enroll`'s options, `--state-dir` alone.
         Some("relay-enroll") => {
@@ -461,6 +493,13 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Invocation, Par
                 Invocation::Enroll { state_dir } => Invocation::Share { state_dir },
                 other => other,
             });
+        }
+        Some("share-open") => {
+            return match args.next() {
+                None => Ok(Invocation::ShareOpen),
+                Some(arg) if arg == "-h" || arg == "--help" => Ok(Invocation::Help),
+                Some(_) => Err(ParseError::ShareOpenArgument),
+            };
         }
         Some("presence") => return parse_presence(args),
         Some("labels") => {

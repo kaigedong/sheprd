@@ -1,0 +1,28 @@
+{
+  "family": "claude-opus-5-5",
+  "prompt": "1.1%",
+  "chat": {
+    "amount": "11%",
+    "dollars": "$4.12"
+  },
+  "hour": "4.5%",
+  "basis": "partly",
+  "spans": 18,
+  "factors": {
+    "effort": {
+      "low": "~0.6×",
+      "max": "~1.7×"
+    },
+    "model": {
+      "haiku": "~0.03×",
+      "sonnet": "~0.4×"
+    }
+  },
+  "suggestion": {
+    "need": "light",
+    "option": "model",
+    "choice": "sonnet",
+    "name": "Sonnet",
+    "factor": "~0.4×"
+  }
+}

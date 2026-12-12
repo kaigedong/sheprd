@@ -8,11 +8,13 @@ error-vcs-demo-host = The demo's hosts run no Git.
 
 error-vcs-checkpoint-branch = That checkpoint was taken on another branch. Check that branch out to restore it.
 error-vcs-checkpoint-busy = A merge, rebase, cherry-pick, or revert is in progress. Finish or abort it first.
+error-vcs-checkpoint-claimed = Another Git change is running in this checkout. Try again when it finishes.
 error-vcs-checkpoint-checkout = No checkout of this branch was found on its host.
 error-vcs-checkpoint-missing = That checkpoint no longer exists.
 error-vcs-checkpoint-output = Checkpoint output was not understood.
 error-vcs-checkpoint-script = Checkpoint Git commands failed
 error-vcs-checkpoint-thread = Could not start the checkpoint worker
+error-vcs-checkpoint-unclaimable = This host has neither Perl nor flock, so a restore cannot keep other Git changes out.
 error-vcs-checkpoint-unborn = This checkout has no commit yet, so it has no checkpoints.
 error-vcs-checkpoint-worker = The checkpoint worker stopped.
 
@@ -60,6 +62,9 @@ error-vcs-git-failed = { $kind ->
 }
 error-vcs-git-no-checkout = No local checkout is focused.
 error-vcs-git-nothing-to-commit = Nothing to commit: the checkout has no changes.
+error-vcs-git-not-checkout = This folder is not in a Git checkout.
+# $branch is the branch name the workspace was listed on.
+error-vcs-git-other-branch = This workspace is no longer on { $branch }.
 # $kind is the step that failed. $operation is its English description,
 # shown for a step not listed here.
 error-vcs-git-process = { $kind ->

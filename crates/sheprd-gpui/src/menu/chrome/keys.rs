@@ -216,6 +216,10 @@ impl SheprdWindow {
             self.share_session_key(event, window, cx);
             return;
         }
+        if self.menu.page == Some(Page::ContinueShare) {
+            self.continue_share_key(event, window, cx);
+            return;
+        }
         if self.menu.page == Some(Page::DeviceRoute) {
             self.device_route_key(event, window, cx);
             return;
@@ -470,7 +474,7 @@ impl SheprdWindow {
                 self.act_on_version_mismatch(window, cx);
             }
             "enter" if self.menu.page == Some(Page::Install) => {
-                cx.open_url(crate::about::WEBSITE);
+                cx.open_url(crate::constants::HERDR_WEBSITE);
             }
             "enter"
                 if self.menu.page == Some(Page::Keybinds)

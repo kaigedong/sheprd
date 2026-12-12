@@ -24,7 +24,7 @@ pub struct Price {
 
 /// Cost by token type, US dollars.
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Serialize)]
-#[serde(deny_unknown_fields)]
+#[serde(default, deny_unknown_fields)]
 pub struct Cost {
     pub input: f64,
     pub cache_write: f64,
@@ -119,6 +119,21 @@ fn bare(model: &str) -> String {
 
 /// The prices of `model`, if known.
 pub fn price(model: &str) -> Option<Price> {
+    priced(model).map(|(_, price)| price)
+}
+
+/// The priced family `model` belongs to, such as `claude-opus-5-5` for
+/// `claude-opus-5-5-20261001`.
+pub fn family(model: &str) -> Option<&'static str> {
+    priced(model).map(|(family, _)| family)
+}
+
+/// Every priced family, newest of each line first as the table lists them.
+pub fn families() -> impl Iterator<Item = &'static str> {
+    PRICES.iter().map(|(family, _)| *family)
+}
+
+fn priced(model: &str) -> Option<(&'static str, Price)> {
     let model = bare(model);
     PRICES
         .iter()
@@ -130,7 +145,7 @@ pub fn price(model: &str) -> Option<Price> {
                     .is_none_or(|next| matches!(next, '-' | '@' | '.' | '_' | ':' | '['))
         })
         .max_by_key(|(prefix, _)| prefix.len())
-        .map(|(_, price)| *price)
+        .map(|(family, price)| (*family, *price))
 }
 
 impl Price {
@@ -186,6 +201,9 @@ mod tests {
         assert_eq!(price("gpt-6.2-astra").map(|p| p.output), Some(40.));
         assert_eq!(price("gpt-6-solar"), None);
         assert_eq!(price("qwen3-coder"), None);
+        assert_eq!(family("claude-opus-5-5-20261001"), Some("claude-opus-5-5"));
+        assert_eq!(family("qwen3-coder"), None);
+        assert!(families().any(|family| family == "claude-opus-5-5"));
     }
 
     #[test]

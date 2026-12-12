@@ -136,7 +136,7 @@ fn an_agent_with_its_own_bypass_mode_has_no_shield(cx: &mut TestAppContext) {
         transcript: Box::new(transcript),
     };
     let _stream = attach_with(&view, &program, snapshot, cx);
-    assert!(cx.debug_bounds("chat-setting-mode").is_some());
+    assert!(cx.debug_bounds("chat-home-mode").is_some());
     assert!(cx.debug_bounds("chat-auto-accept").is_none());
 }
 

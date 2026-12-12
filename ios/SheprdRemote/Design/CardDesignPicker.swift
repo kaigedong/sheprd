@@ -2,14 +2,21 @@ import SheprdRemoteCore
 import SwiftUI
 import UIKit
 
-/// Where a card preview stands: being read, ready, or failed with why.
+/// Where a card preview stands: being read, ready, failed with why, or
+/// not drawn by this computer at all, with what to do about it.
 enum CardPreviewPhase {
     case loading
     case ready(UIImage)
     case failed(String)
+    case unavailable(String)
 
     var image: UIImage? {
         if case let .ready(image) = self { image } else { nil }
+    }
+
+    /// Why this card cannot be shared, when it never will be as things stand.
+    var unavailableReason: String? {
+        if case let .unavailable(reason) = self { reason } else { nil }
     }
 }
 
@@ -18,11 +25,12 @@ enum CardPreviewPhase {
 /// jump to one, its name and what it shows, and one prominent button that
 /// shares the picked card. A preview still being read keeps its design's
 /// shape, so nothing moves when the card arrives. `load` is asked for each
-/// design as its page comes near, so cards are read lazily.
-struct CardDesignPicker: View {
-    @Binding var selection: YouCardDesign
-    let phase: (YouCardDesign) -> CardPreviewPhase
-    let load: (YouCardDesign) -> Void
+/// design as its page comes near, so cards are read lazily. Works for any
+/// card's designs: the You card's and the cost card's.
+struct CardDesignPicker<Design: ShareCardDesign>: View {
+    @Binding var selection: Design
+    let phase: (Design) -> CardPreviewPhase
+    let load: (Design) -> Void
     /// While true, the button shows progress and takes no second tap.
     var preparing = false
     /// A line over the button: what is still read, or what went wrong.
@@ -31,14 +39,14 @@ struct CardDesignPicker: View {
     let share: () -> Void
 
     /// The page scrolled to, kept in step with `selection`.
-    @State private var scrolled: YouCardDesign?
+    @State private var scrolled: Design?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(spacing: Tokens.Space.xl) {
             carousel
             Picker("Design", selection: $selection) {
-                ForEach(YouCardDesign.allCases) { Text($0.title).tag($0) }
+                ForEach(Array(Design.allCases)) { Text($0.title).tag($0) }
             }
             .pickerStyle(.segmented)
             .padding(.horizontal, Tokens.Space.xl)
@@ -48,7 +56,6 @@ struct CardDesignPicker: View {
             }
             .multilineTextAlignment(.center)
             .accessibilityElement(children: .combine)
-            Spacer(minLength: 0)
             VStack(spacing: Tokens.Space.m) {
                 if let note {
                     Text(note)
@@ -69,7 +76,7 @@ struct CardDesignPicker: View {
                     .frame(maxWidth: .infinity, minHeight: Tokens.Size.tapTargetIOS)
                 }
                 .buttonKind(.prominent)
-                .disabled(preparing)
+                .disabled(preparing || phase(selection).unavailableReason != nil)
                 .accessibilityHint("Shares the \(selection.title) card")
             }
             .padding(.horizontal, Tokens.Space.xl)
@@ -90,7 +97,7 @@ struct CardDesignPicker: View {
     private var carousel: some View {
         ScrollView(.horizontal) {
             LazyHStack(spacing: Tokens.Space.l) {
-                ForEach(YouCardDesign.allCases) { design in
+                ForEach(Array(Design.allCases)) { design in
                     CardPreview(design: design, phase: phase(design), selected: design == selection)
                         .containerRelativeFrame(.horizontal)
                         .id(design)
@@ -104,13 +111,14 @@ struct CardDesignPicker: View {
         .scrollPosition(id: $scrolled)
         .scrollIndicators(.hidden)
         .contentMargins(.horizontal, Tokens.Space.xxxl * 2, for: .scrollContent)
-        .frame(height: 400)
+        // Fills the sheet's height, so a portrait card shows large.
+        .frame(minHeight: 320, idealHeight: 400, maxHeight: .infinity)
     }
 }
 
 /// One design's card, or a placeholder of its shape while it is read.
-private struct CardPreview: View {
-    let design: YouCardDesign
+private struct CardPreview<Design: ShareCardDesign>: View {
+    let design: Design
     let phase: CardPreviewPhase
     let selected: Bool
 
@@ -139,13 +147,21 @@ private struct CardPreview: View {
         case .loading:
             placeholder { ProgressView() }
         case let .failed(reason):
-            placeholder {
-                Label(reason, systemImage: "exclamationmark.triangle.fill")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-                    .padding(Tokens.Space.l)
+            notice(reason, symbol: "exclamationmark.triangle.fill")
+        case let .unavailable(reason):
+            notice(reason, symbol: "arrow.down.circle")
+        }
+    }
+
+    private func notice(_ reason: String, symbol: String) -> some View {
+        placeholder {
+            VStack(spacing: Tokens.Space.s) {
+                Image(systemName: symbol).font(.title2)
+                Text(reason).font(.footnote)
             }
+            .foregroundStyle(.secondary)
+            .multilineTextAlignment(.center)
+            .padding(Tokens.Space.l)
         }
     }
 
@@ -157,7 +173,7 @@ private struct CardPreview: View {
         switch phase {
         case .ready: design.blurb
         case .loading: "Loading"
-        case let .failed(reason): reason
+        case let .failed(reason), let .unavailable(reason): reason
         }
     }
 }

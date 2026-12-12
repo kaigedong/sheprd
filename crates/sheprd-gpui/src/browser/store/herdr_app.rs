@@ -15,11 +15,27 @@ use std::collections::BTreeSet;
 const PREFIX: &str = "herdr-app:";
 /// How the ids of projected Rex sessions and windows start in the store.
 const REX_PREFIX: &str = "rex-session:";
+/// How the ids of a local T3 Code server's projects and threads start in
+/// the store.
+const T3_PREFIX: &str = "t3:";
 
 /// Whether `id`, a workspace's or a tab's document id, belongs to an
-/// externally owned mirrored space (Herdr desktop app or Rex server).
+/// externally owned mirrored space (Herdr desktop app, Rex server, or T3
+/// Code server).
 pub(crate) fn is_herdr_app(id: &str) -> bool {
-    id.starts_with(PREFIX) || id.starts_with(REX_PREFIX)
+    id.starts_with(PREFIX) || id.starts_with(REX_PREFIX) || is_t3(id)
+}
+
+/// Whether `id`, a workspace's or a tab's store id, is a T3 Code project's
+/// or thread's.
+pub(crate) fn is_t3(id: &str) -> bool {
+    id.starts_with(T3_PREFIX)
+}
+
+/// The store's id for T3 Code's project or thread `id` on the server whose
+/// environment is `environment`.
+pub(crate) fn t3_id(environment: &str, id: &str) -> String {
+    format!("{T3_PREFIX}{environment}:{id}")
 }
 
 /// The store's id for Herdr's space or tab `id`.
@@ -90,6 +106,13 @@ impl Store {
     #[cfg(feature = "rex")]
     pub(crate) fn mirror_rex(&mut self, scope: &Scope, rex: &HerdrSpaces) -> bool {
         self.mirror_external(scope, REX_PREFIX, rex)
+    }
+
+    /// Mirrors a local T3 Code server's projects, each with a tab for every
+    /// thread opened as a chat. Never saved; closing one hides it and leaves
+    /// its chat running.
+    pub(crate) fn mirror_t3(&mut self, scope: &Scope, t3: &HerdrSpaces) -> bool {
+        self.mirror_external(scope, T3_PREFIX, t3)
     }
 
     fn mirror_external(&mut self, scope: &Scope, prefix: &str, external: &HerdrSpaces) -> bool {
@@ -201,6 +224,12 @@ impl Store {
         for tab in gone.into_iter().filter(|tab| tab.is_herdr_app()) {
             self.remember_dropped(tab.id);
         }
+    }
+
+    /// Shows the external tab or space `id` again after the user closed it
+    /// here; the next mirror holds it. Whether it was hidden.
+    pub(crate) fn reveal_external(&mut self, scope: &Scope, id: &str) -> bool {
+        self.herdr_hidden.remove(&(scope.clone(), id.to_owned()))
     }
 
     /// Where `scope`'s next own workspace goes: before Herdr's spaces,

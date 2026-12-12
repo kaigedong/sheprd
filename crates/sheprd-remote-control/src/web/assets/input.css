@@ -221,6 +221,7 @@
   .action-row { @apply flex flex-wrap gap-2 my-2.5; }
   .prose .action-btn { @apply inline-flex items-center min-h-11 px-4 rounded-full bg-raised text-accent font-semibold text-[15px] no-underline active:opacity-60; }
   .prose .action-btn-primary { @apply bg-accent text-white; }
+  .prose .action-btn-expired { @apply bg-transparent text-muted font-medium border border-dashed border-line pointer-events-none; }
   .prose table { @apply block overflow-x-auto text-sm my-2; }
   .prose td, .prose th { @apply border border-line px-2 py-1; }
   /* Terminal tabs. The page fills the visual viewport, which app.js keeps

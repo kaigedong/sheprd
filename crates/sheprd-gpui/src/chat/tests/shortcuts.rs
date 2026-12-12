@@ -54,8 +54,28 @@ fn with_commands() -> ServerMessage {
     }
 }
 
+/// The next command sent, a prompt's origin without the shortcuts it
+/// names, which `next_steps` checks.
 fn next_command(stream: &mut Peer) -> Command {
     match read(stream) {
+        Some(ClientMessage::Command {
+            command:
+                Command::Prompt {
+                    text,
+                    attachments,
+                    mut origin,
+                },
+            ..
+        }) => {
+            if let Some(origin) = &mut origin {
+                origin.shortcuts.clear();
+            }
+            Command::Prompt {
+                text,
+                attachments,
+                origin,
+            }
+        }
         Some(ClientMessage::Command { command, .. }) => command,
         other => panic!("a command, got {other:?}"),
     }

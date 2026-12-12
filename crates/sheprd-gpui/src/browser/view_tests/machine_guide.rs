@@ -1,5 +1,5 @@
 use super::*;
-use crate::machine::{Name, guide};
+use crate::machine::{Name, guide, metadata::GuestOs};
 use gpui::{Modifiers, MouseButton};
 
 fn click(cx: &mut VisualTestContext, selector: &'static str) {
@@ -21,7 +21,7 @@ fn the_setup_guide_sits_beside_the_machine_and_closes(cx: &mut gpui::TestAppCont
         let location = Some(Location::Machine { name: name.clone() });
         let id = Store::update(cx, |store| store.open(scope, "w0", location, None)).unwrap();
         view.update(cx, |view, cx| view.show_browser_tab(id, window, cx));
-        guide::begin(&name, guide::Opening::Shown, cx);
+        guide::begin_for(&name, GuestOs::Macos, guide::Opening::Shown, cx);
     });
     draw(cx);
     draw(cx);
@@ -41,4 +41,29 @@ fn the_setup_guide_sits_beside_the_machine_and_closes(cx: &mut gpui::TestAppCont
     click(cx, "machine-guide-close");
     assert!(cx.debug_bounds("machine-guide").is_none());
     assert!(cx.update(|_, _| guide::shown(&name)).is_none());
+}
+
+/// Linux signs in by itself. Closing the guide leaves the machine tab open.
+#[gpui::test]
+fn linux_setup_docks_without_manual_sign_in(cx: &mut gpui::TestAppContext) {
+    let (view, cx) = window(cx);
+    cx.simulate_resize(gpui::size(gpui::px(1100.), gpui::px(600.)));
+    let name = Name::try_from("guide-linux".to_owned()).unwrap();
+    cx.update(|window, cx| {
+        let scope = scope(&view.read(cx).endpoints[0]);
+        let location = Some(Location::Machine { name: name.clone() });
+        let id = Store::update(cx, |store| store.open(scope, "w0", location, None)).unwrap();
+        view.update(cx, |view, cx| view.show_browser_tab(id, window, cx));
+        guide::begin_for(&name, GuestOs::Linux, guide::Opening::Shown, cx);
+    });
+    draw(cx);
+    draw(cx);
+    assert_eq!(
+        cx.debug_bounds("machine-guide").unwrap().size.width,
+        gpui::px(280.)
+    );
+    assert!(cx.debug_bounds("machine-guide-signed-in").is_none());
+    click(cx, "machine-guide-close");
+    assert!(cx.debug_bounds("machine-guide").is_none());
+    assert!(cx.debug_bounds("machine-notice").is_some());
 }

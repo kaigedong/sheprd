@@ -5,7 +5,9 @@ import Foundation
 /// prompts and estimated hours folded from their agents' session history,
 /// and what the desktop app counted itself. Times are Unix milliseconds;
 /// days start at the phone's midnight. Older computers answer 404.
-public struct YouSummary: Decodable, Equatable, Sendable {
+/// Encodes to the same JSON, so the phone can post what it shows for the
+/// computer to draw as a card.
+public struct YouSummary: Codable, Equatable, Sendable {
     /// How far back the summary reaches.
     public enum Range: String, CaseIterable, Codable, Identifiable, Sendable {
         case week = "7d"
@@ -46,6 +48,16 @@ public struct YouSummary: Decodable, Equatable, Sendable {
     /// Agent milliseconds by project.
     public var projects: [YouCount]
     public var app: YouApp
+    /// The machine the summary was filtered to, as the computer echoes
+    /// it; nil for all of them, and from a computer that ignores `host`.
+    public var host: String?
+    /// Every machine with prompts in the span, most first; nil from a
+    /// computer that predates the list.
+    public var hosts: [YouHost]?
+    /// Whether `medianWords` is estimated from several computers' medians,
+    /// as a sum of computers cannot know the median of all their prompts.
+    /// The phone's own; never sent or read.
+    public var medianIsEstimate = false
 
     public init(
         range: Range,
@@ -64,7 +76,9 @@ public struct YouSummary: Decodable, Equatable, Sendable {
         agents: [YouCount] = [],
         models: [YouCount] = [],
         projects: [YouCount] = [],
-        app: YouApp = YouApp()
+        app: YouApp = YouApp(),
+        host: String? = nil,
+        hosts: [YouHost]? = nil
     ) {
         self.range = range
         self.since = since
@@ -83,11 +97,13 @@ public struct YouSummary: Decodable, Equatable, Sendable {
         self.models = models
         self.projects = projects
         self.app = app
+        self.host = host
+        self.hosts = hosts
     }
 
     enum CodingKeys: String, CodingKey {
         case range, since, until, offset, totals, previous, days, hours, streak, daily
-        case devices, agents, models, projects, app
+        case devices, agents, models, projects, app, host, hosts
         case historySince = "history_since"
         case medianWords = "median_words"
     }
@@ -111,6 +127,8 @@ public struct YouSummary: Decodable, Equatable, Sendable {
         models = try container.decodeIfPresent([YouCount].self, forKey: .models) ?? []
         projects = try container.decodeIfPresent([YouCount].self, forKey: .projects) ?? []
         app = try container.decodeIfPresent(YouApp.self, forKey: .app) ?? YouApp()
+        host = try container.decodeIfPresent(String.self, forKey: .host)
+        hosts = try container.decodeIfPresent([YouHost].self, forKey: .hosts)
     }
 
     /// Exactly 24 hours, whatever the computer sent.
@@ -168,7 +186,7 @@ public struct YouSummary: Decodable, Equatable, Sendable {
 }
 
 /// The totals of a span.
-public struct YouTotals: Decodable, Equatable, Sendable {
+public struct YouTotals: Codable, Equatable, Sendable {
     public var prompts: Int64
     public var phonePrompts: Int64
     public var imagePrompts: Int64
@@ -233,7 +251,7 @@ public struct YouTotals: Decodable, Equatable, Sendable {
 }
 
 /// One day of the range.
-public struct YouDay: Decodable, Equatable, Sendable {
+public struct YouDay: Codable, Equatable, Sendable {
     /// The day's local midnight.
     public var at: Int64
     public var prompts: Int64
@@ -277,7 +295,7 @@ public struct YouStreak: Codable, Equatable, Sendable {
 
 /// Averages per day over the days since the person's history began, so
 /// days before they started never pull an average down.
-public struct YouDaily: Decodable, Equatable, Sendable {
+public struct YouDaily: Codable, Equatable, Sendable {
     /// Days counted, today included; zero without any history.
     public var days: Int64
     /// The person's estimated time a day.
@@ -318,6 +336,37 @@ public struct YouCount: Codable, Equatable, Identifiable, Sendable {
     public var id: String { label }
 }
 
+/// A machine with prompts in the span.
+public struct YouHost: Codable, Equatable, Identifiable, Sendable {
+    /// Its host id, as `host=` takes it.
+    public var id: String
+    public var label: String
+    public var prompts: Int64
+    /// Its prompts in the span just before, so a machine used only then
+    /// is still counted once for the change.
+    public var previousPrompts: Int64
+
+    public init(id: String, label: String, prompts: Int64, previousPrompts: Int64 = 0) {
+        self.id = id
+        self.label = label
+        self.prompts = prompts
+        self.previousPrompts = previousPrompts
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id, label, prompts
+        case previousPrompts = "previous_prompts"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(String.self, forKey: .id)
+        label = try container.decodeIfPresent(String.self, forKey: .label) ?? id
+        prompts = try container.decodeIfPresent(Int64.self, forKey: .prompts) ?? 0
+        previousPrompts = try container.decodeIfPresent(Int64.self, forKey: .previousPrompts) ?? 0
+    }
+}
+
 /// One command run from the desktop app.
 public struct YouCommand: Codable, Equatable, Identifiable, Sendable {
     public var name: String
@@ -332,7 +381,7 @@ public struct YouCommand: Codable, Equatable, Identifiable, Sendable {
 }
 
 /// What the desktop app counted itself: only counts, never which keys.
-public struct YouApp: Decodable, Equatable, Sendable {
+public struct YouApp: Codable, Equatable, Sendable {
     /// The day it started counting, `YYYY-MM-DD`, nil before it has.
     public var since: String?
     public var clicks: Int64

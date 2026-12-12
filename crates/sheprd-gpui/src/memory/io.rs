@@ -182,7 +182,7 @@ pub(crate) fn forget_entries(
     })
 }
 
-fn repo_label(common_dir: &Path, checkout_path: &Path) -> String {
+pub(crate) fn repo_label(common_dir: &Path, checkout_path: &Path) -> String {
     // Normal checkouts have `<repo>/.git`; bare repos have `<repo>.git`.
     let candidate = if common_dir.file_name().and_then(|n| n.to_str()) == Some(".git") {
         common_dir.parent().unwrap_or(checkout_path)

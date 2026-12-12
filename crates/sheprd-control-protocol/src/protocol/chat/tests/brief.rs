@@ -71,3 +71,22 @@ fn a_briefed_chat_new_waits_for_its_copy() {
     );
     assert_eq!(new(None).wait_seconds(), 0);
 }
+
+#[test]
+fn new_space_waits_for_the_first_tab_and_rejects_a_pane() {
+    let op = ChatOp::NewSpace {
+        label: "Review".into(),
+        agent: None,
+        prompt: Some("Review changes".into()),
+    };
+    let wire = serde_json::to_string(&op).unwrap();
+    assert_eq!(serde_json::from_str::<ChatOp>(&wire).unwrap(), op);
+    assert_eq!(
+        op.wait_seconds(),
+        BRIEF_WAIT_SECONDS + crate::protocol::work::SPACE_CREATE_WAIT_SECONDS
+    );
+    assert!(
+        serde_json::from_str::<ChatOp>(r#"{"op":"new_space","label":"Review","pane":"core:t1"}"#)
+            .is_err()
+    );
+}

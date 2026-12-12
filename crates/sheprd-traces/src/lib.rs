@@ -13,6 +13,9 @@
 
 #![cfg_attr(test, allow(clippy::disallowed_methods))]
 
+#[cfg(feature = "card")]
+mod card;
+pub mod credit;
 mod error;
 pub mod habits;
 mod host;

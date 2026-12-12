@@ -1,9 +1,13 @@
 //! The agent's suggested next messages (`::next`) as chips above the
 //! composer: a click sends one as a prompt, an Option-click puts it in the
 //! composer to edit, and ✕ puts them all away until the next reply. The
-//! one chip to continue with has no ✕: typing puts it away.
+//! one chip to continue with has no ✕: typing puts it away. A suggestion
+//! naming a text shortcut shows its title and sends its text.
 
-use super::super::{chats::ChatPane, next_steps::offer};
+use super::super::{
+    chats::ChatPane,
+    next_steps::{Chip, chips, offer},
+};
 use crate::i18n::fl;
 use crate::{SheprdWindow, config::corners, notifications::safe_text};
 use gpui::{prelude::*, *};
@@ -25,13 +29,17 @@ impl SheprdWindow {
             return None;
         }
         let offer = offer(chat.session.transcript(), chat.next_dismissed)?;
+        let chips = chips(offer.steps, &crate::text_shortcuts::Store::current(cx));
+        if chips.is_empty() {
+            return None;
+        }
         let theme = &self.theme;
         let small = self.chat_small_text();
         let pane_id = chat.target.pane_id.clone();
         let dismissed_in = pane_id.clone();
         let entry = offer.entry;
         let continues = offer.continues;
-        let chips = offer.steps.into_iter().enumerate().map(|(index, text)| {
+        let chips = chips.into_iter().enumerate().map(|(index, chip)| {
             let main = index == 0;
             let (fill, border, ink) = if main {
                 let fill = theme.primary();
@@ -57,7 +65,7 @@ impl SheprdWindow {
                 .text_color(rgb(ink))
                 .cursor_pointer()
                 .hover(|chip| chip.border_color(rgb(theme.primary())))
-                .child(div().min_w_0().child(safe_text(&text, 200)))
+                .child(div().min_w_0().child(safe_text(&chip.label, 200)))
                 .child(
                     svg()
                         .flex_none()
@@ -69,9 +77,9 @@ impl SheprdWindow {
                 .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                     cx.stop_propagation();
                     if event.modifiers().alt {
-                        this.edit_chat_next_step(&pane_id, &text, window, cx);
+                        this.edit_chat_next_step(&pane_id, &chip.text, window, cx);
                     } else {
-                        this.send_chat_next_step(&pane_id, entry, &text, cx);
+                        this.send_chat_next_step(&pane_id, entry, &chip, cx);
                     }
                 }))
         });
@@ -127,16 +135,18 @@ impl SheprdWindow {
         )
     }
 
-    /// Sends `text`, one of `entry`'s suggestions, as the next prompt, as
-    /// if typed and sent. Once sent, `entry`'s chips go away at once, before
-    /// the prompt reaches the transcript, so a second click sends nothing.
+    /// Sends `chip`, one of `entry`'s suggestions, as the next prompt, as
+    /// if typed and sent, counting a use of the shortcut it names. Once
+    /// sent, `entry`'s chips go away at once, before the prompt reaches the
+    /// transcript, so a second click sends nothing.
     pub(in crate::chat) fn send_chat_next_step(
         &mut self,
         pane_id: &str,
         entry: EntryId,
-        text: &str,
+        chip: &Chip,
         cx: &mut Context<Self>,
     ) {
+        let text = chip.text.as_str();
         let Some(pane) = self.chats.pane_mut(pane_id) else {
             return;
         };
@@ -144,7 +154,13 @@ impl SheprdWindow {
             return;
         }
         pane.history.push(text, pane.session.transcript());
-        let origin = Some(pane.target.origin());
+        let mut origin = pane.target.origin(cx);
+        // The agent hears the order this use makes; the count itself is
+        // saved only once the prompt went.
+        if let Some(id) = &chip.shortcut {
+            origin.shortcuts = crate::text_shortcuts::Store::hints_after_use(cx, id);
+        }
+        let origin = Some(origin);
         pane.error = match pane.send(Command::Prompt {
             attachments: Vec::new(),
             origin,
@@ -152,6 +168,9 @@ impl SheprdWindow {
         }) {
             Ok(_) => {
                 pane.next_dismissed = Some(entry);
+                if let Some(id) = &chip.shortcut {
+                    crate::text_shortcuts::Store::record_use(cx, id);
+                }
                 None
             }
             Err(error) => Some(crate::i18n::Localize::localize(&error)),

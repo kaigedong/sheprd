@@ -93,7 +93,7 @@ for ((attempt = 0; attempt < 60; attempt++)); do
     sleep 2
 done
 [[ -n "$run_id" ]] || fail "Run not visible after 120s; inspect Actions for request $request_id before retrying"
-printf 'Watching https://github.com/%s/actions/runs/%s (protected jobs may await owner approval)\n' "$repo" "$run_id"
+printf 'Watching https://github.com/%s/actions/runs/%s\n' "$repo" "$run_id"
 gh run watch "$run_id" --repo "$repo" --exit-status
 conclusion=$(gh run view "$run_id" --repo "$repo" --json conclusion --jq .conclusion)
 [[ "$conclusion" == success ]] || fail "Release run concluded: $conclusion"

@@ -4,10 +4,10 @@ import SwiftUI
 
 /// A new workspace its computer is making in the background
 /// (`POST /api/v2/creations`): the form closes as soon as the computer
-/// accepts it, and `CreationToast` follows each step until it opens.
+/// accepts it, and `CreationToast` follows each step until it is ready.
 struct PendingCreation: Identifiable, Equatable {
     enum Outcome: Equatable {
-        /// Made, but the person moved on meanwhile: it waits for a tap.
+        /// Made and waiting for an explicit tap on Open.
         case ready(Created)
         case failed(String)
     }
@@ -24,11 +24,18 @@ struct PendingCreation: Identifiable, Equatable {
     let tabTitle: String
     /// What the toast calls it: the workspace's name, else its branch or
     /// folder.
-    let name: String
+    var name: String {
+        let candidates: [String?] = [request.title, request.branch, URL(fileURLWithPath: request.cwd).lastPathComponent]
+        return candidates
+            .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .first { !$0.isEmpty } ?? "workspace"
+    }
     let started: Date
     /// `AppModel.navigations` when the form closed: the workspace opens by
     /// itself only if the person has not moved since.
     let navigations: Int
+    /// Captured at submission so a later choice cannot change this job or its retry.
+    var openAutomatically = true
     /// What the form was created with, remembered once it is made.
     let choices: RecentWorkspace.Made?
     var step: CreationStep
@@ -88,7 +95,7 @@ extension AppModel {
     /// when the person asked, if that was a while before this call.
     func startCreation(
         _ request: NewWorkspaceRequest, device: String, tabTitle: String, choices: RecentWorkspace.Made? = nil, moves: Int? = nil,
-        question: Bool = false, pictures: [Data] = []
+        question: Bool = false, pictures: [Data] = [], openAutomatically: Bool = true
     ) async throws -> Bool {
         let accepted: CreationAccepted
         do {
@@ -101,13 +108,10 @@ extension AppModel {
         if request.opens != .shell, !request.agent.isEmpty {
             recentAgent = request.agent
         }
-        let candidates: [String?] = [request.title, request.branch, URL(fileURLWithPath: request.cwd).lastPathComponent]
-        let named = candidates
-            .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .first { !$0.isEmpty } ?? "workspace"
         let item = PendingCreation(
             device: device, remote: accepted.id, request: request, pictures: pictures, tabTitle: tabTitle,
-            name: named, started: .now, navigations: moves ?? navigations, choices: choices, step: accepted.step,
+            started: .now, navigations: moves ?? navigations, openAutomatically: openAutomatically,
+            choices: choices, step: accepted.step,
             question: question
         )
         creations.append(item)
@@ -128,7 +132,11 @@ extension AppModel {
         switch item.outcome {
         case let .ready(created):
             dismissCreation(id)
-            open(created, of: item, settled: true)
+            if created.pane == nil, let workspace = created.workspace {
+                pendingWorkspace = WorkspaceKey(device: item.device, workspace: workspace)
+            } else {
+                open(created, of: item, settled: true)
+            }
         case .failed:
             dismissCreation(id)
             Task {
@@ -137,7 +145,7 @@ extension AppModel {
                     // the prompt not go this time.
                     if try await startCreation(
                         item.request, device: item.device, tabTitle: item.tabTitle, choices: item.choices,
-                        question: item.question, pictures: item.pictures
+                        question: item.question, pictures: item.pictures, openAutomatically: item.openAutomatically
                     ) {
                         if item.question { quick.took(item.request.prompt) }
                     } else {
@@ -192,7 +200,7 @@ extension AppModel {
                 continue
             }
             if status.step == .done, let created = status.created {
-                finish(id, created)
+                finishCreation(id, created)
                 return
             }
             switch status.step {
@@ -213,14 +221,14 @@ extension AppModel {
         change(&creations[index])
     }
 
-    /// Opens it at once when the person is still where they asked from;
+    /// Opens it when requested and the person is still where they asked from;
     /// otherwise the toast offers it for a while.
-    private func finish(_ id: PendingCreation.ID, _ created: Created) {
+    func finishCreation(_ id: PendingCreation.ID, _ created: Created) {
         guard let item = creations.first(where: { $0.id == id }) else { return }
         if let choices = item.choices { remember(choices, asked: item.started) }
         noteAsked(created, of: item.request, device: item.device)
         guard !item.closed else { return dismissCreation(id) }
-        if navigations == item.navigations {
+        if item.openAutomatically, navigations == item.navigations {
             dismissCreation(id)
             open(created, of: item)
             return

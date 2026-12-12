@@ -77,6 +77,7 @@ pub struct Counts {
 
 /// A span's counts, for the summary.
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
+#[serde(default)]
 pub struct Totals {
     /// The first day the app ever counted, or `None` before it has.
     pub since: Option<String>,
@@ -88,7 +89,8 @@ pub struct Totals {
     pub commands: Vec<Command>,
 }
 
-#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
+#[serde(default)]
 pub struct Command {
     pub name: String,
     pub count: u64,

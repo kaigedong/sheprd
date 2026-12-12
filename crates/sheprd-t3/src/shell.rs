@@ -191,6 +191,38 @@ impl Shell {
     }
 }
 
+/// The thread list as `server` has it now, read once with the access
+/// `token`: the stream's first chunk, then the stream is ended. Blocking:
+/// call it on a worker thread.
+pub fn read(server: &crate::http::Server, token: &secrecy::SecretString) -> crate::Result<Shell> {
+    const TAG: &str = "orchestration.subscribeShell";
+    let ticket = server.ticket(token)?;
+    let mut connection = crate::connection::Connection::open(&server.socket(&ticket)?)?;
+    let id = connection.request(TAG, serde_json::json!({}))?;
+    let mut shell = Shell::default();
+    loop {
+        match connection.next_frame()? {
+            crate::frame::ServerFrame::Chunk { request_id, values } if request_id == id => {
+                for value in values {
+                    shell.apply(value)?;
+                }
+                break;
+            }
+            crate::frame::ServerFrame::Exit { request_id, exit } if request_id == id => {
+                return Err(crate::Error::Call {
+                    cause: exit.cause().unwrap_or_default(),
+                    tag: TAG.to_owned(),
+                });
+            }
+            _ => {}
+        }
+    }
+    // The list is read; a failure to end the stream politely changes nothing.
+    let _ = connection.interrupt(&id);
+    connection.close();
+    Ok(shell)
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests;

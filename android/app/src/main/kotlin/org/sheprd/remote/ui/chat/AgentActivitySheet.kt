@@ -306,7 +306,7 @@ private fun SheetCard(modifier: Modifier = Modifier, content: @Composable () -> 
     )
 }
 
-/** [pulls] in their order, dimmed when the chat only mentions them. */
+/** [pulls] in their order, dimmed when the chat only mentions them; each pill keeps its state color. */
 @Composable
 private fun PullRequestCard(
     pulls: List<ChatPullRequest>,
@@ -344,7 +344,7 @@ private fun PullRequestCard(
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    val tone = summary?.tone?.takeUnless { mentioned } ?: Home.PullRequest.Tone.OTHER
+                    val tone = summary?.tone ?: Home.PullRequest.Tone.OTHER
                     PullRequestPill(Home.PullRequest(pull.number, pull.url, tone))
                     if (summary != null) Chevron()
                 }

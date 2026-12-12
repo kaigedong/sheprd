@@ -57,6 +57,10 @@ impl SheprdWindow {
         if !in_front {
             self.navigate_endpoint(endpoint, crate::NavigationTarget::Workspace(workspace), cx);
         }
+        // A T3 Code thread not opened yet runs in no tab: open it.
+        if self.open_t3_thread(terminal, cx) {
+            return;
+        }
         let Ok(tab) = tab.parse::<u64>() else {
             return;
         };

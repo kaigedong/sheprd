@@ -12,10 +12,9 @@ fn notes(
     current: (u64, u64),
     target: &str,
     target_body: Option<&str>,
-    channel: UpdateChannel,
 ) -> Result<Option<String>> {
     let listing = serde_json::to_vec(releases).map_err(Error::ReleaseJson)?;
-    let releases = history(current, channel, |url, _| {
+    let releases = history(current, |url, _| {
         Ok(if url == HISTORY_URL {
             listing.clone()
         } else {
@@ -35,14 +34,8 @@ fn releases_between_the_installed_and_target_are_grouped_newest_first() -> anyho
         // Before the installed version, so not part of what this user gets.
         release("v20260901.1", false, "- ancient"),
     ];
-    let grouped = notes(
-        &listing,
-        (20260917, 1),
-        "20260920.3",
-        Some("- the target"),
-        UpdateChannel::Stable,
-    )?
-    .context("four releases carry notes, so they are grouped")?;
+    let grouped = notes(&listing, (20260917, 1), "20260920.3", Some("- the target"))?
+        .context("four releases carry notes, so they are grouped")?;
     let headings: Vec<&str> = grouped
         .lines()
         .filter(|line| line.starts_with("## "))
@@ -65,13 +58,7 @@ fn releases_between_the_installed_and_target_are_grouped_newest_first() -> anyho
 fn a_single_release_is_not_grouped() -> anyhow::Result<()> {
     let listing = [release("v20260920.3", false, "- the target")];
     assert_eq!(
-        notes(
-            &listing,
-            (20260920, 2),
-            "20260920.3",
-            Some("- the target"),
-            UpdateChannel::Stable
-        )?,
+        notes(&listing, (20260920, 2), "20260920.3", Some("- the target"))?,
         None
     );
     Ok(())
@@ -83,46 +70,29 @@ fn releases_without_notes_are_skipped_rather_than_shown_as_empty_headings() -> a
         release("v20260920.2", false, "   "),
         release("v20260920.1", false, "- the only note"),
     ];
-    let grouped = notes(
-        &listing,
-        (20260919, 1),
-        "20260920.3",
-        Some("- the target"),
-        UpdateChannel::Stable,
-    )?
-    .context("two releases carry notes")?;
+    let grouped = notes(&listing, (20260919, 1), "20260920.3", Some("- the target"))?
+        .context("two releases carry notes")?;
     assert!(!grouped.contains("20260920.2"), "{grouped}");
     assert!(grouped.contains("## 20260920.1"), "{grouped}");
     Ok(())
 }
 
 #[test]
-fn a_stable_install_is_not_shown_prerelease_notes() -> anyhow::Result<()> {
+fn the_target_already_covers_intermediate_betas() -> anyhow::Result<()> {
     let listing = [
-        release("v20260920.2", true, "- only in a beta"),
+        release("v20260920.2", true, "- beta change"),
         release("v20260920.1", false, "- stable note"),
     ];
-    let stable = notes(
+    let grouped = notes(
         &listing,
         (20260919, 1),
         "20260920.3",
-        Some("- the target"),
-        UpdateChannel::Stable,
+        Some("- beta change\n- the target"),
     )?
-    .context("two stable releases carry notes")?;
-    assert!(!stable.contains("only in a beta"), "{stable}");
-    assert!(stable.contains("stable note"), "{stable}");
-
-    // The same release is part of what a beta installation was offered.
-    let beta = notes(
-        &listing,
-        (20260919, 1),
-        "20260920.3",
-        Some("- the target"),
-        UpdateChannel::Beta,
-    )?
-    .context("two releases carry notes")?;
-    assert!(beta.contains("only in a beta"), "{beta}");
+    .context("the target and the last production release")?;
+    assert!(!grouped.contains("20260920.2"), "{grouped}");
+    assert_eq!(grouped.matches("beta change").count(), 1);
+    assert!(grouped.contains("stable note"), "{grouped}");
     Ok(())
 }
 
@@ -136,14 +106,8 @@ fn drafts_and_foreign_tags_never_reach_the_grouped_notes() -> anyhow::Result<()>
         release("v20260920.1-rc.1", false, "- not a calendar version"),
         release("v20260920.1", false, "- published"),
     ];
-    let grouped = notes(
-        &listing,
-        (20260919, 1),
-        "20260920.3",
-        Some("- the target"),
-        UpdateChannel::Stable,
-    )?
-    .context("two published calendar releases carry notes")?;
+    let grouped = notes(&listing, (20260919, 1), "20260920.3", Some("- the target"))?
+        .context("two published calendar releases carry notes")?;
     assert!(!grouped.contains("unpublished"), "{grouped}");
     assert!(!grouped.contains("not a version"), "{grouped}");
     assert!(!grouped.contains("rc.1"), "{grouped}");
@@ -155,14 +119,8 @@ fn the_grouped_list_is_capped() -> anyhow::Result<()> {
     let listing: Vec<serde_json::Value> = (1..=40)
         .map(|counter| release(&format!("v20260920.{counter}"), false, "- note"))
         .collect();
-    let grouped = notes(
-        &listing,
-        (20260901, 1),
-        "20260921.1",
-        Some("- the target"),
-        UpdateChannel::Stable,
-    )?
-    .context("many releases carry notes")?;
+    let grouped = notes(&listing, (20260901, 1), "20260921.1", Some("- the target"))?
+        .context("many releases carry notes")?;
     let headings = grouped
         .lines()
         .filter(|line| line.starts_with("## "))
@@ -201,14 +159,8 @@ fn a_full_page_of_published_releases_fits_the_history_budget() -> anyhow::Result
         .collect();
     let bytes = serde_json::to_vec(&listing).map_err(Error::ReleaseJson)?;
     assert!(bytes.len() < HISTORY_LIMIT, "{} bytes", bytes.len());
-    let grouped = notes(
-        &listing,
-        (20260919, 1),
-        "20260921.1",
-        Some("- the target"),
-        UpdateChannel::Stable,
-    )?
-    .context("a full page of releases carries notes")?;
+    let grouped = notes(&listing, (20260919, 1), "20260921.1", Some("- the target"))?
+        .context("a full page of releases carries notes")?;
     assert!(grouped.starts_with("## 20260921.1"), "{}", &grouped[..40]);
     Ok(())
 }
@@ -220,14 +172,8 @@ fn a_capped_history_says_what_it_left_out() -> anyhow::Result<()> {
     let listing: Vec<serde_json::Value> = (1..=30)
         .map(|index| release(&format!("v20260920.{index}"), false, "- note"))
         .collect();
-    let grouped = notes(
-        &listing,
-        (20260901, 1),
-        "20260921.1",
-        Some("- the target"),
-        UpdateChannel::Stable,
-    )?
-    .context("more releases than the cap")?;
+    let grouped = notes(&listing, (20260901, 1), "20260921.1", Some("- the target"))?
+        .context("more releases than the cap")?;
     assert!(
         grouped.contains("Showing the newest 20 releases"),
         "{grouped}"
@@ -247,14 +193,8 @@ fn long_release_bodies_stop_before_the_renderer_would_cut() -> anyhow::Result<()
     let listing: Vec<serde_json::Value> = (1..=20)
         .map(|index| release(&format!("v20260920.{index}"), false, &body))
         .collect();
-    let grouped = notes(
-        &listing,
-        (20260901, 1),
-        "20260921.1",
-        Some(&body),
-        UpdateChannel::Stable,
-    )?
-    .context("many long releases")?;
+    let grouped =
+        notes(&listing, (20260901, 1), "20260921.1", Some(&body))?.context("many long releases")?;
     assert!(
         grouped.lines().count() <= MAX_GROUPED_LINES,
         "{} lines",

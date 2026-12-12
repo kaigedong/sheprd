@@ -41,6 +41,7 @@ mod launch;
 mod note;
 mod prompts;
 mod recall;
+mod shortcuts;
 mod starts;
 mod template;
 
@@ -437,6 +438,7 @@ impl Context {
         if origin.as_ref().is_some_and(|origin| origin.suggests) {
             body.push('\n');
             body.push_str(&self.part(Kind::Suggest, origin.clone()));
+            body.push_str(&self.shortcuts(origin.as_ref()));
         }
         let spoken = origin.as_ref().is_some_and(|origin| origin.spoken);
         if spoken {
@@ -444,6 +446,25 @@ impl Context {
             body.push_str(&self.part(Kind::Spoken, origin.clone()));
         }
         Some(note::wrap(place, guest.as_ref(), spoken, &body))
+    }
+
+    /// The person's text shortcuts for a prompt typed at `origin`, a client
+    /// that shows suggestions: the list when the agent has not heard this
+    /// one, a word that this device shows none when it last heard a list,
+    /// or nothing.
+    fn shortcuts(&mut self, origin: Option<&Origin>) -> String {
+        let hints = origin.map_or(&[][..], |origin| &origin.shortcuts[..]);
+        match shortcuts::body(hints, self.launch.as_deref()) {
+            Some(body) if self.told.shortcuts.as_ref() != Some(&body) => {
+                let block = note::shortcuts(&body);
+                self.told.shortcuts = Some(body);
+                block
+            }
+            Some(_) => String::new(),
+            // Said once; a device with shortcuts later lists them again.
+            None if self.told.shortcuts.take().is_some() => note::NO_SHORTCUTS.to_owned(),
+            None => String::new(),
+        }
     }
 
     /// A guest's words as the agent gets them: nothing in them can pass

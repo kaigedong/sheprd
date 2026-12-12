@@ -62,6 +62,8 @@ pub(crate) struct Session {
     acks: VecDeque<(CommandId, Option<Rejection>)>,
     /// The agent the program greeted with, until a transcript names one.
     agent: String,
+    /// Turn ends and model or thinking level changes, for the credit ledger.
+    credit: crate::usage::ledger::Boundary,
     /// The last change applied, or `None` when the next connection must
     /// start from a snapshot.
     cursor: Option<Cursor>,
@@ -432,6 +434,14 @@ impl Session {
             .collect()
     }
 
+    /// The last mode requested, until the program accepts or rejects it.
+    pub(super) fn pending_mode(&self) -> Option<&str> {
+        self.pending
+            .iter()
+            .rev()
+            .find_map(|pending| super::modes::chosen(&self.transcript, &pending.command))
+    }
+
     /// Records `command` as waiting and returns the message that sends it.
     pub(crate) fn submit(&mut self, command: Command) -> Result<ClientMessage> {
         if self.transcript.read_only {
@@ -454,6 +464,14 @@ impl Session {
     /// Applies one message, returning whether anything shown changed. An
     /// error ends the connection; the session keeps what it had.
     pub(crate) fn receive(&mut self, message: ServerMessage) -> Result<bool> {
+        let changed = self.apply(message)?;
+        if changed {
+            let _ = self.credit.observe(&self.transcript);
+        }
+        Ok(changed)
+    }
+
+    fn apply(&mut self, message: ServerMessage) -> Result<bool> {
         match message {
             ServerMessage::Welcome { agent, version, .. } => {
                 if version != VERSION {
@@ -674,7 +692,16 @@ impl Session {
                         }
                     }
                 }
-                self.pending.retain(|pending| pending.id != id);
+                // Even a successful acknowledgement clears the home’s pending label.
+                let mut mode_changed = false;
+                self.pending.retain(|pending| {
+                    if pending.id != id {
+                        return true;
+                    }
+                    mode_changed =
+                        super::modes::chosen(&self.transcript, &pending.command).is_some();
+                    false
+                });
                 self.record_ack(id, rejected);
                 // Another client answering first is how a race ends, not
                 // a failure worth showing.
@@ -682,7 +709,7 @@ impl Session {
                 if shown.is_some() {
                     self.rejection = shown;
                 }
-                Ok(shown.is_some())
+                Ok(mode_changed || shown.is_some())
             }
             ServerMessage::Bye { reason } => Err(Error::Bye(reason)),
         }

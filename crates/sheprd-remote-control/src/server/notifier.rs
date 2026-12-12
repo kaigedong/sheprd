@@ -185,6 +185,7 @@ fn notification(
         change,
         state.privacy,
     )
+    .map(|alert| alert.with_shortcuts(&state.shortcuts.current()))
 }
 
 /// Steps every terminal agent's status, starting, updating, or ending its

@@ -1,4 +1,4 @@
-import init, { Guest, invitationId, openStatic, staticId } from "./guest.js";
+import init, { Guest, invitationId, openStatic, richText, staticId } from "./guest.js";
 
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 const report = (state, extra) => postMessage(extra ? { state, ...extra } : { state });
@@ -154,8 +154,33 @@ async function fetchStatic(landing, id) {
   return sealed;
 }
 
+// Agent replies carry how the page draws Sheprd's chat markup (effects,
+// buttons, suggested next messages), read by the rules Sheprd's own chat
+// uses. Reuse unchanged replies, retaining only the current transcript's
+// texts. One-off history pages get their own temporary map.
+function annotate(entries, previous) {
+  const current = new Map();
+  for (const entry of entries || []) {
+    const kind = entry && entry.kind;
+    if (!kind || kind.type !== "agent" || typeof kind.text !== "string") continue;
+    let rich = current.get(kind.text);
+    if (rich === undefined) rich = previous?.get(kind.text);
+    if (rich === undefined) {
+      try {
+        rich = JSON.parse(richText(kind.text));
+      } catch {
+        rich = null;
+      }
+    }
+    current.set(kind.text, rich);
+    kind.rich = rich;
+  }
+  return current;
+}
+
 // The main thread acknowledges each transcript and asks for older pages.
 let rendered = null;
+let richRead;
 let wantOlder = false;
 function listen({ data }) {
   if (data === "rendered") rendered?.();
@@ -174,6 +199,7 @@ function present(transcript, state, epoch) {
       rendered = null;
       resolve();
     };
+    richRead = annotate(transcript?.entries, richRead);
     postMessage({ state, transcript, epoch, ts: Date.now() });
   });
 }
@@ -270,7 +296,9 @@ self.onmessage = async ({ data: { landing, fragment } }) => {
           if (page) {
             wantOlder = false;
             pageTries = 0;
-            postMessage({ page: JSON.parse(page), epoch: guest.epoch() });
+            const shown = JSON.parse(page);
+            annotate(shown.entries);
+            postMessage({ page: shown, epoch: guest.epoch() });
           } else if (older && ++pageTries >= 3) {
             // The view kept changing under the request; let the reader retry.
             wantOlder = false;

@@ -169,7 +169,7 @@ fn normalizing_math_keeps_code_and_html_where_a_fresh_parse_finds_them() {
         let normalized = parse::normalize_math(text);
         assert_eq!(
             normalized.protected,
-            math_input::protected_ranges(&normalized.text),
+            protected_ranges(&normalized.text),
             "{text}"
         );
     }

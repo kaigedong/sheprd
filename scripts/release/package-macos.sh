@@ -56,12 +56,10 @@ for executable in sheprd "${companions[@]}"; do
 done
 # Saved service definitions still address the legacy helper filenames. Never
 # alias the main executable: the deployed bridge rejects two app executables.
-# sheprd-notify is newer than the rename, so nothing addresses a legacy name.
-for companion in "${companions[@]}"; do
-    if [[ $companion == sheprd-* && $companion != sheprd-notify ]]; then
-        cp "$app/Contents/MacOS/$companion" "$app/Contents/MacOS/herdr-${companion#sheprd-}"
-        chmod 755 "$app/Contents/MacOS/herdr-${companion#sheprd-}"
-    fi
+# Relative links keep both the DMG and updater archive from carrying a second
+# copy of each universal binary. sheprd-notify postdates the rename.
+for helper in acp remote-control automate nearby; do
+    ln -s "sheprd-$helper" "$app/Contents/MacOS/herdr-$helper"
 done
 cp "$release_root/assets/macos/Info.plist" "$app/Contents/Info.plist"
 # Each translation's InfoPlist.strings (docs/i18n.md); English is Info.plist itself.

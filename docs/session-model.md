@@ -34,6 +34,9 @@ execution, so SSH, WSL and cloud authentication stay in `sheprd-remote`. Paired 
 and daemon-launched automations still have their own Herdr-specific callers.
 The existing `sheprd-t3` client owns the T3 conversation integration. A T3
 thread keeps its server and thread identity regardless of the terminal backend.
+The desktop lists a T3 server on this computer as the Herdr app's spaces are
+listed: each project a read-only workspace for this run only, each thread an
+agent, and a thread's chat a herdr-core tab once opened (`core_terminals/t3.rs`).
 Further T3 work belongs at the conversation layer, where transcripts, sending a
 turn and approvals can be implemented against the T3 server. The existing
 [T3 integration plan](t3-plan.md) describes what the client already supports.

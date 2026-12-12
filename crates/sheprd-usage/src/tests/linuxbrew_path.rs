@@ -3,7 +3,8 @@ use crate::probe::Shell;
 use std::process::{Command, Stdio};
 
 #[test]
-fn linuxbrew_is_added_only_for_linux_hosts() {
+fn linuxbrew_is_added_only_for_linux_hosts_that_have_it() {
+    let linuxbrew = std::path::Path::new("/home/linuxbrew/.linuxbrew/bin").is_dir();
     for os in ["Darwin", "Linux"] {
         let home = tempfile::tempdir().unwrap();
         let bin = home.path().join("bin");
@@ -37,7 +38,7 @@ fn linuxbrew_is_added_only_for_linux_hosts() {
         let dirs: Vec<_> = output.stdout.split(':').collect();
         assert_eq!(
             dirs.contains(&"/home/linuxbrew/.linuxbrew/bin"),
-            os == "Linux",
+            os == "Linux" && linuxbrew,
             "{os}: {}",
             output.stdout
         );

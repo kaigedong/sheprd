@@ -1,7 +1,7 @@
 // Sheprd's loopback page bridge for local pages opened in the system browser
 // (Linux Phase 1, and Wayland fallback). Mirrors browser/bridge.js's
 // `window.sheprd` API (also `window.herdr`), posting the same JSON to
-// `/p/<token>/.herdr/send`.
+// `/p/<token>/.sheprd/send`.
 //
 // Nothing reaches an agent from the POST itself: Sheprd shows a confirmation
 // card in its own window ("The page sent a result: <summary>. Send to agent?")
@@ -15,7 +15,7 @@
   if (!match) {
     return;
   }
-  var endpoint = "/p/" + match[1] + "/.herdr/send";
+  var endpoint = "/p/" + match[1] + "/.sheprd/send";
   var MAX_DATA_BYTES = 8192;
   function bytes(text) {
     return new TextEncoder().encode(text).length;

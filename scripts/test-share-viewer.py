@@ -45,6 +45,9 @@ async def exercise(page, ctx, dir, proc, origin, shots):
     ctx.on("request", lambda req: requests.append(req.url))
     await visit(link)
     assert all("/v1/" not in url and "#" not in url for url in requests)
+    # Continue in Sheprd hands Sheprd the link, fragment and all, from memory.
+    resume = page.get_by_role("button", name="Continue in Sheprd")
+    assert await resume.is_visible()
     assert "Can you fix" not in await page.locator("body").inner_text()
     # Hold the static worker response to capture the genuine connecting state.
     gate = asyncio.Event()
@@ -73,10 +76,13 @@ async def exercise(page, ctx, dir, proc, origin, shots):
     assert all(url.startswith(origin + "/") for url in requests)
     assert any("/v1/invitation/" in url for url in requests)
     assert all(secret not in url for url in requests)
+    assert await resume.is_visible()
     (dir / "finish-revocation").touch()
     await state("reconnecting")
     await state("withdrawn")
     assert not await page.locator("article").count()
+    # A revoked link can no longer be continued.
+    assert not await resume.is_visible()
     await visit(link)
     await join()
     await state("offline")
@@ -146,6 +152,7 @@ async def exercise(page, ctx, dir, proc, origin, shots):
     await state("version")
     await page.goto(origin + "/share/")
     await state("invalid")
+    assert not await page.get_by_role("button", name="Continue in Sheprd").is_visible()
     (dir / "finish-expiry").touch()
 
 

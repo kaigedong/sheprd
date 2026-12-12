@@ -1,0 +1,12 @@
+chat-credit-per-prompt = { $amount }/プロンプト
+chat-credit-chat = このチャット { $amount }
+chat-credit-hour = 直近1時間 { $amount }
+chat-credit-hint-prompt = { $model } で1プロンプトあたり約 { $amount }
+chat-credit-hint-chat = このチャットの使用量: { $amount }（API 価格で { $dollars }）
+chat-credit-hint-hour = 直近1時間の使用量: { $amount }
+chat-credit-hint-measured = プランの5時間枠を { $spans } 区間にわたって測定しました。
+chat-credit-hint-partly = プランの平均は { $spans } 区間で測定済みです。このモデルと思考レベルはまだ推定です。
+chat-credit-hint-estimated = プランの使用量を十分に読み取るまでは、API 価格からの推定です。
+chat-credit-suggest-light = 軽い作業: { $model } で十分そうです（クレジット { $factor }）。
+chat-credit-suggest-deep = 深い作業: { $model } の方が良いかもしれません（クレジット { $factor }）。
+chat-credit-suggest-use = { $model } を使う

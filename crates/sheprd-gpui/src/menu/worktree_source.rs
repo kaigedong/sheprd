@@ -156,7 +156,7 @@ pub(crate) struct WorktreeSource {
     /// own default label.
     pub(super) name: Entity<SearchInput>,
     /// What the new checkout's agent is asked first.
-    pub(super) prompt: Entity<crate::multiline_input::MultilineInput>,
+    pub(crate) prompt: Entity<crate::multiline_input::MultilineInput>,
     /// The branch the dialog opened with, proposed again once the name has
     /// nothing to derive a branch from.
     proposal: String,

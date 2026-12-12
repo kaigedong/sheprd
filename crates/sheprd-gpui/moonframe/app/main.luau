@@ -464,6 +464,7 @@ return mod {
 			mods_synced = false,
 			move_seq = 1,
 			overview_body_open = previous and previous.overview_body_open or false,
+			panel = 0,
 			sidebar_title = 32,
 			status_bar = 24,
 			titlebar = 0,
@@ -485,6 +486,7 @@ return mod {
 			state.height = msg.height or state.height
 			state.left = msg.left
 			state.menu_bar = msg.menu_bar or 0
+			state.panel = msg.panel or 0
 			state.sidebar_region = msg.sidebar_region
 			state.zen = msg.zen
 			state.sidebar_title = msg.sidebar_title or 0
@@ -759,7 +761,7 @@ return mod {
 			merge_hosts = sheprd.merge_hosts ~= false,
 		} else false
 
-		local body_core = ui.column {
+		local terminals = ui.column {
 			grow = true,
 			gap = "none",
 			region "body",
@@ -777,6 +779,20 @@ return mod {
 				gap = "none",
 				region "titlebar",
 			} else false,
+		}
+
+		-- Sheprd's right-hand panel beside the terminals: each Sheprd mod's
+		-- section placed there (`places = ["panel"]`) and the changed files,
+		-- as the status bar holds mods' items. Sheprd sizes it (`state.panel`,
+		-- zero while closed), slides it and resizes it from its left edge. It
+		-- is always mounted, so Sheprd knows the layout draws it and leaves it
+		-- out of the body; without it the body draws its own and the title
+		-- bar's end keeps clear of it by `header_right`.
+		local body_core = ui.row {
+			grow = true,
+			gap = "none",
+			terminals,
+			ui.column { width = state.panel, shrink = false, gap = "none", ui.mount "panel" },
 		}
 
 		local body_with_details = if details then ui.hsplit {

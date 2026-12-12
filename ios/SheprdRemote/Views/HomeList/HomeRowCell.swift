@@ -41,6 +41,7 @@ final class HomeRowCell: UITableViewCell {
     private let status = UILabel()
     private let detail = UILabel()
     private let place = UILabel()
+    private let host = UILabel()
     private var button: CardPillButton?
 
     private(set) var content: HomeRowContent?
@@ -55,17 +56,19 @@ final class HomeRowCell: UITableViewCell {
         super.init(style: style, reuseIdentifier: reuseIdentifier)
         rail.cornerRadius = HomeRowStyle.railWidth / 2
         dot.cornerRadius = HomeRowStyle.dotSide / 2
-        for label in [title, status, detail, place] {
+        for label in [title, status, detail, place, host] {
             label.lineBreakMode = .byTruncatingTail
         }
         status.numberOfLines = 1
         place.numberOfLines = 1
         time.textAlignment = .right
+        status.textAlignment = .right
+        host.textColor = .secondaryLabel
         let layer = contentView.layer
         for sublayer in [rail, dashes, glyph, dot, draft, pill, chevron, separator] {
             layer.addSublayer(sublayer)
         }
-        for label in [title, time, status, detail, place] {
+        for label in [title, time, status, detail, place, host] {
             contentView.addSubview(label)
         }
         isAccessibilityElement = true
@@ -137,6 +140,9 @@ final class HomeRowCell: UITableViewCell {
         detail.numberOfLines = style.detailLines
         place.attributedText = text.place
         place.isHidden = face.place.isEmpty
+        host.font = style.caption
+        host.text = face.host
+        host.isHidden = face.host == nil
         draft.isHidden = !face.drafted
         if face.drafted { draft.contents = style.art.painted("pencil.circle.fill", font: style.footnote, color: tintColor)?.cgImage }
         time.font = HomeRowLayout.timeFont(face, style)
@@ -164,7 +170,7 @@ final class HomeRowCell: UITableViewCell {
         setNeedsLayout()
     }
 
-    /// The status line under the title, and the button it asks for.
+    /// The footer status, and the button it asks for.
     private func showLine(_ line: ChatStatusLine?, style: HomeRowStyle, now: Date) {
         glyph.isHidden = line == nil
         status.isHidden = line == nil
@@ -242,10 +248,21 @@ final class HomeRowCell: UITableViewCell {
         guard let line = content?.face.line else { return }
         if line.clock != .none {
             let said = line.text(at: now)
-            if status.text != said { status.text = said }
+            if status.text != said {
+                status.text = said
+                alignGlyph()
+            }
         }
         // Reduce Motion may have changed since.
         turn()
+    }
+
+    /// The label reserves room for a longer time. Keep its orbit beside
+    /// the actual digits, even when the duration changes units.
+    private func alignGlyph() {
+        guard !status.isHidden else { return }
+        let width = min(status.bounds.width, ceil(status.intrinsicContentSize.width))
+        glyph.position.x = status.frame.maxX - width - HomeRowStyle.glyphGap - glyph.bounds.width / 2
     }
 
     override func layoutSubviews() {
@@ -264,6 +281,7 @@ final class HomeRowCell: UITableViewCell {
         dashes.path = line
         glyph.frame = layout.glyph
         status.frame = layout.status
+        alignGlyph()
         button?.frame = layout.button
         dot.frame = layout.dot
         title.frame = layout.title
@@ -271,6 +289,7 @@ final class HomeRowCell: UITableViewCell {
         time.frame = layout.time
         detail.frame = layout.detail
         place.frame = layout.place
+        host.frame = layout.host
         pill.frame = layout.pill
         for (layer, frame) in zip(tags, layout.tags) { layer.frame = frame }
         chevron.frame = layout.chevron

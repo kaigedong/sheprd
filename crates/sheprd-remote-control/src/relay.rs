@@ -263,31 +263,32 @@ impl Relays {
         )
     }
 
-    /// Selects a trusted HTTPS relay configured on this daemon for a shared
-    /// session. When `requested` is given, it must match a configured or shared
-    /// endpoint (never an arbitrary caller URL); otherwise prefers a listening
-    /// relay.
-    pub(crate) fn share_relay(&self, requested: Option<&str>) -> Option<Endpoint> {
-        let endpoints: Vec<Endpoint> = self
-            .endpoints()
-            .into_iter()
-            .filter(Endpoint::is_secure)
-            .collect();
-        if let Some(requested) = requested {
-            let parsed = Endpoint::parse(requested).ok()?;
-            return endpoints.into_iter().find(|endpoint| *endpoint == parsed);
-        }
+    /// Trusted session-sharing destinations, preferring listening relays
+    /// while preserving configuration order within each group.
+    pub(crate) fn share_relays(&self) -> Vec<Endpoint> {
+        let mut endpoints = self.endpoints();
+        endpoints.retain(Endpoint::is_secure);
         let status = self.status.lock().unwrap_or_else(PoisonError::into_inner);
+        endpoints.sort_by_cached_key(|endpoint| {
+            !matches!(
+                status.get(&endpoint.to_string()),
+                Some(Status::Listening { .. })
+            )
+        });
         endpoints
-            .iter()
-            .find(|endpoint| {
-                matches!(
-                    status.get(&endpoint.to_string()),
-                    Some(Status::Listening { .. })
-                )
-            })
-            .cloned()
-            .or_else(|| endpoints.into_iter().next())
+    }
+
+    /// A requested relay must match a configured or shared endpoint. Never
+    /// connect to an arbitrary caller URL or silently substitute the default.
+    pub(crate) fn share_relay(&self, requested: Option<&str>) -> Option<Endpoint> {
+        let mut endpoints = self.share_relays().into_iter();
+        match requested {
+            Some(requested) => {
+                let parsed = Endpoint::parse(requested).ok()?;
+                endpoints.find(|endpoint| *endpoint == parsed)
+            }
+            None => endpoints.next(),
+        }
     }
 
     /// The listen token to present on `endpoint`: this computer's own, else

@@ -4,9 +4,9 @@ version = 4
 
 [[package]]
 name = "ab_glyph"
-version = "0.2.32"
+version = "0.2.33"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "01c0457472c38ea5bd1c3b5ada5e368271cb550be7a4ca4a0b4634e9913f6cc2"
+checksum = "b197ad61b81eb8cd7e6feaab2e6c3bbca6c3a6f0ab37555c193658a7ff2bffe9"
 dependencies = [
  "ab_glyph_rasterizer",
  "owned_ttf_parser",
@@ -9349,9 +9349,9 @@ dependencies = [
 
 [[package]]
 name = "owned_ttf_parser"
-version = "0.25.1"
+version = "0.25.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "36820e9051aca1014ddc75770aab4d68bc1e9e632f0f5627c4086bc216fb583b"
+checksum = "9940e65afd456f5d960fb31337ddc19f3ab0d29683527145bde9b68d6a1cf17f"
 dependencies = [
  "ttf-parser",
 ]
@@ -12263,6 +12263,7 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "toml 1.2.3+spec-1.1.0",
+ "toml_edit 0.25.21+spec-1.1.0",
 ]
 
 [[package]]
@@ -12555,6 +12556,7 @@ dependencies = [
  "sheprd-review",
  "sheprd-rex",
  "sheprd-session",
+ "sheprd-t3",
  "sheprd-terminal",
  "sheprd-tmux",
  "sheprd-traces",
@@ -12939,11 +12941,13 @@ dependencies = [
  "sheprd-relay",
  "sheprd-relay-agent",
  "sheprd-session",
+ "sheprd-share-viewer",
  "sheprd-terminal",
  "sheprd-tmux",
  "sheprd-traces",
  "sheprd-tunnel",
  "sheprd-usage",
+ "sheprd-vcs",
  "socket2",
  "sysinfo 0.39.6",
  "tempfile",
@@ -13021,10 +13025,12 @@ dependencies = [
  "base64 0.23.1",
  "getrandom 0.4.3",
  "p256 0.14.0",
+ "serde",
  "serde_json",
  "sheprd-chat-protocol",
  "sheprd-relay",
  "sheprd-tunnel",
+ "thiserror 2.0.21",
  "uuid",
  "wasm-bindgen",
  "web-time",

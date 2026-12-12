@@ -36,6 +36,7 @@ mod rejected_backoff;
 #[cfg(unix)]
 mod remote_hosts;
 mod shown_providers;
+mod snapshot;
 mod wsl_hosts;
 
 fn at(seconds: u64) -> SystemTime {

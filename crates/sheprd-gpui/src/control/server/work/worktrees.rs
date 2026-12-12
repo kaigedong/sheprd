@@ -7,7 +7,7 @@ use crate::{
     SheprdWindow,
     control::protocol::{
         Caller, ErrorCode, Response,
-        work::{CREATE_WAIT_SECONDS, Reply, WorktreeInfo},
+        work::{Reply, WorktreeInfo},
     },
     core_terminals::Host,
     menu::{KeptAnswer, KeptCreated, KeptNotMade, Page, WorkspaceAction},
@@ -29,6 +29,8 @@ pub(super) enum Dialog {
 /// What `sheprd worktree create` asks for.
 #[derive(Debug, Default)]
 pub(super) struct Create {
+    pub(super) agent: Option<String>,
+    pub(super) prompt: Option<String>,
     pub(super) branch: Option<String>,
     pub(super) backend: Option<sheprd_backend::WorktreeBackend>,
     /// What the new branch starts from: a local branch or `HEAD` for the
@@ -37,6 +39,44 @@ pub(super) struct Create {
     /// A folder of the repository to branch, on the caller's host, instead
     /// of the caller's own workspace's.
     pub(super) cwd: Option<String>,
+}
+
+impl Create {
+    fn chat(&self, view: &SheprdWindow) -> Result<Option<sheprd_chat_protocol::Agent>, Response> {
+        if self.prompt.as_ref().is_some_and(|text| {
+            self.agent.is_none() || text.trim().is_empty() || text.len() > 16 * 1024
+        }) {
+            return Err(Response::error(
+                ErrorCode::InvalidRequest,
+                "A prompt needs --agent and 1 to 16384 bytes of text",
+            ));
+        }
+        let Some(name) = &self.agent else {
+            return Ok(None);
+        };
+        let agent = name
+            .parse::<sheprd_chat_protocol::Agent>()
+            .map_err(|_| Response::error(ErrorCode::InvalidRequest, "Unknown chat agent"))?;
+        let key = crate::config::chat::host_key(
+            &view.endpoints[view.selected_endpoint].connection.target,
+        );
+        if !view.config.features.acp_chats
+            || !view
+                .config
+                .chat
+                .agents_for_host(key.as_deref())
+                .allows(agent)
+            || self
+                .backend
+                .is_some_and(|backend| backend != sheprd_backend::WorktreeBackend::CORE)
+        {
+            return Err(Response::error(
+                ErrorCode::Unsupported,
+                "Choose an enabled chat agent and the herdr-core backend",
+            ));
+        }
+        Ok(Some(agent))
+    }
 }
 
 pub(super) fn list<'a>(view: &SheprdWindow, caller: impl Into<Source<'a>>) -> Response {
@@ -152,6 +192,7 @@ pub(crate) struct Creating(Option<CreateNowStep>);
 /// A creation not yet handed to its backend.
 #[derive(Debug)]
 pub(super) struct Pending {
+    chat: Option<(sheprd_chat_protocol::Agent, Option<String>)>,
     pub(super) endpoint_id: String,
     pub(super) id: String,
     pub(super) keeper: sheprd_session::Keeper,
@@ -358,7 +399,9 @@ pub(super) fn start_now<'a>(
         .sessions(view.selected_endpoint)
         .workspace(&id)
         .map_or(sheprd_session::Keeper::App, |workspace| workspace.keeper);
+    let agent = create.chat(view)?;
     let pending = Pending {
+        chat: agent.map(|agent| (agent, create.prompt)),
         endpoint_id: view.endpoints[view.selected_endpoint].id.clone(),
         id,
         keeper,
@@ -385,6 +428,19 @@ fn prepare(
     pending: Pending,
     cx: &mut Context<SheprdWindow>,
 ) -> Result<CreateNowStep, Response> {
+    if let Some((agent, prompt)) = pending.chat {
+        let answer = view
+            .create_chat_worktree(
+                &pending.id,
+                pending.branch,
+                pending.base.as_deref(),
+                agent,
+                prompt,
+                cx,
+            )
+            .map_err(|message| Response::error(ErrorCode::Failed, message))?;
+        return Ok(CreateNowStep::Creating(answer));
+    }
     if pending.backend.is_none() && view.cli_worktree_needs_tmux_probe(pending.keeper, cx) {
         let endpoint = &view.endpoints[view.selected_endpoint];
         let host = Host::of(&crate::browser::scope(endpoint));
@@ -433,6 +489,7 @@ pub(super) fn create_now(
     dialog: Dialog,
     incoming: socket::Incoming,
     watches: &mut Watches,
+    wait_seconds: u64,
     cx: &mut App,
 ) {
     let handle = match window_for(&caller, cx) {
@@ -455,7 +512,7 @@ pub(super) fn create_now(
     };
     watches.add(
         incoming,
-        Duration::from_secs(CREATE_WAIT_SECONDS),
+        Duration::from_secs(wait_seconds),
         move |cx| {
             creating.poll_with(|advance| {
                 match handle.update(cx, |view, _, cx| advance_creation(view, advance, cx)) {
@@ -512,6 +569,13 @@ pub(super) fn dialog<'a>(
     } else {
         WorkspaceAction::NewWorktree
     };
+    let agent = match &dialog {
+        Dialog::Create(create) => match create.chat(view) {
+            Ok(agent) => agent,
+            Err(error) => return error,
+        },
+        _ => None,
+    };
     view.open_workspace_dialog_for(&id, action, Point::default(), window, cx);
     if view.menu.page != Some(Page::Dialog(action)) {
         view.dismiss_menu(window, cx);
@@ -522,10 +586,29 @@ pub(super) fn dialog<'a>(
             branch,
             backend,
             base,
+            prompt,
             ..
         }) => {
+            if let Some(agent) = agent {
+                let Some(picker) = &mut view.menu.landing else {
+                    view.dismiss_menu(window, cx);
+                    return Response::error(
+                        ErrorCode::Unsupported,
+                        "Chat is unavailable in this worktree dialog",
+                    );
+                };
+                picker.chosen = crate::worktree_landing::Landing::Chat(agent);
+            }
             if let Some(form) = &mut view.menu.worktree {
-                form.backend = backend;
+                form.backend = if agent.is_some() {
+                    Some(sheprd_backend::WorktreeBackend::CORE)
+                } else {
+                    backend
+                };
+                if let Some(prompt) = prompt {
+                    form.prompt
+                        .update(cx, |input, cx| input.set_text_at(&prompt, prompt.len(), cx));
+                }
                 if let Some(missing) = base.and_then(|base| form.base.want(base)) {
                     view.menu.error =
                         Some(crate::i18n::fl!("worktree-base-missing", branch = missing));

@@ -2,7 +2,12 @@
 //! invitation key, and never enter Device authentication or the chat hub.
 use super::{Device, Shared};
 use crate::bots::{self, Error, Owner, Signed, View};
-use axum::{Json, extract::State, http::StatusCode};
+use axum::{
+    Json, Router,
+    extract::{DefaultBodyLimit, State},
+    http::StatusCode,
+    routing::post,
+};
 use serde_json::{Value, json};
 use std::{
     collections::HashMap,
@@ -16,6 +21,19 @@ static NONCES: LazyLock<Mutex<HashMap<Uuid, Instant>>> = LazyLock::new(Mutex::de
 const TTL: Duration = Duration::from_secs(60);
 static REQUESTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(8);
 
+pub(super) fn routes() -> Router<Shared> {
+    Router::new()
+        .route(
+            "/api/v2/bots",
+            post(owner).layer(DefaultBodyLimit::max(32 * 1024)),
+        )
+        .route("/api/v2/bots/challenge", post(challenge))
+        .route(
+            "/api/v2/bots/recipient",
+            post(recipient).layer(DefaultBodyLimit::max(32 * 1024)),
+        )
+}
+
 fn refusal(error: Error) -> Failure {
     let code = match error {
         Error::Denied => StatusCode::FORBIDDEN,
@@ -28,7 +46,7 @@ fn refusal(error: Error) -> Failure {
     (code, Json(json!({"error":error.to_string()})))
 }
 
-pub(super) async fn challenge(State(state): State<Shared>) -> Result<Json<Value>, Failure> {
+async fn challenge(State(state): State<Shared>) -> Result<Json<Value>, Failure> {
     if state.demo {
         return Err(refusal(Error::Denied));
     }
@@ -42,7 +60,7 @@ pub(super) async fn challenge(State(state): State<Shared>) -> Result<Json<Value>
     Ok(Json(json!({"nonce":nonce})))
 }
 
-pub(super) async fn recipient(
+async fn recipient(
     State(state): State<Shared>,
     Json(request): Json<Signed>,
 ) -> Result<Json<View>, Failure> {
@@ -66,7 +84,7 @@ pub(super) async fn recipient(
     .map_err(refusal)
 }
 
-pub(super) async fn owner(
+async fn owner(
     State(state): State<Shared>,
     _: Device,
     Json(request): Json<Owner>,

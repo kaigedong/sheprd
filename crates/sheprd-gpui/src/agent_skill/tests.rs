@@ -175,12 +175,13 @@ fn the_skill_teaches_background_previews_the_kit_and_page_results() {
         "Files and web addresses open in a background tab",
         "--beside",
         "--focus",
-        "/.herdr/kit.css",
+        "/.sheprd/kit.css",
         "SheprdKit.scenario(",
         "SheprdKit.variants(",
         "sheprd.send(",
         "sheprd browser example",
         "sheprd space create",
+        "sheprd chat new --new-space NAME --json",
     ] {
         assert!(SKILL.contains(taught), "{taught}");
     }

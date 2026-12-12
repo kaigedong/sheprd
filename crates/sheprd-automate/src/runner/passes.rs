@@ -131,7 +131,8 @@ pub(super) fn choose_passes(
     let wanted_slice = wanted.as_deref();
     let (passes, notes) = match kind {
         InputKind::Space => {
-            let chosen = spaces::passes(drive, job.repo.as_deref(), wanted_slice)
+            let registered = candidate_repos(store, None);
+            let chosen = spaces::passes(drive, job.repo.as_deref(), wanted_slice, &registered)
                 .map_err(|error| format!("could not list the spaces: {error}"))?;
             let mut notes = Vec::new();
             if !chosen.missing.is_empty() {

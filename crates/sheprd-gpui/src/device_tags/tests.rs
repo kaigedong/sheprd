@@ -26,9 +26,22 @@ fn a_device_lists_once_under_its_first_tag_or_the_filter() {
 fn sections_sort_alphabetically_with_untagged_last() {
     let tags = tagged(&[("a", &["work"]), ("b", &["personal"]), ("c", &[])]);
     let all = tags.all();
-    let rank = |id| tags.rank(id, None, &all);
+    let rank = |id| tags.rank(id, "b", None, &all);
     assert!(rank("b") < rank("a"));
     assert!(rank("a") < rank("c"));
+}
+
+#[test]
+fn the_lead_device_s_section_sorts_first() {
+    let tags = tagged(&[("a", &["work"]), ("b", &["personal"]), ("c", &[])]);
+    let all = tags.all();
+    let rank = |lead, id| tags.rank(id, lead, None, &all);
+    // This computer tagged work lists above personal.
+    assert!(rank("a", "a") < rank("a", "b"));
+    assert!(rank("a", "b") < rank("a", "c"));
+    // Untagged, it leads too.
+    assert!(rank("c", "c") < rank("c", "b"));
+    assert!(rank("c", "b") < rank("c", "a"));
 }
 
 #[test]

@@ -5,8 +5,8 @@ use serde::{Deserialize, Serialize};
 
 /// The device and the connection a prompt came from. The client that
 /// relays a prompt sets it, never the person typing: the remote control
-/// daemon replaces whatever a phone claims, keeping only `spoken` and
-/// `suggests`, which only the phone knows.
+/// daemon replaces whatever a phone claims, keeping only `spoken`,
+/// `suggests`, and `shortcuts`, which only the phone knows.
 #[derive(Clone, Debug, Eq, Hash, PartialEq, Serialize, Deserialize)]
 pub struct Origin {
     pub device: Device,
@@ -27,6 +27,12 @@ pub struct Origin {
     /// button that sends it, so the agent may offer one. Older clients omit it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub suggests: bool,
+    /// The person's text shortcuts the client shows a `::next shortcut:ID`
+    /// suggestion as, most used first, at most
+    /// [`crate::shortcut_hint::MAX_SHORTCUT_HINTS`]: empty when it shows
+    /// none that way, as older clients do (`crate::shortcut_hint`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub shortcuts: Vec<crate::ShortcutHint>,
 }
 
 impl Origin {
@@ -38,6 +44,7 @@ impl Origin {
             guest: None,
             spoken: false,
             suggests: false,
+            shortcuts: Vec::new(),
         }
     }
 

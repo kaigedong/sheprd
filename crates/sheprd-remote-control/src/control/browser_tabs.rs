@@ -17,7 +17,7 @@ pub const MAX_THEME_BYTES: usize = 16 * 1024;
 pub struct BrowserTabs {
     pub boot_id: String,
     pub tabs: Vec<BrowserTab>,
-    /// The desktop's theme for `/.herdr/theme.css`, so a mockup looks on a
+    /// The desktop's theme for `/.sheprd/theme.css`, so a mockup looks on a
     /// phone as it does beside the chat.
     #[serde(default)]
     pub theme_css: String,

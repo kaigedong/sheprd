@@ -49,35 +49,54 @@ fn about_box_shows_build_identity_and_opens_links(cx: &mut TestAppContext) {
         let icon = cx.debug_bounds("about-icon").unwrap();
         let name = cx.debug_bounds("about-name").unwrap();
         let version = cx.debug_bounds("about-version").unwrap();
-        let disclaimer = cx.debug_bounds("about-unaffiliated").unwrap();
+        let homepage = cx.debug_bounds("about-homepage").unwrap();
+        let repository = cx.debug_bounds("about-repository").unwrap();
+        let releases = cx.debug_bounds("about-releases").unwrap();
         let copyright = cx.debug_bounds("about-copyright").unwrap();
         let close = cx.debug_bounds("about-close").unwrap();
-        assert_eq!(icon.size, size(px(96.), px(96.)));
-        for row in [icon, name, version, disclaimer, copyright, close] {
+        assert_eq!(icon.size, size(px(72.), px(72.)));
+        let rows = [
+            icon, name, version, homepage, repository, releases, copyright, close,
+        ];
+        for row in rows {
             assert!(row.top() >= about.top() && row.bottom() <= about.bottom());
             assert!(row.left() >= about.left() && row.right() <= about.right());
         }
-        assert!(icon.bottom() <= name.top());
-        assert!(name.bottom() <= version.top());
-        assert!(version.bottom() <= disclaimer.top());
-        assert!(disclaimer.bottom() <= copyright.top());
-        assert!(copyright.bottom() <= close.top());
+        // Header, then the tiles in order, then the footer.
+        for (above, below) in [
+            (icon, name),
+            (name, version),
+            (version, homepage),
+            (homepage, repository),
+            (repository, releases),
+            (releases, copyright),
+        ] {
+            assert!(above.bottom() <= below.top());
+        }
+        // The tiles share one width; the footer holds the credit and OK.
+        assert_eq!(homepage.size.width, repository.size.width);
+        assert_eq!(homepage.size.width, releases.size.width);
+        assert!(copyright.right() <= close.left());
         assert!(about.right() <= px(width));
         assert_eq!(
             cx.debug_bounds("about-build").is_some(),
             env!("HERDR_BUILD_WORKTREE") == "1"
         );
+        // Herdr's site belongs to the install prompt, not here.
+        assert!(cx.debug_bounds("about-website").is_none());
 
         for (selector, url) in [
             ("about-homepage", HOMEPAGE.to_owned()),
-            ("about-website", WEBSITE.to_owned()),
             ("about-repository", REPOSITORY.to_owned()),
+            ("about-releases", release_notes()),
             ("about-author", "https://pen.so".to_owned()),
             ("about-twitter", "https://x.com/fabienpenso".to_owned()),
         ] {
             let link = cx.debug_bounds(selector).unwrap();
             cx.simulate_click(link.center(), Modifiers::default());
-            assert_eq!(cx.opened_url(), Some(url));
+            let opened = cx.opened_url().unwrap();
+            assert_eq!(opened, url);
+            assert!(!opened.contains("herdr.dev"), "{selector}: {opened}");
             view.read_with(cx, |view, _| {
                 assert_eq!(view.menu.page, Some(Page::About));
             });
@@ -90,6 +109,45 @@ fn about_box_shows_build_identity_and_opens_links(cx: &mut TestAppContext) {
         cx.update(|window, cx| window.draw(cx).clear(cx));
         cx.simulate_keystrokes("escape");
         view.read_with(cx, |view, _| assert!(view.menu.page.is_none()));
+    }
+}
+
+/// At a large UI font the footer wraps rather than running past the box or
+/// under OK.
+#[gpui::test]
+fn large_text_keeps_the_footer_inside_the_box(cx: &mut TestAppContext) {
+    let (view, cx) = cx.add_window_view(crate::sidebar::layout_tests::fixture_window);
+    view.update(cx, |view, _| view.config.ui.size = 20.);
+    for width in [800., 360.] {
+        cx.update(|window, cx| view.update(cx, |view, cx| view.open_about(window, cx)));
+        cx.simulate_resize(size(px(width), px(700.)));
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let about = cx.debug_bounds("about").unwrap();
+        let close = cx.debug_bounds("about-close").unwrap();
+        let parts = ["about-copyright", "about-author", "about-twitter"]
+            .map(|selector| cx.debug_bounds(selector).unwrap());
+        for row in parts.iter().chain([&close]) {
+            assert!(row.left() >= about.left() && row.right() <= about.right());
+            assert!(row.top() >= about.top() && row.bottom() <= about.bottom());
+        }
+        for part in parts {
+            assert!(!part.intersects(&close), "{part:?} overlaps OK {close:?}");
+        }
+        cx.simulate_keystrokes("escape");
+    }
+}
+
+/// A release links its own notes; a source build, which has none, all of them.
+#[test]
+fn release_notes_follow_the_build() {
+    let url = release_notes();
+    if crate::RELEASE_BUILD {
+        assert_eq!(
+            url,
+            format!("{REPOSITORY}/releases/tag/v{}", crate::APP_VERSION)
+        );
+    } else {
+        assert_eq!(url, format!("{REPOSITORY}/releases"));
     }
 }
 

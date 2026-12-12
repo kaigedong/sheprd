@@ -81,7 +81,7 @@ end)
         description: "Checks every open pull request that has an opened agent tab. When Greptile's review score is below 5/5, sends a prompt to that opened agent asking it to reach 5/5, resolve all conversations, re-trigger Greptile, and iterate until 5/5.",
         source: r#"sheprd.caps { agents_per_run = 4, tokens_per_day = 4_000_000, wall_time = "2h" }
 
-sheprd.every("15m", function()
+sheprd.every("15m", { for_each = "repo" }, function()
   pr_agents {
     when = "greptile_below_5",
     prompt = "Make greptile 5/5, resolve all conversations, trigger greptile manually and proceed until it is 5/5",
@@ -121,7 +121,7 @@ end)
         description: "Pulls open repository issues, ranks them by importance (priority labels, reactions, and activity), skips issues already worked on, creates a new workspace and worktree with a native agent chat for each top issue, asks it to plan a fix, and then proceeds to implement, commit, push, and open a PR.",
         source: r#"sheprd.caps { agents_per_run = 3, tokens_per_day = 6_000_000, wall_time = "4h" }
 
-sheprd.at("09:00", { days = "weekdays" }, function()
+sheprd.at("09:00", { days = "weekdays", for_each = "repo" }, function()
   issue_agents {
     harness = "claude",
     mode = "chat",
@@ -146,7 +146,7 @@ end)
         description: "Every two hours, reads this host's Claude plan usage. When the weekly window, at the rate used so far, would still have at least 20% left at its reset, and the 5-hour session window is not running out, takes the most important open issue nobody has started, and opens a new workspace with a native Claude chat to fix it and open a pull request.",
         source: r#"sheprd.caps { agents_per_run = 1, tokens_per_day = 4_000_000, wall_time = "3h" }
 
-sheprd.every("2h", function()
+sheprd.every("2h", { for_each = "repo" }, function()
   if not usage_check("claude", { window = "weekly", spare = 20, check = false }).ok then
     return
   end
@@ -172,9 +172,9 @@ end)
         schedule: "mon-fri at 03:00",
         summary: "Pull main overnight, run validation, and open an agent chat if it fails.",
         description: "Fast-forwards main on weekday nights, runs the repository's validation command, and starts an agent chat in a fresh worktree with the failure tail whenever validation fails.",
-        source: r#"sheprd.caps { agents_per_run = 1, tokens_per_day = 2_000_000, wall_time = "3h" }
+        source: r#"sheprd.caps { agents_per_run = 4, tokens_per_day = 2_000_000, wall_time = "3h" }
 
-sheprd.at("03:00", { days = "mon-fri" }, function(fire)
+sheprd.at("03:00", { days = "mon-fri", for_each = "repo" }, function(fire)
   pull("main")
   local v = sh("just ci", { check = false, timeout = "45m" })
   if not v.ok then

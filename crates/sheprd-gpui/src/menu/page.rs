@@ -42,6 +42,8 @@ pub(crate) enum Page {
     /// Go to Symbol and Go to File over the focused pane's checkout.
     CodeSearch,
     ConfirmClose,
+    /// Continuing a session someone shared in a new chat, from its link.
+    ContinueShare,
     /// A herdr-core tab's or pane's right-click menu.
     CoreMenu,
     /// Where a herdr-core pane can move: a new tab, or another tab.

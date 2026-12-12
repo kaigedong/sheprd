@@ -175,7 +175,7 @@ impl MainCi {
     }
 
     /// Keeps `checks` for `cwd` as a fresh read, for previews.
-    #[cfg(feature = "mockup")]
+    #[cfg(any(test, feature = "mockup"))]
     pub(crate) fn seed(&mut self, cwd: &str, checks: BranchChecks) {
         let entry = self.entries.entry(cwd.to_owned()).or_default();
         entry.checks = Some(checks);

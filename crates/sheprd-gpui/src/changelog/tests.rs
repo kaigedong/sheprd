@@ -13,7 +13,7 @@ use gpui::{Entity, TestAppContext, VisualTestContext, px, size};
 fn release(version: &str, changes: &[(ChangeKind, &str)]) -> ReleaseChanges {
     ReleaseChanges {
         version: version.into(),
-        beta: true,
+        beta: false,
         published: Some(1_797_012_301),
         changes: changes
             .iter()
@@ -26,11 +26,14 @@ fn release(version: &str, changes: &[(ChangeKind, &str)]) -> ReleaseChanges {
     }
 }
 
-/// A rebuild on top of a real change, then what this machine had, then older.
+/// Recent has no desktop changes yet, above the latest production release.
 fn releases() -> Vec<ReleaseChanges> {
     use ChangeKind::{Added, Fixed};
     vec![
-        release("20261211.134", &[]),
+        ReleaseChanges {
+            beta: true,
+            ..release("20261211.134", &[])
+        },
         release(
             "20261211.131",
             &[
@@ -38,8 +41,6 @@ fn releases() -> Vec<ReleaseChanges> {
                 (Fixed, "Keep the warning"),
             ],
         ),
-        release("20261211.99", &[(Added, "Older")]),
-        release("20261210.1", &[(Added, "Oldest")]),
     ]
 }
 
@@ -74,6 +75,18 @@ fn only_an_old_list_or_one_without_the_offer_is_read_again() {
 }
 
 #[test]
+fn a_pending_beta_in_recent_does_not_force_a_refresh() {
+    let store = Changelog {
+        releases: releases().into(),
+        read: Some((Instant::now(), UpdateChannel::Beta)),
+        ..Changelog::default()
+    };
+    assert!(!store.stale(UpdateChannel::Beta, Some("20261211.133")));
+    assert!(store.stale(UpdateChannel::Beta, Some("20261211.135")));
+    assert!(store.stale(UpdateChannel::Beta, Some("20261211.130")));
+}
+
+#[test]
 fn releases_after_the_one_seen_are_new() {
     let mut store = Changelog {
         running: "20261211.134".into(),
@@ -100,7 +113,7 @@ fn the_dialog_opens_on_the_newest_release_that_changed_something(cx: &mut TestAp
     // Only a new release that changed something is marked.
     assert!(cx.debug_bounds("changelog-new-0").is_none());
     assert!(cx.debug_bounds("changelog-new-1").is_some());
-    assert!(cx.debug_bounds("changelog-new-2").is_none());
+    assert!(cx.debug_bounds("changelog-version-2").is_none());
 
     let page = cx.debug_bounds("app-update-notes-page").unwrap();
     cx.simulate_click(page.center(), Default::default());
@@ -123,10 +136,8 @@ fn the_arrow_keys_step_through_the_releases_and_stop_at_the_ends(cx: &mut TestAp
     for (key, version) in [
         ("up", "20261211.134"),
         ("down", "20261211.131"),
-        ("down", "20261211.99"),
-        ("down", "20261210.1"),
-        ("down", "20261210.1"),
-        ("up", "20261211.99"),
+        ("down", "20261211.131"),
+        ("up", "20261211.134"),
     ] {
         cx.simulate_keystrokes(key);
         assert_eq!(shown(&view, cx).as_deref(), Some(version), "{key}");
@@ -211,7 +222,7 @@ fn a_failed_read_again_keeps_the_list_and_offers_to_retry(cx: &mut TestAppContex
 #[gpui::test]
 fn the_release_opened_on_is_scrolled_into_view(cx: &mut TestAppContext) {
     let (view, cx) = window(cx);
-    // Many betas that changed nothing, above the one that did.
+    // Many empty rows above the one with a change.
     let mut held: Vec<_> = (2..=40)
         .rev()
         .map(|run| release(&format!("20261211.{run}"), &[]))

@@ -1,0 +1,423 @@
+/* What a Sheprd chat draws in an agent's reply beyond Markdown (rich.js). */
+
+/* Text sizes, as crates/sheprd-gpui/src/chat/rich/size.rs draws them. */
+.text-size-small {
+  font-size: 0.85em;
+  line-height: 1.6;
+}
+.text-size-big {
+  font-size: 1.35em;
+  font-weight: 700;
+  line-height: 1.3;
+}
+.text-size-huge {
+  font-size: 2em;
+  font-weight: 700;
+  line-height: 1.15;
+}
+.text-size-giant {
+  font-size: 3em;
+  font-weight: 700;
+  line-height: 1.15;
+}
+
+/* Bubble effects: each plays once as its reply arrives. */
+.rich-bubble {
+  transform-origin: left center;
+}
+.rich-bubble-slam.rich-play {
+  animation: rich-slam 520ms cubic-bezier(0.2, 0.9, 0.3, 1.25) both;
+}
+.rich-bubble-loud.rich-play {
+  animation: rich-loud 900ms ease-out both;
+}
+.rich-bubble-gentle.rich-play {
+  animation: rich-gentle 1400ms ease-out both;
+}
+@keyframes rich-slam {
+  0% {
+    transform: scale(2.2) rotate(-4deg);
+    opacity: 0;
+  }
+  60% {
+    transform: scale(0.94);
+    opacity: 1;
+  }
+  100% {
+    transform: none;
+  }
+}
+@keyframes rich-loud {
+  0%,
+  100% {
+    transform: none;
+  }
+  20%,
+  60% {
+    transform: scale(1.12);
+  }
+  40% {
+    transform: scale(1.04);
+  }
+}
+@keyframes rich-gentle {
+  from {
+    transform: scale(0.92);
+    opacity: 0.2;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+
+/* Invisible ink hides its text until hovered, focused, or tapped, even
+   with reduced motion. */
+.rich-bubble-ink {
+  position: relative;
+  cursor: pointer;
+  border-radius: 10px;
+  filter: blur(7px);
+  user-select: none;
+  transition: filter 300ms ease;
+  background-image: radial-gradient(var(--text-muted) 1px, transparent 1.4px);
+  background-size: 7px 7px;
+  animation: rich-specks 3s linear infinite;
+}
+.rich-bubble-ink:hover,
+.rich-bubble-ink:focus-visible,
+.rich-bubble-ink.revealed {
+  filter: none;
+  user-select: text;
+  background-image: none;
+  animation: none;
+}
+@keyframes rich-specks {
+  to {
+    background-position: 14px 7px;
+  }
+}
+
+/* Action buttons: pills that name and copy their link. */
+.rich-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.rich-button {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+  max-width: 100%;
+  padding: 6px 12px;
+  border-radius: 9999px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface);
+  color: var(--text-ink);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 150ms ease;
+}
+.rich-button:hover {
+  background: var(--bg-elevated);
+}
+.rich-button-primary {
+  border-color: transparent;
+  background: var(--accent);
+  color: #fff;
+}
+.rich-button-primary:hover {
+  background: var(--accent-hover);
+}
+.rich-button-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rich-button-host,
+.rich-button-hint {
+  font-size: 11.5px;
+  font-weight: 500;
+  opacity: 0.7;
+  white-space: nowrap;
+}
+.rich-button-hint {
+  display: none;
+}
+.rich-button:hover .rich-button-host,
+.rich-button[data-copied] .rich-button-host {
+  display: none;
+}
+.rich-button:hover .rich-button-hint,
+.rich-button[data-copied] .rich-button-hint {
+  display: inline;
+}
+
+.rich-button-expired,
+.rich-button-expired:hover {
+  border-style: dashed;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: default;
+}
+
+/* Interaction cards. */
+.rich-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  background: var(--bg-surface);
+}
+.rich-card[data-kind="urgent"] {
+  border-color: var(--red);
+  background: var(--red-soft);
+}
+.rich-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.rich-card-kind {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--accent-ink);
+}
+.rich-card[data-kind="urgent"] .rich-card-kind {
+  color: var(--red);
+}
+.rich-card-meta {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+.rich-card-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+.rich-card-step,
+.rich-card-note,
+.rich-card-file {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-soft);
+}
+.rich-card-note {
+  color: var(--text-muted);
+  font-style: italic;
+}
+.rich-card-file {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+.rich-card-body {
+  font-size: 14px;
+}
+.rich-progress {
+  height: 6px;
+  border-radius: 9999px;
+  background: var(--bg-elevated);
+  overflow: hidden;
+}
+.rich-progress-fill {
+  height: 100%;
+  width: 0;
+  border-radius: inherit;
+  background: var(--accent);
+  transition: width 400ms ease;
+}
+.rich-progress[data-indeterminate] .rich-progress-fill {
+  width: 30%;
+  animation: rich-indeterminate 1.4s ease-in-out infinite;
+}
+@keyframes rich-indeterminate {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(340%);
+  }
+}
+.rich-steps {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.rich-step {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13.5px;
+}
+.rich-step-box {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  color: #fff;
+}
+.rich-step[data-done="true"] .rich-step-box {
+  background: var(--green);
+  border-color: var(--green);
+}
+.rich-step[data-done="true"] .rich-step-label {
+  color: var(--text-muted);
+  text-decoration: line-through;
+}
+.rich-step-label {
+  flex: 1;
+  min-width: 0;
+}
+.rich-step-who {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+.rich-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.rich-choice {
+  padding: 3px 10px;
+  border-radius: 9999px;
+  border: 1px solid var(--border-strong);
+  font-size: 12.5px;
+  color: var(--text-soft);
+}
+.rich-diff {
+  margin: 0;
+  padding: 8px 0;
+  border-radius: 8px;
+  background: var(--bg-code);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12.5px;
+  line-height: 1.5;
+  overflow-x: auto;
+}
+.rich-diff-line {
+  display: inline-block;
+  min-width: 100%;
+  padding: 0 12px;
+}
+.rich-diff-line[data-kind="add"] {
+  background: var(--diff-add-bg);
+}
+.rich-diff-line[data-kind="del"] {
+  background: var(--diff-del-bg);
+}
+.rich-diff-line[data-kind="hunk"] {
+  background: var(--diff-hunk-bg);
+  color: var(--text-muted);
+}
+
+/* Suggested next messages under the latest reply. */
+.rich-next-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 0 4px 32px;
+}
+.rich-next-row[hidden] {
+  display: none;
+}
+.rich-next-label {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+  margin-right: 2px;
+}
+.rich-next {
+  padding: 4px 11px;
+  border-radius: 9999px;
+  border: 1px solid var(--border-strong);
+  font-size: 12.5px;
+  color: var(--text-soft);
+}
+.rich-next-main {
+  border-color: transparent;
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  font-weight: 600;
+}
+
+/* Screen effects over the conversation; they never take the pointer. */
+.fx-layer {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 30;
+}
+.fx-layer > span {
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+.fx-confetti {
+  width: 8px;
+  height: 12px;
+  border-radius: 2px;
+}
+.fx-balloon {
+  width: 34px;
+  height: 42px;
+  border-radius: 50% 50% 48% 48%;
+  opacity: 0.85;
+}
+.fx-spark {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+}
+.fx-pixel {
+  width: 6px;
+  height: 6px;
+}
+.fx-glyph {
+  font-size: 26px;
+  line-height: 1;
+}
+.fx-laser {
+  height: 3px;
+  border-radius: 3px;
+  box-shadow: 0 0 10px currentColor;
+}
+.fx-ring {
+  width: 60px;
+  height: 60px;
+  margin: -30px 0 0 -30px;
+  border: 2px solid var(--accent);
+  border-radius: 50%;
+}
+.fx-spotlight {
+  width: 260px;
+  height: 260px;
+  margin: -130px 0 0 -130px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 200vmax rgba(0, 0, 0, 0.45);
+  background: radial-gradient(rgba(255, 255, 255, 0.12), transparent 70%);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rich-play,
+  .rich-bubble-ink,
+  .rich-progress[data-indeterminate] .rich-progress-fill {
+    animation: none !important;
+  }
+}

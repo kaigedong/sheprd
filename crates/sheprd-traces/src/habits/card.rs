@@ -11,11 +11,7 @@ mod story;
 mod svg;
 
 use super::Summary;
-use resvg::{
-    tiny_skia::Pixmap,
-    usvg::{self, fontdb},
-};
-use std::sync::{Arc, OnceLock};
+pub use crate::card::Error;
 
 /// The landscape cards' size, the shape X shows whole in a timeline.
 pub const WIDTH: u32 = 1200;
@@ -62,74 +58,6 @@ impl Design {
     }
 }
 
-/// Monospaced families the receipt tries in order.
-const MONO: &[&str] = &[
-    "SF Mono",
-    "Menlo",
-    "JetBrains Mono",
-    "Cascadia Mono",
-    "Consolas",
-    "DejaVu Sans Mono",
-    "Liberation Mono",
-    "Noto Sans Mono",
-    "Courier New",
-];
-
-/// Families tried in order; the first installed with a bold face is used.
-const SANS: &[&str] = &[
-    "Inter",
-    "SF Pro Display",
-    "SF Pro",
-    "Helvetica Neue",
-    "Segoe UI",
-    "Roboto",
-    "Noto Sans",
-    "DejaVu Sans",
-    "Liberation Sans",
-    "Arial",
-];
-
-#[derive(Debug, thiserror::Error)]
-pub enum Error {
-    #[error("this computer has no fonts to draw the card with")]
-    NoFonts,
-    #[error("could not draw the card: {0}")]
-    Draw(String),
-}
-
-fn fonts() -> Result<Arc<fontdb::Database>, Error> {
-    static FONTS: OnceLock<Option<Arc<fontdb::Database>>> = OnceLock::new();
-    FONTS
-        .get_or_init(|| {
-            let mut db = fontdb::Database::new();
-            db.load_system_fonts();
-            let first = db.faces().next()?.families.first()?.0.clone();
-            let pick = |names: &[&str]| {
-                names
-                    .iter()
-                    .find(|name| {
-                        let (mut regular, mut bold) = (false, false);
-                        for face in db
-                            .faces()
-                            .filter(|face| face.families.iter().any(|(family, _)| family == **name))
-                        {
-                            regular |= face.weight.0 < 500;
-                            bold |= face.weight.0 >= 600;
-                        }
-                        regular && bold
-                    })
-                    .map(|name| (*name).to_owned())
-            };
-            let sans = pick(SANS).unwrap_or(first);
-            let mono = pick(MONO).unwrap_or_else(|| sans.clone());
-            db.set_sans_serif_family(sans);
-            db.set_monospace_family(mono);
-            Some(Arc::new(db))
-        })
-        .clone()
-        .ok_or(Error::NoFonts)
-}
-
 /// The card as SVG, for tests and tools that draw it themselves.
 pub fn svg(summary: &Summary, design: Design) -> String {
     match design {
@@ -142,16 +70,5 @@ pub fn svg(summary: &Summary, design: Design) -> String {
 
 /// The card as PNG. Blocking: reads the system's fonts once, then draws.
 pub fn png(summary: &Summary, design: Design) -> Result<Vec<u8>, Error> {
-    let options = usvg::Options {
-        fontdb: fonts()?,
-        ..usvg::Options::default()
-    };
-    let tree = usvg::Tree::from_str(&svg(summary, design), &options)
-        .map_err(|error| Error::Draw(error.to_string()))?;
-    let (width, height) = design.size();
-    let mut pixmap = Pixmap::new(width, height).ok_or_else(|| Error::Draw("no pixmap".into()))?;
-    resvg::render(&tree, usvg::Transform::default(), &mut pixmap.as_mut());
-    pixmap
-        .encode_png()
-        .map_err(|error| Error::Draw(error.to_string()))
+    crate::card::png(&svg(summary, design), design.size())
 }

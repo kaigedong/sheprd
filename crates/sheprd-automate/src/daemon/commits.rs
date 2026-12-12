@@ -38,11 +38,12 @@ impl Daemon<'_> {
         }
         // Listing spaces asks Herdr; once per repository and poll.
         let mut open: HashMap<Option<PathBuf>, Vec<String>> = HashMap::new();
+        let registered = crate::runner::candidate_repos(&self.store, None);
         let mut watched = HashSet::new();
         for trigger in &wanted {
             let dirs =
                 open.entry(trigger.repo.clone()).or_insert_with(|| {
-                    match spaces::open_spaces(&self.drive, trigger.repo.as_deref()) {
+                    match spaces::open_spaces(&self.drive, trigger.repo.as_deref(), &registered) {
                         Ok(found) => found
                             .into_iter()
                             .map(|space| space.path)

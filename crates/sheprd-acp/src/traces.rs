@@ -19,11 +19,13 @@ use std::{
     sync::atomic::AtomicBool,
 };
 
+mod credit;
+
 /// The sessions `list` shows unless told otherwise.
 pub(crate) const DEFAULT_LIMIT: usize = 50;
 /// The days `activity` covers unless told otherwise.
 pub(crate) const DEFAULT_DAYS: u32 = 30;
-const DAY_MS: i64 = 24 * 60 * 60 * 1000;
+pub(crate) const DAY_MS: i64 = 24 * 60 * 60 * 1000;
 
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Command {
@@ -56,10 +58,21 @@ pub(crate) enum Command {
         days: u32,
         json: bool,
     },
+    /// The credit ledger's plan reads and prompt settings over recent days.
+    Credit {
+        days: u32,
+        /// What was learned from it rather than its rows.
+        factors: bool,
+        json: bool,
+    },
     /// Token usage and its estimated cost over a range ending now.
     Usage {
         range: sheprd_traces::usage::summary::Range,
         host: Option<String>,
+        /// Where to write the cost card, a PNG.
+        card: Option<std::path::PathBuf>,
+        /// How the card looks.
+        design: sheprd_traces::usage::card::Design,
         json: bool,
     },
     /// The person's prompts, hours, and app counts over a range ending now.
@@ -215,16 +228,38 @@ pub(crate) fn run(command: Command) -> Result<()> {
                 );
             }
         }
-        Command::Usage { range, host, json } => {
+        Command::Usage {
+            range,
+            host,
+            card,
+            design,
+            json,
+        } => {
             let offset = i64::from(chrono::Local::now().offset().local_minus_utc()) * 1000;
             let query = sheprd_traces::usage::summary::Query::ending(range, now, offset, host);
             let summary = store.usage_summary(&query)?;
+            if let Some(path) = &card {
+                let png = sheprd_traces::usage::card::png(&summary, design)?;
+                std::fs::write(path, png)
+                    .with_context(|| format!("could not write {}", path.display()))?;
+            }
             if json {
                 println!("{}", serde_json::to_string(&summary)?);
                 return Ok(());
             }
             usage_text(&summary);
+            if card.is_some() {
+                println!(
+                    "share on X: {}",
+                    sheprd_traces::usage::share::intent(&summary)
+                );
+            }
         }
+        Command::Credit {
+            days,
+            factors,
+            json,
+        } => credit::run(&store, days, factors, now, json)?,
         Command::Habits {
             range,
             host,
@@ -405,7 +440,7 @@ fn summary(session: &Session) -> String {
     )
 }
 
-fn time(millis: i64) -> String {
+pub(crate) fn time(millis: i64) -> String {
     chrono::DateTime::from_timestamp_millis(millis)
         .map(|time| {
             time.with_timezone(&chrono::Local)

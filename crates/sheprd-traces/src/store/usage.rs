@@ -5,7 +5,7 @@ use crate::{
     Result, Store,
     usage::{
         Speed, Tokens, Usage,
-        summary::{self, Machine, Query, Row, SessionRow, Summary},
+        summary::{self, Machine, Query, Row, Summary},
     },
 };
 use rusqlite::{Connection, Transaction, params};
@@ -113,98 +113,68 @@ fn tokens(row: &rusqlite::Row<'_>, from: usize) -> rusqlite::Result<Tokens> {
     })
 }
 
-const SUMS: &str = "sum(u.input), sum(u.cache_write_5m), sum(u.cache_write_1h), \
-    sum(u.cache_read), sum(u.output), sum(u.reasoning)";
-
 impl Store {
     /// Token usage over `query`'s span, with the span before it for the
     /// change, folded for the Usage screens.
     pub fn usage_summary(&self, query: &Query) -> Result<Summary> {
         let tx = super::read_transaction(&self.connection)?;
         let current = rows(&tx, query)?;
-        let previous_query = query.previous();
-        let mut previous = summary::totals(&rows(&tx, &previous_query)?);
-        previous.sessions = sessions(&tx, &previous_query)?;
-        let count = sessions(&tx, query)?;
-        let top = heaviest(&tx, query)?;
+        let previous = rows(&tx, &query.previous())?;
         let machines = machines(&tx, query)?;
         drop(tx);
         Ok(summary::fold(
-            query, &current, previous, count, &top, machines,
+            query,
+            &current,
+            summary::totals(&previous),
+            machines,
         ))
     }
 }
 
+/// Aggregate replies before joining session metadata. The same groups
+/// feed the chart, session counts, and ranking, so even a long session's
+/// title and directory stay out of the per-reply sort.
 fn rows(connection: &Connection, query: &Query) -> Result<Vec<Row>> {
-    let mut rows = rows_of(connection, query)?;
-    for row in &mut rows {
-        row.bucket = query.bucket_of(row.bucket);
-    }
-    Ok(rows)
-}
-
-/// Usage grouped finely enough to fold: by quarter hour (every time zone's
-/// midnight falls on one), machine, agent, model, speed, and directory.
-/// `bucket` holds the quarter; [`rows`] rounds it to the query's points.
-fn rows_of(connection: &Connection, query: &Query) -> Result<Vec<Row>> {
-    let mut statement = connection.prepare_cached(&format!(
-        "SELECT (u.at / 900000) * 900000 AS quarter, s.host_id, h.label, s.agent, u.model,
-                u.speed, s.cwd, {SUMS}
-         FROM usage u JOIN sessions s USING (session_id) JOIN hosts h USING (host_id)
-         WHERE u.at >= ?1 AND u.at <= ?2 AND (?3 IS NULL OR s.host_id = ?3)
-         GROUP BY quarter, s.host_id, s.agent, u.model, u.speed, s.cwd"
-    ))?;
-    let rows = statement.query_map(params![query.since, query.until, query.host], |row| {
-        let speed: String = row.get(5)?;
-        Ok(Row {
-            bucket: row.get(0)?,
-            host_id: row.get(1)?,
-            host: row.get(2)?,
-            agent: row.get(3)?,
-            model: row.get(4)?,
-            speed: Speed::parse(&speed),
-            cwd: row.get(6)?,
-            tokens: tokens(row, 7)?,
-        })
-    })?;
-    Ok(rows.collect::<rusqlite::Result<_>>()?)
-}
-
-fn sessions(connection: &Connection, query: &Query) -> Result<i64> {
-    Ok(connection.query_row(
-        "SELECT count(DISTINCT u.session_id)
-         FROM usage u JOIN sessions s USING (session_id)
-         WHERE u.at >= ?1 AND u.at <= ?2 AND (?3 IS NULL OR s.host_id = ?3)",
-        params![query.since, query.until, query.host],
-        |row| row.get(0),
-    )?)
-}
-
-/// Each session's use of each model at each speed in the span. Costs need
-/// the prices, so [`summary::fold`] prices every session before ranking.
-fn heaviest(connection: &Connection, query: &Query) -> Result<Vec<SessionRow>> {
-    let mut statement = connection.prepare_cached(&format!(
-        "SELECT s.session_id, s.title, s.agent, h.label, s.cwd, s.started_at, s.updated_at,
-                u.model, u.speed, {SUMS}
-         FROM usage u JOIN sessions s USING (session_id) JOIN hosts h USING (host_id)
-         WHERE u.at >= ?1 AND u.at <= ?2 AND (?3 IS NULL OR s.host_id = ?3)
-         GROUP BY s.session_id, u.model, u.speed"
-    ))?;
-    let rows = statement.query_map(params![query.since, query.until, query.host], |row| {
-        let speed: String = row.get(8)?;
-        Ok(SessionRow {
-            id: row.get(0)?,
-            title: row.get(1)?,
-            agent: row.get(2)?,
-            host: row.get(3)?,
-            cwd: row.get(4)?,
-            started_at: row.get(5)?,
-            updated_at: row.get(6)?,
-            model: row.get(7)?,
-            speed: Speed::parse(&speed),
-            tokens: tokens(row, 9)?,
-        })
-    })?;
+    let mut statement = connection.prepare_cached(
+        "WITH buckets AS (
+            SELECT session_id, (?4 + ((at - ?4) / ?5) * ?5) AS bucket, model, speed,
+                   sum(input) AS input, sum(cache_write_5m) AS write_5m,
+                   sum(cache_write_1h) AS write_1h, sum(cache_read) AS cache_read,
+                   sum(output) AS output, sum(reasoning) AS reasoning
+            FROM usage WHERE at >= ?1 AND at <= ?2
+              AND (?3 IS NULL OR session_id IN (SELECT session_id FROM sessions WHERE host_id = ?3))
+            GROUP BY session_id, bucket, model, speed
+         )
+         SELECT b.bucket, s.host_id, h.label, s.agent, b.model, b.speed, s.cwd,
+                b.input, b.write_5m, b.write_1h, b.cache_read, b.output, b.reasoning,
+                s.session_id, s.title, s.started_at, s.updated_at
+         FROM buckets b JOIN sessions s USING (session_id) JOIN hosts h USING (host_id)
+         ORDER BY b.bucket, s.host_id, s.agent, b.model, b.speed, s.cwd, b.session_id",
+    )?;
+    // The first boundary is at or before every reply, so integer division
+    // rounds down even for negative UTC offsets.
+    let first = query.bucket_of(query.since);
+    let step = query.range.bucket().millis();
+    let rows = statement.query_map(
+        params![query.since, query.until, query.host, first, step],
+        |row| {
+            let speed: String = row.get(5)?;
+            Ok(Row {
+                bucket: row.get(0)?,
+                host_id: row.get(1)?,
+                host: row.get(2)?,
+                agent: row.get(3)?,
+                model: row.get(4)?,
+                speed: Speed::parse(&speed),
+                cwd: row.get(6)?,
+                tokens: tokens(row, 7)?,
+                id: row.get(13)?,
+                title: row.get(14)?,
+                started_at: row.get(15)?,
+                updated_at: row.get(16)?,
+            })
+        },
+    )?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
@@ -212,9 +182,10 @@ fn heaviest(connection: &Connection, query: &Query) -> Result<Vec<SessionRow>> {
 fn machines(connection: &Connection, query: &Query) -> Result<Vec<Machine>> {
     let mut statement = connection.prepare_cached(
         "SELECT h.host_id, h.label FROM hosts h
-         WHERE EXISTS (
-            SELECT 1 FROM usage u JOIN sessions s USING (session_id)
-            WHERE s.host_id = h.host_id AND u.at >= ?1 AND u.at <= ?2
+         WHERE h.host_id IN (
+            SELECT host_id FROM sessions WHERE session_id IN (
+                SELECT session_id FROM usage WHERE at >= ?1 AND at <= ?2
+            )
          )
          ORDER BY h.kind != 'local', h.label",
     )?;
@@ -225,4 +196,38 @@ fn machines(connection: &Connection, query: &Query) -> Result<Vec<Machine>> {
         })
     })?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+impl Store {
+    /// This computer's model replies at or after `since`, oldest first, at
+    /// most `limit` of the newest, each with its agent session's own id, for
+    /// the credit estimate.
+    pub fn local_replies(
+        &self,
+        since: i64,
+        limit: usize,
+    ) -> Result<Vec<crate::credit::estimate::Reply>> {
+        let mut statement = self.connection.prepare_cached(
+            "SELECT at, native_id, model, speed, input, cache_write_5m, cache_write_1h,
+                    cache_read, output, reasoning
+             FROM (SELECT u.at, s.native_id, u.model, u.speed, u.input, u.cache_write_5m,
+                          u.cache_write_1h, u.cache_read, u.output, u.reasoning,
+                          u.session_id, u.seq
+                   FROM usage u JOIN sessions s USING (session_id) JOIN hosts h USING (host_id)
+                   WHERE u.at >= ?1 AND h.kind = 'local'
+                   ORDER BY u.at DESC, u.session_id, u.seq DESC LIMIT ?2)
+             ORDER BY at, session_id, seq",
+        )?;
+        let rows = statement.query_map(params![since, limit as i64], |row| {
+            let speed: String = row.get(3)?;
+            Ok(crate::credit::estimate::Reply {
+                at: row.get(0)?,
+                session: row.get(1)?,
+                model: row.get(2)?,
+                speed: Speed::parse(&speed),
+                tokens: tokens(row, 4)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
 }

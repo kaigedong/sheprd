@@ -286,9 +286,9 @@ impl Store {
         });
     }
 
-    /// Holds `list` without any computer to share it with, for tests of
-    /// what draws it.
-    #[cfg(test)]
+    /// Holds `list` without any computer to share it with, for tests and
+    /// the native chat preview (`chat::preview`) of what draws it.
+    #[cfg(any(test, feature = "integration-test"))]
     pub(crate) fn hold(cx: &mut App, list: TextShortcuts) {
         cx.set_global(Self {
             list: Arc::new(list),
@@ -351,6 +351,17 @@ impl Store {
             return;
         };
         Self::set_with_sort(cx, next, current.sort);
+    }
+
+    /// What a prompt names of the shortcuts (`TextShortcuts::hints`) once
+    /// the shortcut whose id is `id` is used once more, as when the prompt
+    /// sends it: the agent hears the order that use makes.
+    pub(crate) fn hints_after_use(cx: &App, id: &str) -> Vec<sheprd_chat_protocol::ShortcutHint> {
+        let current = Self::current(cx);
+        match record_use(&current.shortcuts, current.sort, id) {
+            Some(next) => TextShortcuts::with_sort(next, current.sort, current.updated_ms).hints(),
+            None => current.hints(),
+        }
     }
 
     /// Records several shortcut uses in order as a single store update.

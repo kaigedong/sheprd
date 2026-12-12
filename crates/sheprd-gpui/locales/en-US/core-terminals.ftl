@@ -70,3 +70,23 @@ core-terminals-tmux-disabled = This build does not include tmux support.
 # Always prefixed so terminal output cannot impersonate app UI messages.
 core-terminals-osc-notification = Terminal: { $message }
 core-terminals-osc-notification-source = Terminal ({ $source }): { $message }
+core-terminals-t3-imported = { $threads ->
+        [one] Imported 1 thread
+       *[other] Imported { $threads } threads
+    } from T3 Code, in { $projects ->
+        [one] 1 project
+       *[other] { $projects } projects
+    }
+core-terminals-t3-failed = Couldn't connect to T3 Code
+core-terminals-t3-failed-no-command = T3 Code is running, but Sheprd couldn't find the t3 command to sign in with. Put t3 on your PATH, then try again.
+core-terminals-t3-failed-detail = Signing in with t3 auth pairing create failed. Try again, or run it in a terminal to see why.
+core-terminals-t3-signed-out = T3 Code signed Sheprd out
+core-terminals-t3-signed-out-detail = Reconnect to show its projects and threads again.
+core-terminals-t3-retry = Try again
+core-terminals-t3-reconnect = Reconnect
+core-terminals-t3-connecting = Connecting…
+core-terminals-t3-not-now = Not now
+core-terminals-t3-opening = Opening { $title }…
+core-terminals-t3-open-failed = Could not open the T3 Code thread
+core-terminals-t3-read-only = This workspace is a T3 Code project. Start threads in T3 Code, or open a Sheprd workspace
+core-terminals-t3-owned = This tab follows a T3 Code thread. Closing it only hides it here

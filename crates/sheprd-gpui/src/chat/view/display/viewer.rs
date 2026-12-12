@@ -1,5 +1,6 @@
-//! The live display drawn in a chat like an image: the device's screen at
-//! its own aspect, with a caption line naming it and holding its controls.
+//! The live display drawn in a chat like an image, centered: the device's
+//! name and a chip saying it streams above its screen, which a colored ring
+//! marks while live, and a dock of its controls below.
 
 use super::{STREAM_LEASE_TTL, stream_spec, target_icon, viewer_id, watch, watch_mut};
 use crate::{
@@ -34,6 +35,46 @@ fn aspect(active: &DisplayDescriptor) -> f32 {
     }
 }
 
+/// What the chip beside a streamed device's name says.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Chip {
+    Paused,
+    Unauthorized,
+    Offline,
+    /// Streaming, but no new frame for a while.
+    Idle,
+    Live,
+}
+
+impl Chip {
+    fn of(mode: StreamMode, online: bool, state: &str, idle: bool) -> Self {
+        match (mode, online) {
+            (StreamMode::Paused, _) => Self::Paused,
+            (_, false) if state == "unauthorized" => Self::Unauthorized,
+            (_, false) => Self::Offline,
+            (_, true) if idle => Self::Idle,
+            (_, true) => Self::Live,
+        }
+    }
+
+    /// Whether the screen gets the colored ring that marks a live stream.
+    fn streaming(self) -> bool {
+        matches!(self, Self::Idle | Self::Live)
+    }
+}
+
+/// What the stream costs and how it is read, shown beside the Live/Eco
+/// switch: the last frame's size while it streams, then the backend.
+fn details(mode: StreamMode, frame_bytes: usize, backend: Option<String>) -> String {
+    let size = (frame_bytes > 0 && mode != StreamMode::Paused)
+        .then(|| fl!("chat-vm-frame-size", kb = frame_bytes.div_ceil(1024)));
+    [size, backend]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(" · ")
+}
+
 impl SheprdWindow {
     /// The viewer for `chat`'s open display, or `None` when it has none.
     pub(super) fn render_display_viewer(
@@ -50,11 +91,21 @@ impl SheprdWindow {
         }
         let recent_action = live::last_action(&route, &active.id, cx);
 
-        let (tall, mode, mut frame, mut frame_size, mut frame_bytes, mut backend, mut problem) = {
+        let (
+            tall,
+            mode,
+            resume_mode,
+            mut frame,
+            mut frame_size,
+            mut frame_bytes,
+            mut backend,
+            mut problem,
+        ) = {
             let watch = watch(&pane_id, cx).filter(|w| w.open)?;
             (
                 watch.tall,
                 watch.mode,
+                watch.resume_mode,
                 watch.picture.current(),
                 watch.frame_size,
                 watch.frame_bytes,
@@ -133,41 +184,38 @@ impl SheprdWindow {
 
         let theme = &self.theme;
         let hues = Hues::of(theme);
-        let status_dot = match (mode, active.online) {
-            (StreamMode::Paused, _) => theme.muted,
-            (_, false) if active.state == "unauthorized" => hues.yellow,
-            (_, false) => theme.muted,
-            (_, true) if idle => hues.blue,
-            (_, true) => hues.green,
+        let chip = Chip::of(mode, active.online, &active.state, idle);
+        let (chip_text, chip_color) = match chip {
+            Chip::Paused => (fl!("chat-vm-paused"), theme.muted),
+            Chip::Unauthorized => (safe_text(&active.state, 20), hues.yellow),
+            Chip::Offline => (safe_text(&active.state, 20), theme.muted),
+            Chip::Idle => (fl!("chat-vm-idle"), hues.blue),
+            Chip::Live => (fl!("chat-vm-live"), hues.green),
         };
-        let backend_suffix = backend
-            .as_deref()
-            .map(|b| format!(" · {b}"))
-            .unwrap_or_default();
-        let status_text = match (mode, active.online) {
-            (StreamMode::Paused, _) => fl!("chat-vm-paused"),
-            (_, false) => safe_text(&active.state, 20),
-            (StreamMode::Slow, _) => {
-                let base = if frame_bytes > 0 {
-                    fl!("chat-vm-slow-size", kb = frame_bytes.div_ceil(1024))
-                } else {
-                    fl!("chat-vm-slow")
-                };
-                format!("{base}{backend_suffix}")
-            }
-            (StreamMode::Live, _) => {
-                let base = if idle {
-                    fl!("chat-vm-idle")
-                } else if frame_bytes > 0 {
-                    fl!("chat-vm-live-size", kb = frame_bytes.div_ceil(1024))
-                } else {
-                    fl!("chat-vm-live")
-                };
-                format!("{base}{backend_suffix}")
-            }
-        };
+        // The chip's own color, which already reads on this theme's
+        // background: a blend toward the border faded out on dark themes.
+        let ring = chip.streaming().then_some(chip_color);
+        let details = details(mode, frame_bytes, backend);
 
         let small_btn = |id: SharedString| self.live_screen_button(id);
+        let hint = |text: String| {
+            let (foreground, surface) = (theme.foreground, theme.surface);
+            let text = SharedString::from(text);
+            move |_: &mut Window, cx: &mut App| {
+                cx.new(|_| crate::menu::SettingsHint {
+                    text: text.clone(),
+                    foreground,
+                    surface,
+                })
+                .into()
+            }
+        };
+        let icon = |path: &'static str| {
+            svg()
+                .path(path)
+                .size(px(12.))
+                .text_color(rgb(theme.subtext()))
+        };
 
         let switcher: Vec<AnyElement> = if available.len() > 1 {
             available
@@ -182,8 +230,12 @@ impl SheprdWindow {
                         "chat-disp-sw-{pane_id}-{}",
                         item.id
                     )))
-                    .when(selected, |b| b.bg(rgb(theme.active)))
-                    .child(svg().path(target_icon(item.kind)).size(px(11.)).text_color(
+                    .when(selected, |b| {
+                        b.bg(rgb(theme.active))
+                            .text_color(rgb(theme.foreground))
+                            .font_weight(FontWeight::SEMIBOLD)
+                    })
+                    .child(svg().path(target_icon(item.kind)).size(px(12.)).text_color(
                         if selected {
                             crate::menu::accent(theme)
                         } else {
@@ -208,35 +260,52 @@ impl SheprdWindow {
             Vec::new()
         };
 
-        let speed_pane = pane_id.clone();
-        let speed_btn = small_btn(SharedString::from(format!("chat-disp-speed-{pane_id}")))
-            .child(match mode {
-                StreamMode::Slow => fl!("chat-vm-mode-slow"),
-                StreamMode::Live | StreamMode::Paused => fl!("chat-vm-mode-live"),
-            })
+        // Live and Eco side by side; while paused, the one it resumes in.
+        let shown_mode = if mode == StreamMode::Paused {
+            resume_mode
+        } else {
+            mode
+        };
+        let segment = |target: StreamMode, label: String| {
+            let seg_pane = pane_id.clone();
+            let id = match target {
+                StreamMode::Slow => "eco",
+                StreamMode::Live | StreamMode::Paused => "live",
+            };
+            self.live_screen_segment(
+                SharedString::from(format!("chat-disp-{id}-{pane_id}")),
+                label,
+                shown_mode == target,
+            )
             .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
                 cx.stop_propagation();
-                if let Some(w) = watch_mut(&speed_pane, cx) {
-                    let next = if w.mode == StreamMode::Slow {
-                        StreamMode::Live
-                    } else {
-                        StreamMode::Slow
-                    };
-                    w.mode = next;
-                    w.resume_mode = next;
+                if let Some(w) = watch_mut(&seg_pane, cx) {
+                    w.mode = target;
+                    w.resume_mode = target;
                 }
                 cx.notify();
-            }));
+            }))
+        };
+        let speed_switch = div()
+            .flex_none()
+            .flex()
+            .p(px(2.))
+            .rounded_full()
+            .bg(rgb(theme.active))
+            .child(segment(StreamMode::Live, fl!("chat-vm-mode-live")))
+            .child(segment(StreamMode::Slow, fl!("chat-vm-mode-slow")));
 
         let pause_pane = pane_id.clone();
         let pause_route = route.clone();
         let pause_target = active.id.clone();
+        let (pause_icon, pause_hint) = if mode == StreamMode::Paused {
+            ("icons/play.svg", fl!("chat-vm-resume"))
+        } else {
+            ("icons/pause.svg", fl!("chat-vm-pause"))
+        };
         let pause_btn = small_btn(SharedString::from(format!("chat-disp-pause-{pane_id}")))
-            .child(if mode == StreamMode::Paused {
-                fl!("chat-vm-resume")
-            } else {
-                fl!("chat-vm-pause")
-            })
+            .child(icon(pause_icon))
+            .tooltip(hint(pause_hint))
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                 cx.stop_propagation();
                 let mut paused_now = false;
@@ -259,12 +328,14 @@ impl SheprdWindow {
             }));
 
         let size_pane = pane_id.clone();
+        let (size_icon, size_hint) = if tall {
+            ("icons/collapse-all.svg", fl!("chat-vm-compact"))
+        } else {
+            ("icons/expand-all.svg", fl!("chat-vm-expand"))
+        };
         let size_btn = small_btn(SharedString::from(format!("chat-disp-size-{pane_id}")))
-            .child(if tall {
-                fl!("chat-vm-compact")
-            } else {
-                fl!("chat-vm-expand")
-            })
+            .child(icon(size_icon))
+            .tooltip(hint(size_hint))
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                 cx.stop_propagation();
                 let anchor = watch_mut(&size_pane, cx).and_then(|w| {
@@ -277,12 +348,7 @@ impl SheprdWindow {
 
         let refresh_route = route.clone();
         let refresh_btn = small_btn(SharedString::from(format!("chat-disp-ref-{pane_id}")))
-            .child(
-                svg()
-                    .path("icons/refresh.svg")
-                    .size(px(11.))
-                    .text_color(rgb(theme.subtext())),
-            )
+            .child(icon("icons/refresh.svg"))
             .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
                 cx.stop_propagation();
                 discovery::refresh_route(refresh_route.clone(), true, cx);
@@ -290,12 +356,7 @@ impl SheprdWindow {
 
         let close_pane = pane_id.clone();
         let close_btn = small_btn(SharedString::from(format!("chat-disp-close-{pane_id}")))
-            .child(
-                svg()
-                    .path("icons/close.svg")
-                    .size(px(10.))
-                    .text_color(rgb(theme.subtext())),
-            )
+            .child(icon("icons/close.svg"))
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                 cx.stop_propagation();
                 this.close_chat_display_panel(&close_pane, cx);
@@ -312,39 +373,55 @@ impl SheprdWindow {
                 .into(),
             notice: None,
             action: recent_action.as_ref(),
+            ring,
         });
 
-        let caption = div()
-            .h(px(CAPTION_HEIGHT))
+        // The device's name, large enough to notice, and the chip saying
+        // it streams; with several devices, the switcher in its place.
+        let title = div()
+            .debug_selector(|| "chat-display-title".into())
+            .max_w_full()
+            .min_h(px(CAPTION_HEIGHT))
             .flex()
             .items_center()
-            .gap(px(6.))
-            .text_size(self.chat_small_text())
-            .text_color(rgb(theme.muted))
-            .child(div().size(px(6.)).rounded_full().bg(rgb(status_dot)))
-            .when(switcher.is_empty(), |bar| {
-                bar.child(
-                    svg()
-                        .path(target_icon(active.kind))
-                        .size(px(11.))
-                        .text_color(rgb(theme.subtext())),
-                )
-                .child(
-                    div()
-                        .text_color(rgb(theme.subtext()))
-                        .truncate()
-                        .child(safe_text(&active.label, 28)),
-                )
+            .justify_center()
+            .gap(px(8.))
+            .when(switcher.is_empty(), |title| {
+                title
+                    .child(
+                        svg()
+                            .flex_none()
+                            .path(target_icon(active.kind))
+                            .size(px(15.))
+                            .text_color(rgb(theme.foreground)),
+                    )
+                    .child(
+                        div()
+                            .min_w_0()
+                            .truncate()
+                            .text_size(px(self.chat_text_size() + 1.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(rgb(theme.foreground))
+                            .child(safe_text(&active.label, 40)),
+                    )
             })
             .children(switcher)
-            .child(div().min_w_0().truncate().child(status_text))
+            .child(self.live_screen_chip(chip_text, chip_color));
+
+        let divider = || div().flex_none().w(px(1.)).h(px(16.)).bg(rgb(theme.active));
+        let dock = self
+            .live_screen_dock()
+            .child(speed_switch)
+            .when(!details.is_empty(), |dock| {
+                dock.child(div().min_w_0().truncate().child(details))
+            })
+            .child(divider())
             .child(
                 div()
                     .flex_none()
                     .flex()
                     .items_center()
                     .child(refresh_btn)
-                    .child(speed_btn)
                     .child(pause_btn)
                     .child(size_btn)
                     .child(close_btn),
@@ -354,10 +431,14 @@ impl SheprdWindow {
             div()
                 .debug_selector(|| "chat-display-panel".into())
                 .w_full()
+                .py(px(4.))
                 .flex()
                 .flex_col()
+                .items_center()
+                .gap(px(8.))
+                .child(title)
                 .child(screen)
-                .child(caption)
+                .child(dock)
                 .into_any_element(),
         )
     }

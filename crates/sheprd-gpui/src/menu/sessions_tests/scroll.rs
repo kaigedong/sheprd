@@ -22,3 +22,19 @@ fn the_keys_scroll_to_a_session_below_the_list(cx: &mut TestAppContext) {
         "{row:?} is outside {panel:?}"
     );
 }
+
+#[gpui::test]
+fn navigating_during_unfold_supersedes_the_block_reveal(cx: &mut TestAppContext) {
+    let entries = vec![session("current", SessionState::Running)];
+    let (view, cx) = open_list(cx, entries, development("current"));
+    // Start the reveal just before the key, regardless of initial layout time.
+    view.update(cx, |view, _| {
+        view.unfold_device(0);
+        assert!(view.menu.devices_reveal.get().is_some());
+    });
+    cx.simulate_keystrokes("down");
+    view.read_with(cx, |view, _| {
+        assert!(view.menu.devices_reveal.get().is_none());
+        assert_eq!(view.menu.unfold_from, 1.);
+    });
+}

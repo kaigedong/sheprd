@@ -2,6 +2,7 @@ package org.sheprd.model
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
@@ -37,6 +38,18 @@ data class YouSummary(
     val models: List<YouCount> = emptyList(),
     val projects: List<YouCount> = emptyList(),
     val app: YouApp = YouApp(),
+    /** The machine this summary was filtered to (`host=`), echoed; older computers ignore the filter and send none. */
+    val host: String? = null,
+    /**
+     * Every machine with prompts in the span, most first, uncapped; null from a computer
+     * older than the list, which can't say which machines its summary holds.
+     */
+    val hosts: List<YouHost>? = null,
+    /**
+     * Whether [medianWords] is estimated from several computers' medians, as a sum of computers
+     * can't know the median of all their prompts. The phone's own; never sent or read.
+     */
+    @Transient val medianIsEstimate: Boolean = false,
 ) {
     /** The fixed offset every time in this summary is local to; never the phone's current zone. */
     val zone: ZoneOffset
@@ -178,11 +191,32 @@ enum class YouCardDesign(val wire: String, val label: String, val blurb: String,
         val DEFAULT = CLASSIC
 
         fun of(wire: String?): YouCardDesign? = entries.firstOrNull { it.wire == wire }
+
+        /** The response header naming the design the computer drew. */
+        const val DRAWN_HEADER = "X-Sheprd-Card-Design"
+
+        /**
+         * The design a card was drawn in, from its [DRAWN_HEADER] value. A computer from before
+         * the designs sends none and draws [CLASSIC] whatever was asked.
+         */
+        fun drawn(header: String?): YouCardDesign = of(header) ?: CLASSIC
     }
 }
 
 @Serializable
 data class YouStreak(val current: Long = 0L, val longest: Long = 0L)
+
+/**
+ * One machine's prompts in a You summary and in the span before ([previousPrompts], so a machine
+ * used only then is still counted once for the change), labelled as the Cost summary labels machines.
+ */
+@Serializable
+data class YouHost(
+    val id: String = "",
+    val label: String = "",
+    val prompts: Long = 0L,
+    @SerialName("previous_prompts") val previousPrompts: Long = 0L,
+)
 
 /** One row of the devices, agents, models, or projects lists. */
 @Serializable

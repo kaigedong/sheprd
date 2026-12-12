@@ -21,6 +21,10 @@ final class PrivateRelays {
         let fingerprint: Fingerprint
         let device: String
 
+        // Addresses only. Tokens stay in the keychain. A replacement
+        // pairing never inherits approval to listen on these relays.
+        var extraKey: String { "shareRelays.\(fingerprint.hex).\(device)" }
+
         init(_ computer: Computer) {
             fingerprint = computer.fingerprint
             device = computer.device
@@ -84,7 +88,50 @@ final class PrivateRelays {
         var next = stored
         next.remove(relay)
         try save(next)
+        for computer in computers() {
+            let key = Pairing(computer)
+            let extra = additional(key)
+            guard extra.contains(relay) else { continue }
+            // An empty list is a pending withdrawal until the host replies.
+            defaults.set(extra.filter { $0 != relay }.map(\.description), forKey: key.extraKey)
+            current.remove(key)
+            online(computer)
+        }
     }
+
+    func forget(_ computer: Computer) {
+        defaults.removeObject(forKey: Pairing(computer).extraKey)
+    }
+
+    private func additional(_ key: Pairing) -> [RelayEndpoint] {
+        (defaults.stringArray(forKey: key.extraKey) ?? []).compactMap(RelayEndpoint.init)
+    }
+
+    private func offer(for key: Pairing) -> PrivateRelayTokens.Offer {
+        stored.offer(including: additional(key))
+    }
+
+    /// Called only after the person chooses to add this saved relay to
+    /// the chat's computer. Other computers keep their existing offers.
+    func addForSharing(_ relay: RelayEndpoint, on computer: Computer) async throws {
+        try load()
+        let key = Pairing(computer)
+        guard relay.secure, computers().contains(where: { Pairing($0) == key }) else {
+            throw RemoteError.unreachable
+        }
+        var extra = additional(key)
+        if stored.token(for: relay) == nil, !extra.contains(relay) {
+            extra.append(relay)
+            guard stored.offer(including: extra).relays.contains(relay.description) else {
+                throw PrivateRelayTokens.Refusal.full
+            }
+            defaults.set(extra.map(\.description), forKey: key.extraKey)
+        }
+        current.remove(key)
+        await share(with: computer)
+    }
+
+    func failure(for computer: Computer) -> String? { failures[Pairing(computer)] }
 
     private func save(_ next: PrivateRelayTokens) throws {
         guard next != stored else { return }
@@ -114,25 +161,27 @@ final class PrivateRelays {
         guard !current.contains(key), sending.insert(key).inserted else { return }
         defer { sending.remove(key) }
         while computers().contains(where: { Pairing($0) == key }) {
-            let offer = stored.offer
-            guard !offer.relays.isEmpty || defaults.bool(forKey: Self.owedKey) else { return }
+            let offer = offer(for: key)
+            guard !offer.relays.isEmpty || defaults.bool(forKey: Self.owedKey)
+                    || defaults.object(forKey: key.extraKey) != nil else { return }
             do {
                 try await send(computer, relayOrigin(computer.device).map { [$0] } ?? [], offer)
             } catch RemoteError.status(404, _), RemoteError.status(405, _) {
                 // Older computers do not support phone relay offers.
             } catch {
-                if offer != stored.offer { continue }
+                if offer != self.offer(for: key) { continue }
                 failures[key] = "\(computer.name): \(error.localizedDescription)"
                 log.error("could not share private relays with \(computer.name, privacy: .public)")
                 return
             }
             // A change during the request is still owed, even on withdrawal.
-            guard offer == stored.offer else { continue }
+            guard offer == self.offer(for: key) else { continue }
             let paired = Set(computers().map(Pairing.init))
             guard paired.contains(key) else { return }
             current.insert(key)
             failures[key] = nil
-            if offer.relays.isEmpty, paired.isSubset(of: current) {
+            if additional(key).isEmpty { defaults.removeObject(forKey: key.extraKey) }
+            if stored.tokens.isEmpty, paired.isSubset(of: current) {
                 defaults.set(false, forKey: Self.owedKey)
             }
             return

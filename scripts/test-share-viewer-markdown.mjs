@@ -12,6 +12,8 @@ const source = readFileSync(
 
 const names = [
   "copyButton",
+  "sizeOpening",
+  "sizeClose",
   "renderInline",
   "isMarkdownFence",
   "renderCodeBlock",
@@ -24,7 +26,8 @@ const names = [
   "renderMarkdown",
 ];
 
-const extracted = names
+const sizeConstants = source.match(/^  const (?:SIZES|MAX_SIZE_\w+) = .*;$/gm);
+const extracted = sizeConstants.join("\n") + "\n" + names
   .map((name) => {
     const match = source.match(
       new RegExp(`^  function ${name}\\([^\\n]*\\) \\{[\\s\\S]*?^  \\}`, "m"),
@@ -46,6 +49,7 @@ class Element {
     this.nodeType = 1;
     this.tagName = tag.toUpperCase();
     this.className = "";
+    this.style = {};
     this.dataset = {};
     this.attributes = new Map();
     this.children = [];
@@ -133,6 +137,37 @@ function createHarness() {
     },
   };
 }
+
+test("nested size spans scale against the prose", () => {
+  const root = createHarness().render(":huge[Hello :giant[world]]");
+  const spans = walk(root, (el) => el.tagName === "SPAN");
+  assert.deepEqual(spans.map((span) => span.style.fontSize), ["2em", "1.5em"]);
+  assert.equal(root.textContent, "Hello world");
+});
+
+test("a streaming reply reuses unchanged text and drops superseded drafts", async () => {
+  const worker = readFileSync(
+    new URL("../crates/sheprd-relay/src/viewer/assets/worker.js", import.meta.url),
+    "utf8",
+  );
+  const reads = [];
+  const context = vm.createContext({
+    self: {},
+    setTimeout, clearTimeout,
+    postMessage: () => context.listen({ data: "rendered" }),
+    richText(text) {
+      reads.push(text);
+      return JSON.stringify({ text });
+    },
+  });
+  vm.runInContext(worker.replace(/^import .*;$/m, ""), context);
+  for (const draft of ["A", "AB", "A"]) {
+    const entries = ["stable", draft].map((text, id) => ({ id, kind: { type: "agent", text } }));
+    await context.present({ entries }, "live", "1");
+    assert.equal(entries[1].kind.rich.text, draft);
+  }
+  assert.deepEqual(reads, ["stable", "A", "AB", "A"]);
+});
 
 test("markdown fences default to rendered preview with Preview/Source segment and Copy source", async () => {
   const { render, copied } = createHarness();

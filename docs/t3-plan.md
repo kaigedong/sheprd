@@ -42,7 +42,7 @@ came from, and `sheprd-t3` pins the versions it was tested against.
 | Projection | T3 messages, tool calls, plans, and runtime requests map to `Entry`, `Activity`, `PlanEntry`, and `Permission`; prompts and answers map back to `message.dispatch` and `runtime-request.respond`; model choices map to `ConfigOption` and `provider.switch`. Anything with no mapping becomes a `Notice` entry, never a dropped event. |
 | Session model | A new `Keeper` in `sheprd-session`: T3 projects become workspaces, threads become chats in them, under the host the T3 server runs on. |
 | Credentials | Access tokens in `sheprd-credentials`, one per T3 environment id. A pairing token is used once and never stored. |
-| Local sign-in | Sheprd offers to run `t3 auth pairing create` itself only after the user confirms, and only for the server it found on this computer. Remote servers pair from a pasted link or code. |
+| Local sign-in (changed 2026-12-11) | A server on this computer is the user's own, so Sheprd signs in to it without asking, once per run: `t3 auth pairing create` from the login shell's PATH, else the runtime of the server's version under T3's data directory, then says how many threads it imported. Only a failed sign-in, or a token T3 refused (revoked), shows a notice with what went wrong and a retry; Sheprd never signs in again on its own after a refusal, so a revocation holds until the user reconnects. Remote servers pair from a pasted link or code. |
 | Remote servers | Over the routes Sheprd already has: a saved SSH, cloud, or WSL host forwards the port; T3's own LAN, Tailscale, and T3 Connect addresses are accepted as typed. |
 | Versions | Refuse a server whose `orchestrationProtocol` is not 2 or whose snapshot `schemaVersion` is unknown, with a message naming both versions, rather than guessing. |
 | Role beside Sheprd's own chats (2026-11-21) | T3 is an optional backend next to `sheprd-acp` chats, never a replacement; `sheprd-acp` chats stay the default. Whenever a T3 server is running, Sheprd can show its threads, steer them, and create new ones in it. Sheprd never starts, installs, or patches T3: it uses a server that already answers. |
@@ -80,7 +80,8 @@ Two ways, to decide in phase 2:
 2. **As an app tab with no pane**, like a browser tab. Lighter, but restore,
    the phone, and the activity dot need their own paths.
 
-Proposal: 1, because everything that already follows chats follows it.
+Chosen: 1, because everything that already follows chats follows it. The
+pane runs `sheprd-acp t3 THREAD` until the daemon exists.
 
 ## Phases
 
@@ -90,8 +91,18 @@ Each phase is its own pull request.
    the RPC framing with acks, `subscribeShell` and `subscribeThread`, and
    the projection, tested against recorded frames from a pinned T3 server.
    A `sheprd-t3 threads --json` command proves it end to end.
-2. **Show threads.** The daemon, the `Keeper`, a T3 section in the sidebar
-   and the activity bar, opening a thread as a chat (read-only).
+2. **Show threads.** Done for a server on this computer, without the
+   daemon: the desktop reads the thread list every three seconds on a
+   worker (`sheprd_t3::shell::read`), shows each project as a read-only
+   workspace after the ones it keeps, as the Herdr app's spaces are, and
+   each thread as an agent in it (`core_terminals/t3.rs`). Clicking a
+   thread starts `sheprd-acp t3 THREAD` in a herdr-core tab of that
+   workspace, labelled `sheprd.t3.thread=ENVIRONMENT/THREAD` so a restart
+   finds it again; until then a thread runs nothing here. A server that
+   answers without a token is signed in to at once (see Local sign-in),
+   keeping the token in `~/.sheprd-t3-token`, the file the worktree
+   dialog's T3 chats read. Still to do: the daemon, remote
+   servers, and the activity bar.
 3. **Steer.** Prompts, cancel, approvals, model and provider switch.
    Done in `sheprd_t3::steer` and `sheprd-acp t3`, which now takes a chat's
    commands, and `sheprd-t3 send` and `stop` for scripts, tested against

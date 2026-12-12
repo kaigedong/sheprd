@@ -138,6 +138,18 @@ impl Transcript {
         self.position(id).map(|index| &self.entries[index])
     }
 
+    /// The id of the current choice of the first select setting in
+    /// `category`, such as the model or the thinking level.
+    pub fn current_choice(&self, category: OptionCategory) -> Option<&str> {
+        self.options
+            .iter()
+            .filter(|option| option.category == category)
+            .find_map(|option| match &option.kind {
+                OptionKind::Select { current, .. } => Some(current.as_str()),
+                OptionKind::Toggle { .. } => None,
+            })
+    }
+
     pub fn last_entry_id(&self) -> Option<EntryId> {
         self.entries.last().map(|entry| entry.id)
     }

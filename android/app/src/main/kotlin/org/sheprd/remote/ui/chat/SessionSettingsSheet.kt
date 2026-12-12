@@ -64,6 +64,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import org.sheprd.model.AgentMark
 import org.sheprd.model.ChatCommand
+import org.sheprd.model.ChatCredit
 import org.sheprd.model.ConfigOption
 import org.sheprd.model.Harnesses
 import org.sheprd.model.OptionCategory
@@ -94,9 +95,10 @@ internal fun SessionSettingsSheet(
     onCommand: (ChatCommand) -> Unit,
     nextAgent: String? = null,
     onPickAgent: (String) -> Unit = { onCommand(ChatCommand.SetAgent(it)) },
+    credit: ChatCredit? = null,
 ) {
     ModalBottomSheet(onDismissRequest = onDismiss) {
-        SessionSettingsContent(transcript, hostName, backend, canFavorite, isFavorite, onToggleFavorite, onCommand, nextAgent, onPickAgent)
+        SessionSettingsContent(transcript, hostName, backend, canFavorite, isFavorite, onToggleFavorite, onCommand, nextAgent, onPickAgent, credit)
     }
 }
 
@@ -112,6 +114,8 @@ internal fun SessionSettingsContent(
     onCommand: (ChatCommand) -> Unit,
     nextAgent: String? = null,
     onPickAgent: (String) -> Unit = { onCommand(ChatCommand.SetAgent(it)) },
+    // Each other choice's plan credit against the current one, beside the model and thinking choices.
+    credit: ChatCredit? = null,
 ) {
     val layout = SessionSettingsLayout.of(transcript)
     // The one setting row whose choices are open; tapping another closes it.
@@ -149,7 +153,7 @@ internal fun SessionSettingsContent(
             SettingsCard {
                 layout.rows.forEachIndexed { index, option ->
                     if (index > 0) RowDivider()
-                    OptionRow(option, expanded == option.id, { toggle(option.id) }, onCommand)
+                    OptionRow(option, expanded == option.id, { toggle(option.id) }, onCommand, credit?.factors?.get(option.id))
                 }
                 harnesses?.let {
                     if (layout.rows.isNotEmpty()) RowDivider()
@@ -181,6 +185,7 @@ internal fun SessionSettingsContent(
                 names = thinking.choices.map { it.id to it.name },
                 current = thinking.current,
                 onPick = { if (it != thinking.current) onCommand(ChatCommand.SetOptionChoice(thinking.option.id, it)) },
+                factors = credit?.factors?.get(thinking.option.id),
             )
         }
 
@@ -339,7 +344,7 @@ private fun RowIcon(icon: ImageVector) {
 }
 
 @Composable
-private fun RadioChoice(name: String, description: String?, selected: Boolean, onClick: () -> Unit) {
+private fun RadioChoice(name: String, description: String?, selected: Boolean, factor: String? = null, onClick: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -354,11 +359,19 @@ private fun RadioChoice(name: String, description: String?, selected: Boolean, o
                 Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
+        // The current choice is what the others are measured against, so it has none.
+        if (factor != null && !selected) CreditFactorPill(factor, Modifier.padding(start = 8.dp, end = 4.dp))
     }
 }
 
 @Composable
-private fun OptionRow(option: ConfigOption, expanded: Boolean, onToggle: () -> Unit, onCommand: (ChatCommand) -> Unit) {
+private fun OptionRow(
+    option: ConfigOption,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    onCommand: (ChatCommand) -> Unit,
+    factors: Map<String, String>? = null,
+) {
     val icon = when (option.category) {
         OptionCategory.MODEL -> Icons.Default.Psychology
         else -> Icons.Default.Tune
@@ -372,7 +385,7 @@ private fun OptionRow(option: ConfigOption, expanded: Boolean, onToggle: () -> U
             onToggle = onToggle,
         ) {
             kind.choices.forEach { choice ->
-                RadioChoice(choice.name, choice.description, choice.id == kind.current) {
+                RadioChoice(choice.name, choice.description, choice.id == kind.current, factors?.get(choice.id)) {
                     if (choice.id != kind.current) onCommand(ChatCommand.SetOptionChoice(option.id, choice.id))
                     onToggle()
                 }
@@ -437,10 +450,15 @@ private fun AgentRow(
     }
 }
 
-/** A segmented row for a few choices, or a radio list in a card for more. */
+/** A segmented row for a few choices, or a radio list in a card for more, each other choice with its credit [factors]. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ChoicePicker(names: List<Pair<String, String>>, current: String, onPick: (String) -> Unit) {
+private fun ChoicePicker(
+    names: List<Pair<String, String>>,
+    current: String,
+    onPick: (String) -> Unit,
+    factors: Map<String, String>? = null,
+) {
     if (names.size <= MAX_SEGMENTS) {
         SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
             names.forEachIndexed { index, (id, name) ->
@@ -449,14 +467,28 @@ private fun ChoicePicker(names: List<Pair<String, String>>, current: String, onP
                     onClick = { onPick(id) },
                     shape = SegmentedButtonDefaults.itemShape(index, names.size),
                     icon = {},
-                    label = { Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelMedium) },
+                    label = {
+                        val factor = factors?.get(id)?.takeIf { id != current }
+                        // One line: the factor as tinted text after the name;
+                        // a pill would make the segment taller and crowd it.
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                name,
+                                modifier = Modifier.weight(1f, fill = false),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.labelMedium,
+                            )
+                            if (factor != null) CreditFactorText(factor, Modifier.padding(start = 5.dp))
+                        }
+                    },
                 )
             }
         }
     } else {
         SettingsCard {
             Column(Modifier.selectableGroup().padding(horizontal = 6.dp, vertical = 4.dp)) {
-                names.forEach { (id, name) -> RadioChoice(name, null, id == current) { onPick(id) } }
+                names.forEach { (id, name) -> RadioChoice(name, null, id == current, factors?.get(id)) { onPick(id) } }
             }
         }
     }

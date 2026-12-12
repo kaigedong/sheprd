@@ -121,8 +121,13 @@ pub fn text(summary: &Summary) -> String {
 
 /// X's new-post address with [`text`] filled in.
 pub fn intent(summary: &Summary) -> String {
+    post(&text(summary))
+}
+
+/// X's new-post address with `text` filled in.
+pub fn post(text: &str) -> String {
     let mut url = format!("{INTENT}?text=");
-    for byte in text(summary).bytes() {
+    for byte in text.bytes() {
         match byte {
             b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
                 url.push(char::from(byte));

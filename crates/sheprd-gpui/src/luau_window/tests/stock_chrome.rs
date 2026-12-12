@@ -39,6 +39,7 @@ fn the_stock_mods_mount_classic_controls_and_only_opt_in_to_the_editor() {
             ("agents", &["agents"]),
             ("devices", &["devices"]),
             ("status", &["status"]),
+            ("panel", &["panel"]),
             ("build", &["build"]),
         ] {
             let slot = workspace
@@ -162,4 +163,18 @@ fn the_sidebar_title_fills_its_row() {
             "groups: {groups}"
         );
     }
+}
+
+/// The right-hand panel of mods' sections is mounted beside the body even
+/// while it takes no width, so Sheprd sees the layout draw it and leaves it
+/// out of the body, as it does the status bar's mod items.
+#[test]
+fn the_shell_mounts_the_mod_panel_while_it_is_closed() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("moonframe/app");
+    let workspace = Workspace::open(Roots::new([root]), true);
+    let shell = workspace
+        .shell()
+        .view()
+        .unwrap_or_else(|| panic!("missing shell view"));
+    assert!(format!("{shell:?}").contains("Mount(\"panel\")"));
 }

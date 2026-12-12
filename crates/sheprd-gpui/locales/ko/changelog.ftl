@@ -3,6 +3,7 @@ changelog-added = 추가
 changelog-changed = 변경
 changelog-fixed = 수정
 changelog-security = 보안
+changelog-recent = 최근 변경 사항
 changelog-beta = 베타, { $when }
 changelog-stable = 정식, { $when }
 changelog-summary = { $count ->

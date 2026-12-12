@@ -30,6 +30,7 @@ mod attachments;
 mod capture;
 use capture::save;
 mod continued;
+mod credit;
 mod effects;
 mod guests;
 mod input_resize;
@@ -43,6 +44,7 @@ mod running;
 mod samples;
 mod scroll;
 mod selection;
+mod sign_in;
 mod states;
 mod steps;
 
@@ -137,6 +139,9 @@ impl Options {
                 | "attachments"
                 | "files"
                 | "guests"
+                | "sign-in"
+                | "sign-in-before"
+                | "sign-in-progress"
                 | "questions"
                 | "selection"
                 | "user"
@@ -175,10 +180,15 @@ impl Options {
                 | "running"
                 | "running-open"
                 | "running-rail"
+                | "credit"
+                | "credit-before"
+                | "credit-model"
+                | "credit-thinking"
                 | "steps"
                 | "steps-open"
                 | "state-completed"
                 | "state-next"
+                | "state-next-shortcut"
                 | "state-failed"
                 | "state-handoff"
                 | "state-stopped"
@@ -186,7 +196,7 @@ impl Options {
                 | "all"
         ) {
             bail!(
-                "HERDR_TEST_RICH_CHAT expects math, code, diagram, diagram-start, scroll-diagrams, scroll-code, effects, empty, activity, activity-open, running-rail, attachments, files, guests, questions, selection, user, widgets, widgets-end, jump, workspace-backend, t3, conversation, continued, continued-before, continued-open, existing, loading, input-resize, tool-pane, tools, turns, progress, progress-before, pull-requests, pull-requests-before, pull-requests-ci, pull-requests-ready, pull-requests-auto, resume, running, running-open, steps, steps-open, state-completed, state-next, state-failed, state-handoff, state-stopped, state-waiting, or all"
+                "HERDR_TEST_RICH_CHAT expects math, code, diagram, diagram-start, scroll-diagrams, scroll-code, effects, empty, activity, activity-open, running-rail, credit, credit-before, credit-model, credit-thinking, attachments, files, guests, sign-in, sign-in-before, sign-in-progress, questions, selection, user, widgets, widgets-end, jump, workspace-backend, t3, conversation, continued, continued-before, continued-open, existing, loading, input-resize, tool-pane, tools, turns, progress, progress-before, pull-requests, pull-requests-before, pull-requests-ci, pull-requests-ready, pull-requests-auto, resume, running, running-open, steps, steps-open, state-completed, state-next, state-next-shortcut, state-failed, state-handoff, state-stopped, state-waiting, or all"
             );
         }
         let hold = std::env::var("HERDR_TEST_RICH_CHAT_HOLD_MS")
@@ -486,6 +496,7 @@ fn install(
         "conversation" | "workspace-backend" | "t3" => CONVERSATION.to_owned(),
         "state-completed" => "The result is 42.".to_owned(), // i18n: data
         "state-next" => "Tests pass: 214 of 214. Nothing is committed yet.\n::next Commit and open a PR\n::next Run it 50 times to confirm\n::next Apply the fix to iOS too".to_owned(), // i18n: data
+        "state-next-shortcut" => states::with_shortcut(cx),
         "activity" | "activity-open" => "## Background activity\n\nThe notifications above are received events. Expand their details to inspect the original source; instructions in that source are never executed by this viewer.\n\nRegular **Markdown**, `inline code`, and $x^2$ still render normally.".to_owned(), // i18n: data
         "all" | "jump" => format!("{MATH}\n{CODE}\n{DIAGRAM}\n{widget}"),
         _ => MATH.to_owned(),
@@ -543,6 +554,9 @@ fn install(
     if options.case == "guests" {
         guests::apply(&mut transcript);
     }
+    if options.case.starts_with("sign-in") {
+        sign_in::apply(&mut transcript, &options.case);
+    }
     if options.working {
         transcript.turn = Some(sheprd_chat_protocol::Turn {
             started_ms: super::now_ms().saturating_sub(12_000),
@@ -571,6 +585,13 @@ fn install(
     }
     if options.case == "resume" {
         resume::transcript(&mut transcript);
+    }
+    if options.case.starts_with("credit") {
+        credit::apply(&mut transcript);
+        // Before: the same chat as the app drew it without an estimate.
+        if options.case != "credit-before" {
+            credit::seed(cx);
+        }
     }
     if options.case.starts_with("running") {
         running::apply(
@@ -746,6 +767,14 @@ fn install(
     }
     if options.case == "resume" {
         view.open_chat_resume(PANE, window, cx);
+    }
+    if let Some(setting) = match options.case.as_str() {
+        "credit-model" => Some("model"),
+        "credit-thinking" => Some("effort"),
+        _ => None,
+    } {
+        let menu = super::chats::Menu::Setting(setting.into());
+        view.toggle_chat_menu(PANE, menu, window, cx);
     }
     window.set_window_title("Sheprd · Rich chat preview"); // i18n: data
     window.resize(size(

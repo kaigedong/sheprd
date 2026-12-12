@@ -15,6 +15,11 @@ pub enum ChatCommand {
         /// A brief it starts with, as another agent's first prompt.
         brief: Option<BriefSource>,
     },
+    NewSpace {
+        agent: Option<sheprd_chat_protocol::Agent>,
+        label: String,
+        brief: Option<BriefSource>,
+    },
     /// List the earlier sessions of a project a chat can continue, or
     /// continue one, by its session id, in a new chat tab.
     Resume {
@@ -116,12 +121,23 @@ pub(super) fn chat(args: &mut Args) -> Result<ChatCommand, CliError> {
         Some("rail") => return super::rail::rail(args).map(ChatCommand::Rail),
         Some("new") => {
             let pane = args.text_option("--pane")?;
+            let space = args.text_option("--new-space")?;
             let brief = brief(args)?;
             let agent = args
                 .optional_text()?
                 .map(|agent| agent.parse())
                 .transpose()
                 .map_err(|_| CliError::InvalidValue("AGENT"))?;
+            if let Some(label) = space {
+                if pane.is_some() {
+                    return Err(CliError::Conflicting("--pane", "--new-space"));
+                }
+                return Ok(ChatCommand::NewSpace {
+                    agent,
+                    label,
+                    brief,
+                });
+            }
             return Ok(ChatCommand::New { agent, pane, brief });
         }
         Some("resume") => {

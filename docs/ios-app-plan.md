@@ -560,6 +560,45 @@ the daemon asks Git in the workspace's listed folder itself
   "truncated": false}`. `path` must be one the list gave; anything else
   answers 404, so a phone cannot read other files. At most 3,000 lines,
   512 KiB, and 500 characters a line; `truncated` says lines were cut.
+- `POST /api/v2/workspaces/{workspace}/changes/commit` with `{"message"}`
+  stages everything (`git add -A`) and commits it in the workspace's
+  checkout, and `POST /api/v2/workspaces/{workspace}/changes/push` pushes
+  the workspace's branch to `origin`. Both answer `{"message"}`, such as
+  `Committed 1a2b3c4 Fix the title`. The daemon runs them itself with
+  `sheprd-vcs`, the code the desktop runs, so hooks run and a push uses
+  this computer's Git credentials. They work only in a workspace the
+  daemon lists that is on a branch, and run one at a time per checkout:
+  - a second change in the same checkout answers 429. The claim is a lock
+    file in the checkout's Git folder (`sheprd_vcs::git::claim`), so it
+    holds across every folder of the checkout and across processes, such as
+    `sheprd-remote-control call`. The desktop's own commits and pushes wait
+    up to 30 seconds for it, and every checkpoint restore, the desktop's or
+    the phone's, holds it: the phone's in the daemon, the desktop dialog's in
+    its script (Perl or `flock`; a host with neither refuses the restore);
+  - a workspace whose folder is no longer on its listed branch answers 409,
+    so a stale listing never writes another worktree;
+  - an empty message, or one over 4,096 bytes, answers 400;
+  - nothing to commit, a failing hook, or a rejected push answers 409 with
+    Git's words.
+
+  The demo runs no Git. These are step 1 of
+  `docs/hosts-without-ssh-plan.md`.
+- `GET /api/v2/workspaces/{workspace}/checkpoints` answers `{"checkpoints":
+  [{"id", "created", "label", "branch"?, "files", "additions",
+  "deletions"}]}`, newest first. `POST` to the same path with
+  `{"label"?}` takes one and answers `{"id"}`, or `{"id": null}` when
+  nothing changed since the last. `POST
+  .../checkpoints/{id}/restore` puts the checkout back to `id`. It first
+  takes a checkpoint of the current state, so a restore can be undone.
+
+  They use the same scripts and refs as the desktop's checkpoints dialog
+  (`sheprd_vcs::checkpoint::direct`), and share Commit's one-change-per-
+  checkout rule. Local checkpoint scripts require a Linux or macOS host.
+  Other hosts answer 409 for checkpoint operations. On supported hosts:
+  - an unknown `id` answers 404;
+  - a checkpoint from another branch, or a merge or rebase in progress,
+    answers 409;
+  - a label of more than 200 bytes or more than one line answers 400.
 - `GET /api/v2/workspaces/{workspace}/checks` answers `{"number"?, "checks":
   [{"name", "state", "job"?, "url"?}]}` from the desktop's pull request
   cache, so it is as fresh as the desktop's last lookup. Only Sheprd signs

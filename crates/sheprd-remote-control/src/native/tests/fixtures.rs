@@ -405,3 +405,46 @@ fn every_fixture_reads_back_as_what_wrote_it() {
         let _: ClientMessage = serde_json::from_str(&text).unwrap();
     }
 }
+
+#[test]
+fn chat_credit_matches_the_mobile_fixture() {
+    use sheprd_traces::credit::chat::{Basis, ChatCredit, Need, Spent, Suggestion};
+    let credit = ChatCredit {
+        family: "claude-opus-5-5".into(),
+        prompt: Some("1.1%".into()),
+        chat: Some(Spent {
+            amount: "11%".into(),
+            dollars: "$4.12".into(),
+        }),
+        hour: "4.5%".into(),
+        basis: Basis::Partly,
+        spans: 18,
+        factors: [
+            (
+                "model".to_owned(),
+                [("sonnet", "~0.4×"), ("haiku", "~0.03×")]
+                    .map(|(id, label)| (id.to_owned(), label.to_owned()))
+                    .into(),
+            ),
+            (
+                "effort".to_owned(),
+                [("low", "~0.6×"), ("max", "~1.7×")]
+                    .map(|(id, label)| (id.to_owned(), label.to_owned()))
+                    .into(),
+            ),
+        ]
+        .into(),
+        suggestion: Some(Suggestion {
+            need: Need::Light,
+            option: "model".into(),
+            choice: "sonnet".into(),
+            name: "Sonnet".into(),
+            factor: "~0.4×".into(),
+        }),
+    };
+    check("chat_credit", &credit);
+    let read: ChatCredit =
+        serde_json::from_str(&std::fs::read_to_string(dir().join("chat_credit.json")).unwrap())
+            .unwrap();
+    assert_eq!(read, credit);
+}

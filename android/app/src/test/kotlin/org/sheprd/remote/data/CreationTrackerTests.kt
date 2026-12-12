@@ -56,6 +56,37 @@ class CreationTrackerTests {
     }
 
     @Test
+    fun `background stays manual through retry even on the same screen`() = runTest {
+        val created = Created(workspace = "w", pane = "p")
+        val statuses = ArrayDeque<() -> CreationStatus>(
+            listOf({ CreationStatus("failed", error = "busy") }, { CreationStatus("done", created = created) }),
+        )
+        val tracker = tracker(statuses = statuses)
+        var remembered = false
+        tracker.start("mac", request, origin = null) { remembered = true }
+        advanceTimeBy(501L)
+        tracker.retry(tracker.items.value.single().id, "HOME")
+        advanceTimeBy(501L)
+        val ready = tracker.items.value.single()
+        assertTrue(remembered)
+        assertEquals(CreationOutcome.Ready(created), ready.outcome)
+        assertFalse(ready.shouldOpen("HOME", sheetShown = false))
+        tracker.offer(ready.id, created)
+        advanceTimeBy(1_001L)
+        assertTrue(tracker.items.value.isEmpty())
+    }
+
+    @Test
+    fun `an older computer can offer a background workspace before its pane is ready`() = runTest {
+        val tracker = tracker(statuses = ArrayDeque())
+        val created = Created(workspace = "w")
+        tracker.made("mac", request, origin = null, created = created)
+        val item = tracker.items.value.single()
+        assertEquals(CreationOutcome.Ready(created), item.outcome)
+        assertFalse(item.shouldOpen("", sheetShown = false))
+    }
+
+    @Test
     fun `choices are remembered only once the workspace is made`() = runTest {
         var made = 0
         val statuses = ArrayDeque<() -> CreationStatus>(
@@ -203,7 +234,9 @@ class CreationTrackerTests {
         tracker.made("mac", request, "HOME", Created(pane = "p1"))
         val item = tracker.items.value.single()
         assertEquals(CreationOutcome.Ready(Created(pane = "p1")), item.outcome)
-        assertEquals("HOME", item.origin)
+        assertTrue(item.shouldOpen("HOME", sheetShown = false))
+        assertFalse(item.shouldOpen("HOME", sheetShown = true))
+        assertFalse(item.shouldOpen("WORKSPACES", sheetShown = false))
         assertFalse(item.offered)
     }
 }

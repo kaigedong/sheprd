@@ -39,3 +39,24 @@ fn the_kit_answers_to_both_names() {
         assert!(KIT_JS.contains(line), "{line}");
     }
 }
+
+#[test]
+fn the_kit_answers_under_both_folder_names() {
+    for folder in ["/.sheprd/", "/.herdr/"] {
+        for name in ["kit.css", "kit.js", "theme.css"] {
+            assert!(
+                asset(&format!("{folder}{name}"), "x").is_some(),
+                "{folder}{name}"
+            );
+        }
+        for other in ["", "../kit.css", "kit.css/x", "bridge.js"] {
+            assert!(
+                asset(&format!("{folder}{other}"), "").is_none(),
+                "{folder}{other}"
+            );
+        }
+    }
+    assert_eq!(kit_file("/.sheprd/bridge.js"), Some("bridge.js"));
+    assert_eq!(kit_file("/.herdr/bridge.js"), Some("bridge.js"));
+    assert_eq!(kit_file("/.other/bridge.js"), None);
+}

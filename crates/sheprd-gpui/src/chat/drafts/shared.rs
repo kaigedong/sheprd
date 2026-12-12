@@ -55,7 +55,8 @@ impl SheprdWindow {
                 composer.update(cx, |input, cx| input.set_text_at(&text, text.len(), cx));
                 continue;
             }
-            if pane.shared_draft.waiting {
+            // A code or key the sign-in asked for stays on this computer.
+            if pane.shared_draft.waiting || super::super::view::sign_in::wants_code(pane) {
                 continue;
             }
             if let Some(command) = pane.shared_draft.sync.edited(&typed) {

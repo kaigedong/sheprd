@@ -2,7 +2,7 @@
 //! second copy of the app with, from a jump list entry, a notification, or
 //! another application. It is parsed again here, since any local process can
 //! send one, and it only ever shows something: a checkout, a device, a relay
-//! offer, or a notification's pane.
+//! offer, a shared session's sheet, or a notification's pane.
 
 use super::{main_windows, not_found, window_for};
 use crate::{

@@ -1,5 +1,5 @@
 //! The explainer kit: stylesheet, script, and the user's theme, served to
-//! local pages under `/.herdr/`, so an agent's explainer or mockup matches
+//! local pages under `/.sheprd/` (and `/.herdr/`), so an agent's explainer or mockup matches
 //! the window it sits in. Files whose names start with a dot are never read
 //! from a page's folder, so these paths cannot hide one of the page's own.
 use crate::config::{Theme, mix};
@@ -69,13 +69,23 @@ pub(crate) fn theme_css(theme: &Theme) -> String {
     css
 }
 
+/// The folder local pages find the kit and bridge in. `/.herdr/`, its name
+/// before the Sheprd rename, answers too, for pages written for it.
+const FOLDERS: [&str; 2] = ["/.sheprd/", "/.herdr/"];
+
+/// The name of the file `path` asks for in the kit's folder, under either of
+/// its names, or `None` for a path outside it.
+pub(crate) fn kit_file(path: &str) -> Option<&str> {
+    FOLDERS.iter().find_map(|folder| path.strip_prefix(folder))
+}
+
 /// The kit file a local page asked for, with its content type, or `None`
 /// for any other path, which the page's folder answers.
 pub(crate) fn asset(path: &str, theme: &str) -> Option<(Vec<u8>, &'static str)> {
-    Some(match path {
-        "/.herdr/kit.css" => (KIT_CSS.as_bytes().to_vec(), "text/css; charset=utf-8"),
-        "/.herdr/kit.js" => (KIT_JS.as_bytes().to_vec(), "text/javascript; charset=utf-8"),
-        "/.herdr/theme.css" => (theme.as_bytes().to_vec(), "text/css; charset=utf-8"),
+    Some(match kit_file(path)? {
+        "kit.css" => (KIT_CSS.as_bytes().to_vec(), "text/css; charset=utf-8"),
+        "kit.js" => (KIT_JS.as_bytes().to_vec(), "text/javascript; charset=utf-8"),
+        "theme.css" => (theme.as_bytes().to_vec(), "text/css; charset=utf-8"),
         _ => return None,
     })
 }

@@ -30,6 +30,8 @@ final class HomeRowContent {
         var detail: String
         /// The footer's place parts (`worktree · host`), empty when grouped.
         var place: [Part]
+        /// A separate label so truncating the workspace keeps the host intact.
+        var host: String? { place.count == 2 ? " · " + place[1].text : nil }
         /// The preview is in the text's own color, not dimmed.
         var detailPrimary = false
         var pill: Pill?
@@ -132,13 +134,13 @@ final class HomeRowContent {
     /// `row` as Home lists it: `grouped` under its workspace's section,
     /// which names it, with `pullRequest` the badge GitHub gave its
     /// workspace, at `now`.
-    static func make(_ row: HomeRow, grouped: Bool, pullRequest: Home.PullRequest?, now: Date) -> HomeRowContent {
-        let pill: Pill? = pullRequest.map { .pullRequest($0.number, $0.tone) }
+    static func make(_ row: HomeRow, grouped: Bool, showsComputer: Bool, pullRequest: Home.PullRequest?, now: Date) -> HomeRowContent {
+        let pill: Pill? = pullRequest.map { .pullRequest($0.number, $0.tone) } ?? unopened(row.workspace)
         switch row {
         case let .chat(item):
-            return chat(item, id: row.id, grouped: grouped, pill: pill ?? unopened(item.workspace), row: row, now: now)
+            return chat(item, id: row.id, grouped: grouped, showsComputer: showsComputer, pill: pill, row: row, now: now)
         case let .agent(item):
-            return agent(item, id: row.id, grouped: grouped, pill: pill ?? unopened(item.workspace), row: row, now: now)
+            return agent(item, id: row.id, grouped: grouped, showsComputer: showsComputer, pill: pill, row: row, now: now)
         }
     }
 
@@ -146,11 +148,11 @@ final class HomeRowContent {
         workspace.unopenedCommits != nil ? .unopened : nil
     }
 
-    private static func chat(_ item: ChatItem, id: String, grouped: Bool, pill: Pill?, row: HomeRow, now: Date) -> HomeRowContent {
+    private static func chat(_ item: ChatItem, id: String, grouped: Bool, showsComputer: Bool, pill: Pill?, row: HomeRow, now: Date) -> HomeRowContent {
         let title = RowText.title(of: item)
         let (symbol, said) = RowText.detail(of: item)
         let detail = said ?? RowText.emptyLine(item)
-        let place = Self.place(item.computer, item.workspace, shows: !grouped)
+        let place = Self.place(item.computer, item.workspace, shows: !grouped, showsComputer: showsComputer)
         let line = item.statusLine
         var trailing = Trailing.none
         if !line.carriesTime, let date = item.lastAnswer {
@@ -175,9 +177,9 @@ final class HomeRowContent {
         )
     }
 
-    private static func agent(_ item: TerminalItem, id: String, grouped: Bool, pill: Pill?, row: HomeRow, now: Date) -> HomeRowContent {
+    private static func agent(_ item: TerminalItem, id: String, grouped: Bool, showsComputer: Bool, pill: Pill?, row: HomeRow, now: Date) -> HomeRowContent {
         let detail = RowText.terminalPreview(of: item, showsWorkspace: !grouped)
-        let place = Self.place(item.computer, item.workspace, shows: !grouped)
+        let place = Self.place(item.computer, item.workspace, shows: !grouped, showsComputer: showsComputer)
         let rail = Self.rail(item.agent?.status ?? .unknown)
         var trailing = Trailing.none
         if !item.needsYou, !item.working, let date = item.changed {
@@ -201,9 +203,10 @@ final class HomeRowContent {
     }
 
     /// Where an agent runs: its worktree and host, unless its section names them.
-    private static func place(_ computer: Computer, _ workspace: Home.Workspace, shows: Bool) -> [Part] {
+    private static func place(_ computer: Computer, _ workspace: Home.Workspace, shows: Bool, showsComputer: Bool) -> [Part] {
         guard shows else { return [] }
-        return [Part(text: workspace.label, merged: workspace.merged), Part(text: computer.name)]
+        let name = Part(text: workspace.label, merged: workspace.merged)
+        return showsComputer ? [name, Part(text: computer.name)] : [name]
     }
 
     /// The status `StatusRail` draws for `status`: none while idle or unknown.
@@ -258,15 +261,9 @@ final class HomeRowContent {
             ? RowMarkdownText.attributed(face.detail, font: style.detail, color: color)
             : NSAttributedString(string: face.detail, attributes: detailBase))
 
-        let placeBase: [NSAttributedString.Key: Any] = [.font: style.caption, .foregroundColor: UIColor.secondaryLabel]
-        let place = NSMutableAttributedString()
-        let merged = UIColor(Home.PullRequest.Tone.merged.ink)
-        for (index, part) in face.place.enumerated() {
-            if index > 0 { place.append(NSAttributedString(string: " · ", attributes: placeBase)) }
-            var attributes = placeBase
-            if part.merged { attributes[.foregroundColor] = merged }
-            place.append(NSAttributedString(string: part.text, attributes: attributes))
-        }
+        let workspace = face.place.first
+        let ink: UIColor = workspace?.merged == true ? UIColor(Home.PullRequest.Tone.merged.ink) : .secondaryLabel
+        let place = NSAttributedString(string: workspace?.text ?? "", attributes: [.font: style.caption, .foregroundColor: ink])
         strings = (ObjectIdentifier(style), title, detail, place)
         return (title, detail, place)
     }
@@ -322,6 +319,7 @@ struct HomeRowLayout {
     var status = CGRect.zero
     var detail = CGRect.zero
     var place = CGRect.zero
+    var host = CGRect.zero
     var pill = CGRect.zero
     var tags: [CGRect] = []
     /// The button last in the row, empty without one.
@@ -362,21 +360,8 @@ struct HomeRowLayout {
         let titleWidth = max(available - used, 0)
         let titleHeight = TextMeasure.height(text.title, width: titleWidth, lines: style.titleLines)
 
-        // One line whatever it says, so a turn's time counts up without
-        // measuring the row again.
-        let glyphSide = style.glyphSide
-        let statusHeight = face.line == nil ? 0 : max(ceil(style.status.lineHeight), glyphSide)
-
-        // The preview runs the full width.
         let detailHeight = TextMeasure.height(text.detail, width: available, lines: style.detailLines)
-
-        // Quiet metadata footer: worktree · host and right-aligned pull request pill.
-        let pillSize = face.pill.map { Self.pill($0, style).size } ?? .zero
-        let hasPlace = !face.place.isEmpty
-        let hasFooter = hasPlace || face.pill != nil
-        let placeWidth = max(available - (face.pill == nil ? 0 : pillSize.width + HomeRowStyle.itemGap), 0)
-        let placeHeight = hasPlace ? ceil(style.caption.lineHeight) : 0
-        let footerHeight = hasFooter ? max(placeHeight, pillSize.height) : 0
+        let footer = HomeRowFooter(face, style: style, width: available)
 
         // Tags wrap under the footer (or preview when no footer shows).
         var tagFrames: [CGRect] = []
@@ -398,8 +383,7 @@ struct HomeRowLayout {
         let buttonSize: CGSize = face.line?.action.map { style.buttonSize($0.title, prominent: false, width: .greatestFiniteMagnitude) } ?? .zero
 
         var column = titleHeight + HomeRowStyle.lineGap + detailHeight
-        if hasFooter { column += HomeRowStyle.lineGap + 1 + footerHeight }
-        if statusHeight > 0 { column += statusHeight + HomeRowStyle.lineGap }
+        if footer.height > 0 { column += HomeRowStyle.lineGap + 1 + footer.height }
         if tagsHeight > 0 { column += HomeRowStyle.lineGap + 2 + tagsHeight }
         if buttonSize.height > 0 { column += HomeRowStyle.buttonGap + buttonSize.height }
         height = ceil(max(HomeRowStyle.minimumHeight, column + HomeRowStyle.verticalPadding * 2))
@@ -444,34 +428,20 @@ struct HomeRowLayout {
             x -= draftSize.width
             draft = CGRect(x: x, y: round(top + (style.title.lineHeight - draftSize.height) / 2), width: draftSize.width, height: draftSize.height)
         }
-        var detailY = top + titleHeight + HomeRowStyle.lineGap
-        if statusHeight > 0 {
-            glyph = CGRect(x: textX, y: round(detailY + (statusHeight - glyphSide) / 2), width: glyphSide, height: glyphSide)
-            let statusX = glyph.maxX + HomeRowStyle.glyphGap
-            status = CGRect(x: statusX, y: detailY, width: max(right - statusX, 0), height: statusHeight)
-            detailY += statusHeight + HomeRowStyle.lineGap
-        }
+        let detailY = top + titleHeight + HomeRowStyle.lineGap
         detail = CGRect(x: textX, y: detailY, width: available, height: detailHeight)
-        var cursorY = detailY + detailHeight
-        if hasFooter {
-            let footerY = cursorY + HomeRowStyle.lineGap + 1
-            if hasPlace {
-                place = CGRect(
-                    x: textX,
-                    y: round(footerY + (footerHeight - placeHeight) / 2),
-                    width: placeWidth,
-                    height: placeHeight
-                )
+        var cursorY = detail.maxY
+        if footer.height > 0 {
+            let y = cursorY + HomeRowStyle.lineGap + 1
+            func position(_ rect: CGRect) -> CGRect {
+                rect == .zero ? .zero : rect.offsetBy(dx: textX, dy: y)
             }
-            if face.pill != nil {
-                pill = CGRect(
-                    x: right - pillSize.width,
-                    y: round(footerY + (footerHeight - pillSize.height) / 2),
-                    width: pillSize.width,
-                    height: pillSize.height
-                )
-            }
-            cursorY = footerY + footerHeight
+            place = position(footer.place)
+            host = position(footer.host)
+            pill = position(footer.pill)
+            glyph = position(footer.glyph)
+            status = position(footer.status)
+            cursorY = y + footer.height
         }
         let tagsY = cursorY + HomeRowStyle.lineGap + 2
         tags = tagFrames.map { $0.offsetBy(dx: textX, dy: tagsY) }
@@ -504,5 +474,75 @@ struct HomeRowLayout {
     @MainActor
     static func tag(_ tag: String, _ style: HomeRowStyle) -> UIImage {
         style.art.pill(tag, font: style.tag, color: UIColor(RepositoryAvatar.tint(tag.lowercased())), ink: UIColor(Tokens.repoInk(for: tag.lowercased())), horizontal: Tokens.Space.m, vertical: 3)
+    }
+}
+
+/// The footer reserves the trailing status, any PR badge and the host before
+/// giving the workspace the remaining width. Let the status take a second
+/// line when those would crowd out even the start of the workspace name.
+@MainActor
+private struct HomeRowFooter {
+    var height: CGFloat
+    var place = CGRect.zero
+    var host = CGRect.zero
+    var pill = CGRect.zero
+    var glyph = CGRect.zero
+    var status = CGRect.zero
+
+    init(_ face: HomeRowContent.Face, style: HomeRowStyle, width: CGFloat) {
+        let gap = HomeRowStyle.itemGap
+        let caption = ceil(style.caption.lineHeight)
+        let badge = face.pill.map { HomeRowLayout.pill($0, style).size } ?? .zero
+        let hasPlace = !face.place.isEmpty
+        let hostWidth = face.host.map { TextMeasure.width($0, font: style.caption) } ?? 0
+        let badgeSpace = badge.width + (hasPlace && badge.width > 0 ? gap : 0)
+        let metadataHeight = max(hasPlace ? caption : 0, badge.height)
+        let lineHeight = face.line == nil ? 0 : max(ceil(style.status.lineHeight), style.glyphSide)
+        let lineWidth = face.line.map {
+            style.glyphSide + HomeRowStyle.glyphGap + Self.wordsWidth($0, style.status)
+        } ?? 0
+        let minimumPlace = hasPlace ? hostWidth + 3 * style.caption.pointSize : 0
+        let stacked = metadataHeight > 0 && lineHeight > 0 && minimumPlace + badgeSpace + gap + lineWidth > width
+        let rowHeight = stacked ? metadataHeight : max(metadataHeight, lineHeight)
+        height = rowHeight + (stacked ? HomeRowStyle.lineGap + lineHeight : 0)
+        let end = stacked || lineHeight == 0 ? width : max(0, width - lineWidth - gap)
+
+        if badge.width > 0 {
+            pill = CGRect(x: max(0, end - badge.width), y: round((rowHeight - badge.height) / 2),
+                          width: min(end, badge.width), height: badge.height)
+        }
+        if let name = face.place.first {
+            let room = max(0, end - badgeSpace)
+            let y = round((rowHeight - caption) / 2)
+            let nameWidth = min(TextMeasure.width(name.text, font: style.caption), max(0, room - hostWidth))
+            place = CGRect(x: 0, y: y, width: nameWidth, height: caption)
+            if hostWidth > 0 {
+                host = CGRect(x: nameWidth, y: y, width: min(room, hostWidth), height: caption)
+            }
+        }
+        if lineHeight > 0 {
+            let y = stacked ? height - lineHeight : round((height - lineHeight) / 2)
+            let side = style.glyphSide
+            glyph = CGRect(x: max(0, width - lineWidth), y: y + round((lineHeight - side) / 2), width: side, height: side)
+            let x = glyph.maxX + HomeRowStyle.glyphGap
+            status = CGRect(x: x, y: y, width: max(0, width - x), height: lineHeight)
+        }
+    }
+
+    /// Reserve changes of unit so a ticking clock never changes row height.
+    private static func wordsWidth(_ line: ChatStatusLine, _ font: UIFont) -> CGFloat {
+        let now = Date.now
+        var width = TextMeasure.width(line.text(at: now), font: font)
+        switch line.clock {
+        case .none: break
+        case let .running(start):
+            // Allow for "59m 59s" even while the clock still reads "1s".
+            let beforeHour = start.addingTimeInterval(60 * 60 - 1)
+            width = max(width, TextMeasure.width(line.text(at: beforeHour), font: font))
+        case let .ago(date):
+            let beforeHour = date.addingTimeInterval(59 * 60)
+            width = max(width, TextMeasure.width(line.text(at: beforeHour), font: font))
+        }
+        return width
     }
 }

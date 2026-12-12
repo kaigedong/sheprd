@@ -62,7 +62,7 @@ struct CatalogStatusLine: View {
                 }
             }
         }
-        CatalogSection(title: "Status line", note: "One line between a chat row's title and its preview. The rail is dashed while only background work goes on.") {
+        CatalogSection(title: "Status line", note: "At the trailing edge of a chat row’s footer. The rail is dashed while only background work goes on.") {
             ForEach(CatalogSamples.standings) { item in
                 StatusLine(line: item.statusLine)
             }

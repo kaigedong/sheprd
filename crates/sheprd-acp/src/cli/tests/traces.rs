@@ -72,6 +72,8 @@ fn traces_commands_and_their_options() {
         Ok(Parsed::Traces(Command::Usage {
             range: sheprd_traces::usage::summary::Range::Week,
             host: Some("box".into()),
+            card: None,
+            design: sheprd_traces::usage::card::Design::Classic,
             json: true,
         }))
     );
@@ -80,8 +82,52 @@ fn traces_commands_and_their_options() {
         Ok(Parsed::Traces(Command::Usage {
             range: sheprd_traces::usage::summary::Range::Month,
             host: None,
+            card: None,
+            design: sheprd_traces::usage::card::Design::Classic,
             json: false,
         }))
+    );
+    assert_eq!(
+        parse(args(&["traces", "credit", "--days", "7", "--json"])),
+        Ok(Parsed::Traces(Command::Credit {
+            days: 7,
+            factors: false,
+            json: true,
+        }))
+    );
+    assert_eq!(
+        parse(args(&["traces", "credit", "--factors"])),
+        Ok(Parsed::Traces(Command::Credit {
+            days: 30,
+            factors: true,
+            json: false,
+        }))
+    );
+    assert_eq!(
+        parse(args(&["traces", "credit", "--range", "7d"])),
+        Err(Error::UnknownOption("--range".into()))
+    );
+    assert_eq!(
+        parse(args(&[
+            "traces",
+            "usage",
+            "--card",
+            "/tmp/cost.png",
+            "--design",
+            "receipt"
+        ])),
+        Ok(Parsed::Traces(Command::Usage {
+            range: sheprd_traces::usage::summary::Range::Month,
+            host: None,
+            card: Some("/tmp/cost.png".into()),
+            design: sheprd_traces::usage::card::Design::Receipt,
+            json: false,
+        }))
+    );
+    // The cost card has no story design.
+    assert_eq!(
+        parse(args(&["traces", "usage", "--design", "story"])),
+        Err(Error::MissingValue("--design"))
     );
     assert_eq!(
         parse(args(&["traces", "usage", "--range", "1y"])),

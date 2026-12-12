@@ -109,6 +109,10 @@ fn staging_stays_invisible_until_published_and_bundle_reads_cleanly() {
 
     let bundle = Bundle::read_in(&published, true).unwrap();
     assert_eq!(bundle.guest.os, GuestOs::Linux);
+    assert_eq!(bundle.guide, Some(crate::machine::guide::Opening::Shown));
+    // A desktop that has answered once should boot without the panel.
+    fs::write(published.join(store::READY), b"").unwrap();
+    assert_eq!(Bundle::read_in(&published, true).unwrap().guide, None);
     #[cfg(target_os = "macos")]
     assert!(matches!(
         bundle.boot,

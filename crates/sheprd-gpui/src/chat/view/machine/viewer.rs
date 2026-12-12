@@ -335,6 +335,7 @@ impl SheprdWindow {
                 .into(),
             notice: problem.filter(|_| frame_bytes > 0),
             action: recent_action.as_ref(),
+            ring: None,
         };
         let caption_width = screen.width().max(MIN_CAPTION_WIDTH);
         let drawn_pane = pane_id.clone();

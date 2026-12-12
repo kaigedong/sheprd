@@ -13,6 +13,7 @@ pub(crate) enum NoticeCard {
     DaemonConfig,
     Announcement,
     BorrowMachine,
+    T3Connect,
     #[cfg(any(target_os = "macos", target_os = "linux"))]
     MachineSettings,
     #[cfg(any(not(any(target_os = "macos", windows)), test))]
@@ -41,6 +42,7 @@ impl SheprdWindow {
             DaemonConfig,
             Announcement,
             BorrowMachine,
+            T3Connect,
             #[cfg(any(target_os = "macos", target_os = "linux"))]
             MachineSettings,
             #[cfg(any(not(any(target_os = "macos", windows)), test))]
@@ -63,6 +65,7 @@ impl SheprdWindow {
                 #[cfg(any(target_os = "macos", target_os = "linux"))]
                 NoticeCard::MachineSettings => self.menu.machine_settings_request.is_some(),
                 NoticeCard::BorrowMachine => self.menu.machine_borrow.is_some(),
+                NoticeCard::T3Connect => self.core_terminals.t3_notice,
                 #[cfg(any(not(any(target_os = "macos", windows)), test))]
                 NoticeCard::PageResult => self.browser.loopback_result.is_some(),
                 NoticeCard::Announcement => self.live.product_announcement().is_some(),
@@ -84,6 +87,10 @@ impl SheprdWindow {
             shrinks: false,
         }));
         cards.extend(self.borrow_notice(cx).map(|card| Notice {
+            card,
+            shrinks: false,
+        }));
+        cards.extend(self.t3_notice(cx).map(|card| Notice {
             card,
             shrinks: false,
         }));

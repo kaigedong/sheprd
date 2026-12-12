@@ -56,3 +56,33 @@ fn transitions_through_booting_configuring_and_ready() {
         Readiness::Failed("boom".into())
     );
 }
+
+#[gpui::test]
+fn linux_guide_keeps_the_image_step_after_shutdown(cx: &mut gpui::TestAppContext) {
+    use crate::machine::{guide, metadata::GuestOs};
+
+    let name = Name("linux-ready".to_owned());
+    cx.update(|cx| {
+        guide::begin_for(&name, GuestOs::Linux, guide::Opening::Shown, cx);
+        let step = || guide::shown(&name).map(|shown| shown.step);
+        assert_eq!(step(), Some(guide::Step::SignIn));
+
+        // The readiness watcher stops polling as soon as the desktop answers.
+        // The machine can then stop so the user can save its image.
+        WATCHES.with(|watches| {
+            watches.borrow_mut().insert(
+                name.clone(),
+                Watch {
+                    generation: 1,
+                    state: Readiness::Ready,
+                    marked_on_disk: true,
+                },
+            );
+        });
+        assert_eq!(status(&name), Status::Stopped);
+        assert_eq!(step(), Some(guide::Step::Save));
+        forget(&name);
+        assert_eq!(step(), Some(guide::Step::SignIn));
+        guide::forget(&name);
+    });
+}

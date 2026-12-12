@@ -73,11 +73,12 @@ fn multi_host_rows_scope_duplicate_ids_and_keep_agents_when_host_collapses(
         let title = cx.debug_bounds(title).unwrap();
         assert_eq!(icon.size, size(px(16.), px(16.)));
         assert_eq!(title.left(), icon.right() + px(6.));
-        // Rows under a host header step in by the nest indent, which the
-        // label gives up.
+        // Rows under a host header step in by the nest indent, narrowed for
+        // the sidebar's width, which the label gives up.
         let nest = super::super::layout::for_mode(crate::config::LayoutMode::from(
             crate::config::Density::Comfortable,
         ))
+        .fit(super::super::SIDEBAR_WIDTH)
         .nest_indent();
         assert_eq!(
             title.size.width,

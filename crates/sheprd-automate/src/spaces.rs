@@ -28,24 +28,142 @@ pub(crate) fn repo_root_of(path: &Path) -> Option<PathBuf> {
 }
 
 /// The spaces `wanted` names, in its order, or, with none named, every open
-/// space of `repo` (every open space at all for a personal script), at most
-/// [`MAX_PASSES`] either way. Works on Herdr 1, Herdr 2 (`herdr-core`) and
-/// tmux, whose spaces are the folders their terminals run in.
+/// space of `repo` (for a personal script, of the `registered`
+/// repositories), at most [`MAX_PASSES`] either way. Works on Herdr 1,
+/// Herdr 2 (`herdr-core`) and tmux, whose spaces are the folders their
+/// terminals run in.
 pub fn passes(
     drive: &Drive,
     repo: Option<&Path>,
     wanted: Option<&[ItemRef]>,
+    registered: &[PathBuf],
 ) -> Result<Spaces, Error> {
     let mut spaces = all(drive, repo, wanted)?;
+    if repo.is_none() && wanted.is_none() {
+        let chosen = Chosen::of(registered);
+        spaces.passes.retain(|space| chosen.holds(space));
+    }
     truncate_over_limit(&mut spaces);
     Ok(spaces)
 }
 
-/// Every open space of `repo` (every open space at all for a personal
-/// script), with no [`MAX_PASSES`] limit: what `on_commit` watches. A run
-/// it starts still goes through one space.
-pub fn open_spaces(drive: &Drive, repo: Option<&Path>) -> Result<Vec<SpaceValues>, Error> {
-    Ok(all(drive, repo, None)?.passes)
+/// Every open space of `repo` (for a personal script, of the `registered`
+/// repositories), with no [`MAX_PASSES`] limit: what `on_commit` watches. A
+/// run it starts still goes through one space.
+pub fn open_spaces(
+    drive: &Drive,
+    repo: Option<&Path>,
+    registered: &[PathBuf],
+) -> Result<Vec<SpaceValues>, Error> {
+    let mut spaces = all(drive, repo, None)?.passes;
+    if repo.is_none() {
+        let chosen = Chosen::of(registered);
+        spaces.retain(|space| chosen.holds(space));
+    }
+    Ok(spaces)
+}
+
+/// The registered repositories, as a space is matched against them.
+struct Chosen {
+    /// Each registered folder, resolved, with the repository root Git finds
+    /// for it.
+    checkouts: Vec<(PathBuf, Option<PathBuf>)>,
+    /// The main repository root of each: a repository can be registered
+    /// through one of its linked worktrees, while a space names the root
+    /// its Git common directory belongs to.
+    roots: Vec<PathBuf>,
+}
+
+impl Chosen {
+    fn of(registered: &[PathBuf]) -> Self {
+        let checkouts = registered
+            .iter()
+            .map(|path| {
+                let checkout = resolved(path);
+                let root = repo_root_of(&checkout).map(|root| resolved(&root));
+                (checkout, root)
+            })
+            .collect();
+        let roots = registered.iter().map(|path| worktree_root(path)).collect();
+        Self { checkouts, roots }
+    }
+
+    /// Whether `space` belongs to a registered repository: its repository
+    /// root is one of theirs, or its checkout is a registered folder or
+    /// inside one and its root is the one Git finds for that folder. The
+    /// second holds where a space's root is not the folder registered, as
+    /// with `git init --separate-git-dir`, whose root is the separate Git
+    /// directory; an independent repository nested in a registered folder
+    /// has its own root, so it stays unchosen.
+    fn holds(&self, space: &SpaceValues) -> bool {
+        if in_repos(space, &self.roots) {
+            return true;
+        }
+        if space.path.is_empty() || space.repo.is_empty() {
+            return false;
+        }
+        let path = canonical(&space.path);
+        let repo = canonical(&space.repo);
+        self.checkouts
+            .iter()
+            .any(|(checkout, root)| path.starts_with(checkout) && root.as_ref() == Some(&repo))
+    }
+}
+
+#[cfg(all(test, unix))]
+fn roots(registered: &[PathBuf]) -> Vec<PathBuf> {
+    Chosen::of(registered).roots
+}
+
+/// The main repository of `path` when `path` is a genuine linked worktree,
+/// else `path` itself. A `.git` file's `gitdir:` pointer is followed only to
+/// a `worktrees/NAME` folder of another repository whose own `gitdir` file
+/// points back here, as `git worktree add` writes them: a crafted `.git`
+/// file in a registered folder cannot make another, unchosen repository's
+/// spaces count as chosen.
+fn resolved(path: &Path) -> PathBuf {
+    std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+}
+
+fn worktree_root(path: &Path) -> PathBuf {
+    let checkout = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    linked_main(&checkout).unwrap_or(checkout)
+}
+
+fn linked_main(checkout: &Path) -> Option<PathBuf> {
+    let dot_git = checkout.join(".git");
+    if !dot_git.is_file() {
+        return None;
+    }
+    let text = std::fs::read_to_string(&dot_git).ok()?;
+    let pointer = Path::new(text.trim().strip_prefix("gitdir:")?.trim());
+    let admin = std::fs::canonicalize(checkout.join(pointer)).ok()?;
+    let worktrees = admin.parent()?;
+    if worktrees.file_name()? != "worktrees" {
+        return None;
+    }
+    let back = std::fs::read_to_string(admin.join("gitdir")).ok()?;
+    let back = std::fs::canonicalize(back.trim()).ok()?;
+    if back != std::fs::canonicalize(&dot_git).ok()? {
+        return None;
+    }
+    let common = worktrees.parent()?;
+    if common.file_name()? == ".git" {
+        common.parent().map(Path::to_path_buf)
+    } else {
+        Some(common.to_path_buf())
+    }
+}
+
+/// Whether `space` is a checkout of one of `repos`: personal scripts go
+/// through the repositories the person chose, not every open folder.
+fn in_repos(space: &SpaceValues, repos: &[PathBuf]) -> bool {
+    if space.repo.is_empty() {
+        return false;
+    }
+    let root = Path::new(&space.repo);
+    let canonical = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
+    repos.iter().any(|repo| *repo == canonical || repo == root)
 }
 
 fn all(drive: &Drive, repo: Option<&Path>, wanted: Option<&[ItemRef]>) -> Result<Spaces, Error> {

@@ -14,6 +14,7 @@ mod api;
 mod assets;
 pub(crate) mod attention;
 mod bots;
+mod chat_credit;
 mod favorites;
 mod fleet;
 mod fragments;
@@ -47,6 +48,7 @@ mod update;
 mod uploads;
 pub(crate) mod usage;
 mod usage_activity;
+mod usage_card;
 mod usage_you;
 mod vault;
 pub(crate) mod workspace;
@@ -261,6 +263,7 @@ pub(crate) type Shared = Arc<State>;
 /// Every route, with security headers, CORS, and a body limit.
 pub(crate) fn router(state: Shared) -> Router {
     Router::new()
+        .merge(bots::routes())
         .route("/", get(assets::shell))
         .route("/board", get(assets::shell))
         .route("/chat/{pane}", get(assets::shell))
@@ -341,15 +344,6 @@ pub(crate) fn router(state: Shared) -> Router {
         .route("/api/term/{pane}/action", post(terminal::action))
         .route("/api/term/{pane}/rename", post(terminal::rename))
         .route("/api/stream", get(stream::stream))
-        .route(
-            "/api/v2/bots",
-            post(bots::owner).layer(DefaultBodyLimit::max(32 * 1024)),
-        )
-        .route("/api/v2/bots/challenge", post(bots::challenge))
-        .route(
-            "/api/v2/bots/recipient",
-            post(bots::recipient).layer(DefaultBodyLimit::max(32 * 1024)),
-        )
         .route("/api/v2/agents", get(agents::list))
         .route(
             "/api/v2/agents/{agent}/install",
@@ -368,6 +362,10 @@ pub(crate) fn router(state: Shared) -> Router {
             post(agents::auth_cancel),
         )
         .route("/api/v2/chat/{pane}", get(crate::native::get_chat))
+        .route(
+            "/api/v2/chat/{pane}/credit",
+            post(chat_credit::post).layer(DefaultBodyLimit::max(chat_credit::MAX_BODY)),
+        )
         .route(
             "/api/v2/chat/{pane}/summarize",
             post(crate::native::summarize),
@@ -463,9 +461,13 @@ pub(crate) fn router(state: Shared) -> Router {
         .route("/api/v2/update", get(update::status).post(update::request))
         .route("/api/v2/usage", get(usage::get))
         .route("/api/v2/usage/activity", get(usage_activity::get))
+        .route("/api/v2/usage/activity/card", post(usage_card::cost))
         .route("/api/v2/usage/refresh", post(usage::refresh))
         .route("/api/v2/usage/you", get(usage_you::get))
-        .route("/api/v2/usage/you/card", get(usage_you::card))
+        .route(
+            "/api/v2/usage/you/card",
+            get(usage_you::card).post(usage_card::you),
+        )
         .route(
             "/api/v2/vault/deliver",
             post(vault::deliver).layer(DefaultBodyLimit::max(crate::control::vault::MAX_BODY)),
@@ -482,12 +484,31 @@ pub(crate) fn router(state: Shared) -> Router {
             get(crate::native::changes::files),
         )
         .route(
+            "/api/v2/workspaces/{workspace}/changes/commit",
+            post(crate::native::changes::write::commit).layer(DefaultBodyLimit::max(
+                crate::native::changes::write::MAX_BODY,
+            )),
+        )
+        .route(
             "/api/v2/workspaces/{workspace}/changes/diff",
             get(crate::native::changes::diff),
         )
         .route(
+            "/api/v2/workspaces/{workspace}/changes/push",
+            post(crate::native::changes::write::push),
+        )
+        .route(
             "/api/v2/workspaces/{workspace}/chats",
             post(crate::native::start_chat),
+        )
+        .route(
+            "/api/v2/workspaces/{workspace}/checkpoints",
+            get(crate::native::changes::checkpoints::list)
+                .post(crate::native::changes::checkpoints::take),
+        )
+        .route(
+            "/api/v2/workspaces/{workspace}/checkpoints/{id}/restore",
+            post(crate::native::changes::checkpoints::restore),
         )
         .route(
             "/api/v2/workspaces/{workspace}/checks",
@@ -720,11 +741,15 @@ pub(crate) enum ApiError {
     #[error(transparent)]
     Changes(#[from] crate::native::changes::Error),
     #[error(transparent)]
+    ChatCredit(#[from] chat_credit::Error),
+    #[error(transparent)]
     Fleet(#[from] crate::fleet::Error),
     #[error("that is not a folder you can start a workspace in")]
     Folder,
     #[error(transparent)]
     GitHub(#[from] crate::native::github::Error),
+    #[error(transparent)]
+    GitWrite(#[from] crate::native::changes::write::Error),
     #[error(transparent)]
     Hub(#[from] crate::hub::Error),
     #[error("{0}")]
@@ -739,6 +764,8 @@ pub(crate) enum ApiError {
     Project(#[from] crate::native::project::Error),
     #[error(transparent)]
     Push(#[from] crate::push::Error),
+    #[error(transparent)]
+    Refused(sheprd_client::link::Refusal),
     #[error(transparent)]
     Share(#[from] share::Error),
     #[error(transparent)]
@@ -758,6 +785,8 @@ pub(crate) enum ApiError {
     #[error(transparent)]
     UsageActivity(#[from] usage_activity::Error),
     #[error(transparent)]
+    UsageCard(#[from] usage_card::Error),
+    #[error(transparent)]
     UsageYou(#[from] usage_you::Error),
     #[error(transparent)]
     Vault(#[from] crate::vault::Error),
@@ -771,12 +800,16 @@ impl IntoResponse for ApiError {
             Self::Agent(error) => error.status(),
             Self::Agents(error) => error.status(),
             Self::Changes(error) => error.status(),
+            Self::ChatCredit(error) => error.status(),
             Self::GitHub(error) => error.status(),
+            Self::GitWrite(error) => error.status(),
+            Self::Refused(refusal) => refused_status(refusal.kind),
             Self::Library(error) => error.status(),
             Self::Project(error) => error.status(),
             Self::Share(error) => error.status(),
             Self::Source(error) => error.status(),
             Self::UsageActivity(error) => error.status(),
+            Self::UsageCard(error) => error.status(),
             Self::UsageYou(error) => error.status(),
             Self::TooManyStreams => StatusCode::TOO_MANY_REQUESTS,
             Self::NotFound => StatusCode::NOT_FOUND,
@@ -845,6 +878,18 @@ impl IntoResponse for ApiError {
             tracing::warn!(status = status.as_u16(), error = %self, "request failed");
         }
         (status, axum::Json(json!({ "error": self.to_string() }))).into_response()
+    }
+}
+
+/// The status of an operation's refusal (`crate::ops`) on a REST route.
+fn refused_status(kind: sheprd_client::link::RefusalKind) -> StatusCode {
+    use sheprd_client::link::RefusalKind;
+    match kind {
+        RefusalKind::BadRequest => StatusCode::BAD_REQUEST,
+        RefusalKind::Busy => StatusCode::TOO_MANY_REQUESTS,
+        RefusalKind::Conflict => StatusCode::CONFLICT,
+        RefusalKind::NotFound | RefusalKind::UnknownOperation => StatusCode::NOT_FOUND,
+        RefusalKind::Failed => StatusCode::INTERNAL_SERVER_ERROR,
     }
 }
 

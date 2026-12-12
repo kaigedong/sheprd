@@ -1,7 +1,7 @@
 //! The Samples view in the Automations section: ready-to-use Luau scripts
 //! showing what Sheprd automations can do, with inline script previews and
-//! one-click installation into a repository (where the user reviews and
-//! approves them before anything runs).
+//! one-click installation as a personal script, which runs on every
+//! repository chosen in the header once the user reviews and approves it.
 
 use super::{Action, HostState, Machine};
 use crate::{SheprdWindow, config::corners, i18n::fl};
@@ -10,13 +10,6 @@ use sheprd_automation::{
     report::{ScriptState, ScriptStatus},
     samples::{self, Sample},
 };
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-struct RepoTarget {
-    machine: Machine,
-    host_label: String,
-    repo: String,
-}
 
 struct LocalizedSample {
     name: String,
@@ -94,19 +87,7 @@ impl SheprdWindow {
     pub(super) fn automations_samples(&self, cx: &mut Context<Self>) -> Div {
         let theme = &self.theme;
         let small = self.automation_small();
-        let targets = self.sample_repo_targets();
-        let selected = self
-            .automations
-            .sample_repo
-            .as_ref()
-            .and_then(|(machine, repo)| {
-                targets
-                    .iter()
-                    .find(|target| target.machine == *machine && target.repo == *repo)
-            })
-            .or_else(|| targets.first())
-            .cloned();
-
+        let hosts = self.sample_hosts();
         let mut body = div()
             .debug_selector(|| "automations-samples".into())
             .p_5()
@@ -118,95 +99,80 @@ impl SheprdWindow {
                     .text_size(small)
                     .text_color(rgb(theme.subtext()))
                     .child(fl!("automations-samples-intro")),
-            )
-            .child(self.sample_target_picker(&targets, selected.as_ref(), cx));
-
+            );
+        if self.automation_repo_count() == 0 {
+            body = body.child(
+                div()
+                    .debug_selector(|| "automations-samples-no-repo".into())
+                    .px_3()
+                    .py_2()
+                    .rounded(px(corners::PANEL))
+                    .bg(rgb(theme.surface))
+                    .text_size(small)
+                    .text_color(rgb(theme.muted))
+                    .child(fl!("automations-samples-no-repo")),
+            );
+        }
         for (index, sample) in samples::ALL.iter().enumerate() {
-            body = body.child(self.sample_card(index, sample, selected.as_ref(), cx));
+            body = body.child(self.sample_card(index, sample, &hosts, cx));
         }
         body
     }
 
-    fn sample_target_picker(
-        &self,
-        targets: &[RepoTarget],
-        selected: Option<&RepoTarget>,
-        cx: &mut Context<Self>,
-    ) -> Div {
-        let theme = &self.theme;
-        let small = self.automation_small();
-        if targets.is_empty() {
-            return div()
-                .debug_selector(|| "automations-samples-no-repo".into())
-                .px_3()
-                .py_2()
-                .rounded(px(corners::PANEL))
-                .bg(rgb(theme.surface))
-                .text_size(small)
-                .text_color(rgb(theme.muted))
-                .child(fl!("automations-samples-no-repo"));
+    /// The hosts samples are added to: every one that runs automations on
+    /// a chosen repository, so each gets its own copy; with none chosen, this
+    /// computer, or else the first host that answered. With personal scripts
+    /// synced, only this computer: sync copies it to the others, and a copy
+    /// added there as well would load, and run, twice.
+    pub(super) fn sample_hosts(&self) -> Vec<&HostState> {
+        let ready = || {
+            self.automations
+                .hosts
+                .iter()
+                .filter(|host| host.status().is_some())
+        };
+        if self.config.automations.sync_personal
+            && let Some(local) = ready().find(|host| host.machine.is_local())
+        {
+            return vec![local];
         }
-        let mut chips = div().flex().flex_wrap().items_center().gap_2();
-        for (index, target) in targets.iter().enumerate() {
-            let active = selected == Some(target);
-            let machine = target.machine.clone();
-            let repo = target.repo.clone();
-            let label = repo_chip_label(&target.host_label, &target.repo, targets.len() > 1);
-            chips = chips.child(
-                div()
-                    .id(SharedString::from(format!(
-                        "automations-sample-repo-{index}"
-                    )))
-                    .debug_selector(move || format!("automations-sample-repo-{index}"))
-                    .px(px(10.))
-                    .h(px(24.))
-                    .flex()
-                    .items_center()
-                    .rounded(px(corners::CONTROL))
-                    .border_1()
-                    .border_color(rgb(if active {
-                        theme.primary()
-                    } else {
-                        theme.active
-                    }))
-                    .when(active, |el| {
-                        el.bg(rgb(theme.active)).font_weight(FontWeight::SEMIBOLD)
-                    })
-                    .cursor_pointer()
-                    .text_size(small)
-                    .child(label)
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.automations.sample_repo = Some((machine.clone(), repo.clone()));
-                        cx.notify();
-                    })),
-            );
+        let chosen: Vec<&HostState> = ready()
+            .filter(|host| host.status().is_some_and(|status| !status.repos.is_empty()))
+            .collect();
+        if !chosen.is_empty() {
+            return chosen;
         }
-        div()
-            .flex()
-            .flex_col()
-            .gap_2()
-            .child(self.automation_title(fl!("automations-samples-repo")))
-            .child(chips)
+        ready()
+            .find(|host| host.machine.is_local())
+            .or_else(|| ready().next())
+            .into_iter()
+            .collect()
     }
 
     fn sample_card(
         &self,
         index: usize,
         sample: &'static Sample,
-        selected: Option<&RepoTarget>,
+        hosts: &[&HostState],
         cx: &mut Context<Self>,
     ) -> Div {
         let theme = &self.theme;
         let small = self.automation_small();
         let copy = localized(sample);
         let expanded = self.automations.sample_expanded == Some(sample.id);
-        let installed =
-            selected.and_then(|target| self.installed_sample_script(target, sample.filename));
-        let host = selected.and_then(|target| self.automations.host(&target.machine));
-        let action = selected.map(|target| Action::InstallSample {
+        let installed: Vec<(&HostState, &ScriptStatus)> = hosts
+            .iter()
+            .filter_map(|host| Some((*host, installed_sample_script(host, sample.filename)?)))
+            .collect();
+        let missing: Vec<Machine> = hosts
+            .iter()
+            .filter(|host| installed_sample_script(host, sample.filename).is_none())
+            .map(|host| host.machine.clone())
+            .collect();
+        let action = Action::InstallSample {
             id: sample.id.to_owned(),
-            repo: target.repo.clone(),
-        });
+            repo: None,
+        };
 
         let mut header = div()
             .flex()
@@ -242,40 +208,29 @@ impl SheprdWindow {
                 })),
             );
 
-        if let Some(script) = installed {
-            if script.state == ScriptState::AwaitingApproval
-                && let Some(target) = selected
-            {
-                let machine = target.machine.clone();
-                let path = script.path.clone();
-                header = header.child(
-                    self.automation_button(
-                        format!("automations-sample-review-{index}"),
-                        "icons/check.svg",
-                        fl!("automations-review-approve"),
-                    )
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.review_automation(&machine, &path, window, cx);
-                    })),
-                );
-            } else {
-                header = header.child(
-                    self.automation_chip(
-                        fl!("automations-sample-added"),
-                        theme.ink(theme.palette[2]),
-                    )
+        let waiting = installed
+            .iter()
+            .find(|(_, script)| script.state == ScriptState::AwaitingApproval);
+        if !missing.is_empty() {
+            header = header.child(self.sample_add_button(index, &missing, action, cx));
+        } else if let Some((host, script)) = waiting {
+            let machine = host.machine.clone();
+            let path = script.path.clone();
+            header = header.child(
+                self.automation_button(
+                    format!("automations-sample-review-{index}"),
+                    "icons/check.svg",
+                    fl!("automations-review-approve"),
+                )
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.review_automation(&machine, &path, window, cx);
+                })),
+            );
+        } else if !installed.is_empty() {
+            header = header.child(
+                self.automation_chip(fl!("automations-sample-added"), theme.ink(theme.palette[2]))
                     .debug_selector(move || format!("automations-sample-added-{index}")),
-                );
-            }
-        } else if let (Some(host), Some(action)) = (host, action) {
-            header = header.child(self.automation_action_button(
-                format!("automations-sample-add-{index}"),
-                "icons/plus.svg",
-                fl!("automations-sample-add"),
-                host,
-                action,
-                cx,
-            ));
+            );
         }
 
         let sample_id = sample.id;
@@ -307,90 +262,50 @@ impl SheprdWindow {
         card
     }
 
-    fn sample_repo_targets(&self) -> Vec<RepoTarget> {
-        let mut targets = Vec::<RepoTarget>::new();
-        let mut push_unique = |host: &HostState, repo: &str| {
-            let trimmed = repo.trim();
-            if trimmed.is_empty() {
-                return;
-            }
-            if !targets
-                .iter()
-                .any(|known| known.machine == host.machine && known.repo == trimmed)
-            {
-                targets.push(RepoTarget {
-                    machine: host.machine.clone(),
-                    host_label: host.label.clone(),
-                    repo: trimmed.to_owned(),
-                });
-            }
+    /// Adds the sample on every host in `missing`, saying so while any does.
+    fn sample_add_button(
+        &self,
+        index: usize,
+        missing: &[Machine],
+        action: Action,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let hosts: Vec<&HostState> = missing
+            .iter()
+            .filter_map(|machine| self.automations.host(machine))
+            .collect();
+        let doing = hosts.iter().any(|host| host.doing(&action));
+        let busy = hosts.iter().any(|host| host.busy.is_some());
+        let label = if doing {
+            action.doing()
+        } else {
+            fl!("automations-sample-add")
         };
-
-        for host in &self.automations.hosts {
-            let Some(status) = host.status() else {
-                continue;
-            };
-            for repo in &status.repos {
-                push_unique(host, repo);
+        let machines = missing.to_vec();
+        self.automation_button(
+            format!("automations-sample-add-{index}"),
+            "icons/plus.svg",
+            label,
+        )
+        .when(busy && !doing, |button| button.opacity(0.5))
+        .on_click(cx.listener(move |this, _, _, cx| {
+            for machine in &machines {
+                this.automation_action(machine, action.clone(), cx);
             }
-            for script in &status.scripts {
-                if let Some(repo) = &script.repo {
-                    push_unique(host, repo);
-                }
-            }
-        }
-
-        for (index, endpoint) in self.endpoints.iter().enumerate() {
-            let Some(machine) = Machine::of(&endpoint.connection.target) else {
-                continue;
-            };
-            let Some(host) = self
-                .automations
-                .host(&machine)
-                .filter(|host| host.status().is_some())
-            else {
-                continue;
-            };
-            let Some(snapshot) = self.endpoint_snapshot(index) else {
-                continue;
-            };
-            for workspace in &snapshot.workspaces {
-                if !workspace.new_workspace_cwd.is_empty() {
-                    push_unique(host, &workspace.new_workspace_cwd);
-                }
-            }
-        }
-        targets
-    }
-
-    fn installed_sample_script<'a>(
-        &'a self,
-        target: &RepoTarget,
-        filename: &str,
-    ) -> Option<&'a ScriptStatus> {
-        let status = self
-            .automations
-            .host(&target.machine)
-            .and_then(HostState::status)?;
-        status.scripts.iter().find(|script| {
-            script.repo.as_deref() == Some(target.repo.as_str())
-                && std::path::Path::new(&script.path)
-                    .file_name()
-                    .and_then(|name| name.to_str())
-                    == Some(filename)
-        })
+        }))
     }
 }
 
-fn repo_chip_label(host_label: &str, repo: &str, include_host: bool) -> String {
-    let base = std::path::Path::new(repo)
-        .file_name()
-        .and_then(|name| name.to_str())
-        .filter(|name| !name.is_empty())
-        .unwrap_or(repo);
-    if include_host {
-        format!("{host_label}: {base}")
-    } else {
-        base.to_owned()
-    }
+/// The sample's script on `host`: a personal script of that file name,
+/// written by hand or synced. A copy added to one repository before samples
+/// became personal runs only there, and sync does not copy it, so it does
+/// not count: Add still offers the copy that runs on every chosen one.
+fn installed_sample_script<'a>(host: &'a HostState, filename: &str) -> Option<&'a ScriptStatus> {
+    host.status()?.scripts.iter().find(|script| {
+        script.repo.is_none()
+            && std::path::Path::new(&script.path)
+                .file_name()
+                .and_then(|name| name.to_str())
+                == Some(filename)
+    })
 }

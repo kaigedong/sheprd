@@ -77,3 +77,30 @@ fn settings_past_the_limit_are_refused_both_ways() {
     ));
     assert!(matches!(Settings::decode("not json"), Err(Error::Json(_))));
 }
+
+#[test]
+fn current_choice_reads_the_category_select() {
+    let mut transcript = chat();
+    transcript.options.insert(
+        0,
+        ConfigOption {
+            category: OptionCategory::ThoughtLevel,
+            description: None,
+            id: "thinking".into(),
+            kind: OptionKind::Toggle { current: true },
+            name: "Thinking".into(),
+        },
+    );
+    transcript
+        .options
+        .push(select("model", OptionCategory::Model, "opus"));
+    assert_eq!(
+        transcript.current_choice(OptionCategory::ThoughtLevel),
+        Some("high")
+    );
+    assert_eq!(
+        transcript.current_choice(OptionCategory::Model),
+        Some("opus")
+    );
+    assert_eq!(transcript.current_choice(OptionCategory::Mode), None);
+}

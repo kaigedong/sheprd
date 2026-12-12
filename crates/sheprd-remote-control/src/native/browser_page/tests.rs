@@ -59,6 +59,16 @@ fn the_kit_is_served_with_the_desktop_theme() {
     assert_eq!((css.as_str(), kind), (":root{}", "text/css; charset=utf-8"));
     assert!(kit("/.herdr/kit.css", String::new()).is_some());
     assert!(kit("/.herdr/other.css", String::new()).is_none());
+    // `/.sheprd/` is the folder's name; `/.herdr/` stays for older pages.
+    for folder in ["/.sheprd/", "/.herdr/"] {
+        for name in ["kit.css", "kit.js", "theme.css"] {
+            assert!(
+                kit(&format!("{folder}{name}"), String::new()).is_some(),
+                "{folder}{name}"
+            );
+        }
+        assert!(kit(&format!("{folder}../kit.css"), String::new()).is_none());
+    }
 }
 
 #[test]

@@ -294,6 +294,20 @@ impl<R: FnMut(Update)> Session<R> {
         })
     }
 
+    /// Keeps the model and thinking level this turn runs with in the credit
+    /// ledger, so what each costs in plan credit can be told apart later.
+    fn record_turn_settings(&self, session: &wire::SessionId) {
+        use sheprd_chat_protocol::OptionCategory;
+        let choice = |category| self.transcript.current_choice(category).map(str::to_owned);
+        crate::credit::record(sheprd_traces::credit::TurnSetting {
+            at: i64::try_from(crate::session::now_ms()).unwrap_or(i64::MAX),
+            agent: self.transcript.agent.clone(),
+            session: session.0.to_string(),
+            model: choice(OptionCategory::Model),
+            effort: choice(OptionCategory::ThoughtLevel),
+        });
+    }
+
     /// Whether `text` runs one of the slash commands the agent offers.
     fn runs_command(&self, text: &str) -> bool {
         let Some(rest) = text.trim_start().strip_prefix('/') else {
@@ -327,11 +341,12 @@ impl<R: FnMut(Update)> Session<R> {
             shown,
         } = outgoing;
         self.show_prompt(&shown, files, sent, images, guest.clone());
-        let request = wire::PromptRequest::new(session, blocks);
+        let request = wire::PromptRequest::new(session.clone(), blocks);
         if self.request("session/prompt", &request, Pending::Prompt) {
             // Only a prompt the agent received names the chat and starts
             // the conversation a later agent is handed.
             self.thread.prompted(&shown, guest.as_ref(), handoff);
+            self.record_turn_settings(&session);
             self.keep_started(&shown);
             (self.report)(Update::Prompt(shown));
             self.turn = Some(self.next_request);

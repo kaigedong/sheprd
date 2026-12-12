@@ -1,5 +1,5 @@
-//! App Updates with every release on the left and what the chosen one changed
-//! on the right, newest first. A window too small for two columns, or a list
+//! App Updates with Recent and the latest stable release on the left and the
+//! selected changes on the right. A window too small for two columns, or a list
 //! that cannot be read, keeps the single column of `update_panel.rs`.
 // i18n: migrated
 
@@ -39,7 +39,7 @@ pub(crate) struct Reader {
 }
 
 /// The newest release that brought something new to this app since the dialog
-/// was last opened, or just the newest: many betas change nothing here.
+/// was last opened, or just the newest if neither section did.
 fn first_shown(store: &Changelog) -> Option<&ReleaseChanges> {
     let releases = store.releases();
     releases
@@ -384,6 +384,11 @@ impl SheprdWindow {
             let boundary = index > 0 && !new && store.is_new(&store.releases()[index - 1].version);
             let hover = theme.active;
             let version = release.version.clone();
+            let label = if release.beta {
+                fl!("changelog-recent")
+            } else {
+                version.clone()
+            };
             div()
                 .flex_none()
                 .when(boundary, |row| {
@@ -397,7 +402,7 @@ impl SheprdWindow {
                         .id(("changelog-version", index))
                         .debug_selector(move || format!("changelog-version-{index}"))
                         .role(Role::Tab)
-                        .aria_label(release.version.clone())
+                        .aria_label(label.clone())
                         .aria_selected(on)
                         .px(px(10.))
                         .py(px(6.))
@@ -419,13 +424,7 @@ impl SheprdWindow {
                                 .flex()
                                 .items_center()
                                 .gap(px(8.))
-                                .child(
-                                    div()
-                                        .flex_1()
-                                        .min_w_0()
-                                        .truncate()
-                                        .child(release.version.clone()),
-                                )
+                                .child(div().flex_1().min_w_0().truncate().child(label))
                                 .when(new && count > 0, |row| {
                                     row.child(
                                         div()

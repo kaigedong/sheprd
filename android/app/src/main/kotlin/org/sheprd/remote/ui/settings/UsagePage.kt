@@ -37,7 +37,6 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -65,14 +64,14 @@ enum class UsageView(val label: String, val metric: UsageMetric?) {
 
 /**
  * Cost and token activity across every paired computer or for one machine, plan limits, and your own prompting habits.
- * [share] carries the You range and the You tab's computer to the top bar's Share on X action.
+ * [share] holds what is on screen (tab, ranges, computer, machine) for the top bar's Share on X action.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun UsagePage(fleet: FleetController, share: UsageShareSelection = rememberUsageShareSelection()) {
     val state by fleet.state.collectAsState()
-    var view by rememberSaveable { mutableStateOf(UsageView.COST) }
-    var range by rememberSaveable { mutableStateOf(UsageRange.DEFAULT) }
+    val view = share.view
+    val range = share.costRange
     val youRange = share.youRange
 
     Column(Modifier.fillMaxSize()) {
@@ -80,7 +79,7 @@ fun UsagePage(fleet: FleetController, share: UsageShareSelection = rememberUsage
             UsageView.entries.forEachIndexed { index, option ->
                 SegmentedButton(
                     selected = view == option,
-                    onClick = { view = option },
+                    onClick = { share.view = option },
                     shape = SegmentedButtonDefaults.itemShape(index, UsageView.entries.size),
                     label = { Text(option.label, maxLines = 1) },
                 )
@@ -102,7 +101,7 @@ fun UsagePage(fleet: FleetController, share: UsageShareSelection = rememberUsage
                 UsageRange.entries.forEach { option ->
                     FilterChip(
                         selected = range == option,
-                        onClick = { range = option },
+                        onClick = { share.costRange = option },
                         enabled = view != UsageView.LIMITS,
                         label = { Text(option.label) },
                     )
@@ -123,8 +122,8 @@ fun UsagePage(fleet: FleetController, share: UsageShareSelection = rememberUsage
                     )
                 }
                 view == UsageView.YOU || metric == null ->
-                    UsageYouContent(fleet = fleet, range = youRange, onDevice = { share.device = it })
-                else -> UsageActivityContent(fleet = fleet, metric = metric, range = range)
+                    UsageYouContent(fleet = fleet, range = youRange, choice = share.youChoice, onChoice = { share.youChoice = it })
+                else -> UsageActivityContent(fleet = fleet, metric = metric, range = range, host = share.costHost, onHost = { share.costHost = it })
             }
         }
     }
@@ -154,7 +153,7 @@ private fun LimitsView(fleet: FleetController) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun UsageActivityContent(fleet: FleetController, metric: UsageMetric, range: UsageRange) {
+private fun UsageActivityContent(fleet: FleetController, metric: UsageMetric, range: UsageRange, host: String?, onHost: (String?) -> Unit) {
     val state by fleet.state.collectAsState()
     val entries by UsageActivityStore.entries.collectAsState()
     val limitEntries by ProviderUsageStore.entries.collectAsState()
@@ -171,7 +170,6 @@ private fun UsageActivityContent(fleet: FleetController, metric: UsageMetric, ra
     fun isOnline(status: MachineLinkState) = state.demoMode || status == MachineLinkState.ONLINE
     // Cost and Tokens always cover every paired computer; only a machine is picked.
     val picked = machines.firstOrNull { isOnline(it.status) } ?: machines.first()
-    var host by rememberSaveable { mutableStateOf<String?>(null) }
     val devices = machines.map { it.computer.device }
     val onlineDevices = machines.filter { isOnline(it.status) }.map { it.computer.device }
     // With several computers and no machine picked, the page shows their sum;
@@ -250,7 +248,7 @@ private fun UsageActivityContent(fleet: FleetController, metric: UsageMetric, ra
                             (summary ?: lastShown.value)?.machines.orEmpty().map { it.id to it.label }
                         },
                         host = host,
-                        onHost = { host = it },
+                        onHost = onHost,
                     )
                 }
             }
@@ -391,14 +389,18 @@ internal fun MachinePicker(machines: List<Pair<String, String>>, host: String?, 
     )
 }
 
-/** The You tab's computer picker, one computer at a time; hidden while there is only one. */
+/**
+ * The You tab's computer picker: All computers, added up, first, then one computer at a time;
+ * hidden while there is only one. A null [device] is All computers.
+ */
 @Composable
-internal fun ComputerPicker(computers: List<Triple<String, String, Boolean>>, device: String, onDevice: (String) -> Unit) {
+internal fun ComputerPicker(computers: List<Triple<String, String, Boolean>>, device: String?, onDevice: (String) -> Unit) {
     if (computers.size <= 1) return
     PickerChip(
-        label = computers.firstOrNull { it.first == device }?.second ?: "Computer",
+        label = if (device == null) "All computers" else computers.firstOrNull { it.first == device }?.second ?: "Computer",
         description = "Computer",
-        options = computers.map { (id, name, online) -> Triple(id, if (online) name else "$name (offline)", online) },
+        options = listOf(Triple(UsageShareSelection.ALL_COMPUTERS, "All computers", true)) +
+            computers.map { (id, name, online) -> Triple(id, if (online) name else "$name (offline)", online) },
         onPick = { picked -> picked?.let(onDevice) },
     )
 }

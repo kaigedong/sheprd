@@ -1,6 +1,6 @@
 [package]
 name = "sheprd-share-viewer"
-description = "Browser guest for a read-only shared session"
+description = "The guest of a read-only shared session, for the browser and native clients"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -13,15 +13,21 @@ crate-type = ["cdylib", "rlib"]
 [lints]
 workspace = true
 
-[target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
-base64.workspace = true
-p256.workspace = true
-serde_json.workspace = true
+[dependencies]
+base64.workspace               = true
+getrandom.workspace            = true
+p256.workspace                 = true
+serde.workspace                = true
+serde_json.workspace           = true
 sheprd-chat-protocol.workspace = true
-sheprd-relay.workspace = true
-sheprd-tunnel.workspace = true
-getrandom.workspace = true
+sheprd-relay.workspace         = true
+sheprd-tunnel.workspace        = true
+thiserror.workspace            = true
 
+[target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
 uuid = { workspace = true, features = ["js"] }
 wasm-bindgen.workspace = true
 web-time.workspace = true
+
+[dev-dependencies]
+uuid.workspace = true

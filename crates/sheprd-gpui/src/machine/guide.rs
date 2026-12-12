@@ -2,10 +2,11 @@
 //! ready for agents (sign in, install Sheprd Agent, allow its two
 //! permissions, keep the machine as an image). Sheprd checks each step
 //! through the agent and moves on by itself; signing in is the one it cannot
-//! see until the agent runs, so the user says when it is done.
+//! see until the agent runs, so the user says when it is done on macOS.
+//! Ubuntu signs in automatically and shares the Linux desktop readiness probe.
 //!
-//! A machine just installed starts with its guide open (the `GUIDE` file in
-//! its folder), and Settings opens it for any machine. One made from an image
+//! A new Mac has a `GUIDE` marker. A seeded Linux guest opens its guide
+//! until the desktop first reports ready. A Mac made from an image
 //! whose agent was seen set up has none; one made from an image saved before
 //! Sheprd kept that note opens it quietly ([`Opening::Quiet`]), as the image
 //! may well be set up. Once an agent answers with both permissions, its
@@ -15,7 +16,7 @@
 use super::{
     Name, Status, agent, image,
     metadata::{self, GuestOs},
-    status, store,
+    readiness, status, store,
 };
 use crate::i18n::Localize as _;
 use gpui::{App, AsyncApp};
@@ -190,12 +191,7 @@ pub(crate) fn shown(name: &Name) -> Option<Shown> {
         let guide = guides.get(name).filter(|guide| !guide.quiet);
         guide.map(|guide| Shown {
             guest_os: guide.guest_os,
-            step: Step::of_for(
-                guide.guest_os,
-                guide.signed_in,
-                guide.permissions,
-                guide.saved.is_some(),
-            ),
+            step: guide.step(name),
             saving: guide.saving,
             saved: guide.saved.clone(),
             failure: guide.failure.clone(),
@@ -218,20 +214,17 @@ pub(crate) fn begin(name: &Name, opening: Opening, cx: &mut App) {
         });
         let name = name.clone();
         cx.spawn(async move |cx: &mut AsyncApp| {
-            let Some(guest_os) = read.await else {
-                return;
-            };
+            let guest_os = read.await.unwrap_or_else(default_guest_os);
             cx.update(|cx| {
                 let updated = with(&name, |guide| {
-                    if guide.generation == generation && guide.guest_os != guest_os {
-                        guide.guest_os = guest_os;
-                        true
-                    } else {
-                        false
+                    if guide.generation != generation {
+                        return false;
                     }
-                })
-                .unwrap_or(false);
-                if updated {
+                    guide.guest_os = guest_os;
+                    true
+                });
+                if updated == Some(true) {
+                    watch(name, generation, guest_os, cx);
                     cx.refresh_windows();
                 }
             });
@@ -242,7 +235,9 @@ pub(crate) fn begin(name: &Name, opening: Opening, cx: &mut App) {
 
 /// Opens machine `name`'s guide when its `guest_os` is already known.
 pub(crate) fn begin_for(name: &Name, guest_os: GuestOs, opening: Opening, cx: &mut App) {
-    let _ = begin_inner(name, guest_os, opening, cx);
+    if let Some(generation) = begin_inner(name, guest_os, opening, cx) {
+        watch(name.clone(), generation, guest_os, cx);
+    }
 }
 
 fn begin_inner(name: &Name, guest_os: GuestOs, opening: Opening, cx: &mut App) -> Option<u64> {
@@ -267,9 +262,6 @@ fn begin_inner(name: &Name, guest_os: GuestOs, opening: Opening, cx: &mut App) -
         );
         Some(generation)
     });
-    if let Some(generation) = fresh {
-        watch(name.clone(), generation, cx);
-    }
     cx.refresh_windows();
     fresh
 }
@@ -286,7 +278,7 @@ pub(crate) fn signed_in(name: &Name, cx: &mut App) {
     cx.refresh_windows();
 }
 
-/// Closes machine `name`'s guide, for good: its folder stops asking for it.
+/// Dismiss the guide. Linux can reopen it on a new boot until setup succeeds.
 pub(crate) fn close(name: &Name, cx: &mut App) {
     GUIDES.with(|guides| guides.borrow_mut().remove(name));
     let name = name.clone();
@@ -377,6 +369,25 @@ enum Answered {
 }
 
 impl Guide {
+    fn step(&self, name: &Name) -> Step {
+        // Ubuntu signs in automatically. Its existing readiness probe is
+        // authoritative even if the panel was closed and opened again.
+        if self.guest_os == GuestOs::Linux && self.saved.is_none() {
+            if readiness::desktop_reported(name) {
+                return Step::Save;
+            }
+            if status(name) == Status::Running {
+                return Step::Install;
+            }
+        }
+        Step::of_for(
+            self.guest_os,
+            self.signed_in,
+            self.permissions,
+            self.saved.is_some(),
+        )
+    }
+
     /// Takes the agent's answer, `permissions` when it gave one.
     fn answered(&mut self, permissions: Option<(bool, bool)>) -> Answered {
         let Some(permissions) = permissions else {
@@ -417,7 +428,11 @@ impl Guide {
 /// Asks machine `name`'s agent where setup stands, every [`EVERY`] while
 /// it runs, until its guide closes, opens again anew, or needs the agent no
 /// more.
-fn watch(name: Name, generation: u64, cx: &mut App) {
+fn watch(name: Name, generation: u64, guest_os: GuestOs, cx: &mut App) {
+    // Linux already has a readiness watcher, including when the panel closes.
+    if guest_os == GuestOs::Linux {
+        return;
+    }
     cx.spawn(async move |cx: &mut AsyncApp| {
         loop {
             let ask = cx.update(|cx| {

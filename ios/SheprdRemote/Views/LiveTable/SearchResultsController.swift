@@ -305,10 +305,14 @@ final class SearchResultsController: UIViewController, UITableViewDelegate {
         }
 
         if !chats.isEmpty {
+            let showsComputer = model.shownComputers.count > 1
             var ids: [String] = []
             for item in chats {
                 let row = HomeRow.chat(item)
-                let content = HomeRowContent.make(row, grouped: false, pullRequest: GitHubDirect.shared.badge(for: item.workspace), now: now)
+                let content = HomeRowContent.make(
+                    row, grouped: false, showsComputer: showsComputer,
+                    pullRequest: GitHubDirect.shared.badge(for: item.workspace), now: now
+                )
                 let id = "s/chat/\(item.id)"
                 ids.append(id)
                 nextRows[id] = .chat(content)

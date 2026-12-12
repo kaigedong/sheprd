@@ -35,7 +35,7 @@ final class HomeListTests: XCTestCase {
 
     private func state(_ builder: HomeListBuilder, _ rows: [HomeRow], folded: Set<String> = [], at now: Date? = nil) -> HomeListState {
         builder.state(
-            sections(rows), sort: .recent, folded: { folded.contains($0) }, unpaired: [], now: now ?? self.now,
+            sections(rows), sort: .recent, folded: { folded.contains($0) }, showsComputer: true, unpaired: [], now: now ?? self.now,
             pullRequest: { _ in nil }
         )
     }
@@ -120,7 +120,57 @@ final class HomeListTests: XCTestCase {
         chat.unread = nil
         change(&chat)
         let row = HomeRow.chat(ChatItem(computer: item.computer, workspace: item.workspace, chat: chat, lastAnswer: lastAnswer))
-        return HomeRowContent.make(row, grouped: false, pullRequest: nil, now: now)
+        return HomeRowContent.make(row, grouped: false, showsComputer: true, pullRequest: nil, now: now)
+    }
+
+    func testFooterProtectsHostWhenSecondComputerAppears() throws {
+        let sample = try XCTUnwrap(rows().compactMap { row -> ChatItem? in
+            if case let .chat(item) = row, item.question == nil { item } else { nil }
+        }.first)
+        var computer = sample.computer
+        computer.name = "framework"
+        var workspace = sample.workspace
+        workspace.label = String(repeating: "long workspace ", count: 12)
+        workspace.unopenedCommits = nil
+        var chat = sample.chat
+        chat.summary = nil
+        chat.status = .idle
+        chat.unread = false
+        let row = HomeRow.chat(ChatItem(computer: computer, workspace: workspace, chat: chat, lastAnswer: .now))
+        let builder = HomeListBuilder()
+        func build(_ showsComputer: Bool) throws -> HomeRowContent {
+            let state = builder.state(
+                sections([row]), sort: .recent, folded: { _ in false }, showsComputer: showsComputer,
+                unpaired: [], now: now, pullRequest: { _ in nil }
+            )
+            return try XCTUnwrap(state.contents[row.id])
+        }
+        let single = try build(false)
+        let multi = try build(true)
+        XCTAssertNil(single.face.host)
+        XCTAssertEqual(multi.face.host, " · framework")
+        XCTAssertTrue(multi.face.accessibility.contains(computer.name))
+        XCTAssertNil(try build(false).face.host)
+        let style = HomeRowStyle(traits: UITraitCollection(preferredContentSizeCategory: .large), titleLines: 1, detailLines: 1)
+        let layout = multi.layout(style, width: 360, leading: 20, trailing: 20)
+        XCTAssertEqual(layout.status.maxX, layout.detail.maxX, accuracy: 0.5)
+        XCTAssertEqual(layout.status.midY, layout.place.midY, accuracy: 1)
+        XCTAssertGreaterThan(layout.place.minY, layout.detail.maxY)
+        XCTAssertGreaterThan(layout.place.width, 0)
+        XCTAssertLessThanOrEqual(layout.place.maxX, layout.host.minX)
+        XCTAssertEqual(layout.host.width, TextMeasure.width(" · framework", font: style.caption))
+        XCTAssertLessThan(layout.host.maxX, layout.glyph.minX)
+        XCTAssertGreaterThan(single.layout(style, width: 360, leading: 20, trailing: 20).place.width, layout.place.width)
+
+        let narrow = multi.layout(style, width: 210, leading: 20, trailing: 20)
+        XCTAssertGreaterThan(narrow.status.minY, narrow.host.maxY)
+        XCTAssertEqual(narrow.host.width, layout.host.width)
+        XCTAssertLessThanOrEqual(narrow.status.maxY, narrow.height)
+        let grouped = HomeRowContent.make(row, grouped: true, showsComputer: true, pullRequest: nil, now: now)
+        let statusOnly = grouped.layout(style, width: 360, leading: 20, trailing: 20)
+        XCTAssertEqual(statusOnly.host, .zero)
+        XCTAssertEqual(statusOnly.place, .zero)
+        XCTAssertEqual(statusOnly.status.maxX, layout.status.maxX)
     }
 
     func testAStoppedAgentsRowHasItsLineRailAndButton() throws {
@@ -136,9 +186,8 @@ final class HomeListTests: XCTestCase {
         XCTAssertEqual(failed.face.rail, .blocked)
         XCTAssertEqual(failed.face.trailing, .time("11m", unread: false))
         let shown = layout(failed)
-        XCTAssertGreaterThanOrEqual(shown.status.minY, shown.title.maxY)
-        XCTAssertGreaterThanOrEqual(shown.detail.minY, shown.status.maxY)
-        XCTAssertGreaterThanOrEqual(shown.button.minY, shown.place.maxY)
+        XCTAssertGreaterThanOrEqual(shown.status.minY, shown.detail.maxY)
+        XCTAssertGreaterThanOrEqual(shown.button.minY, max(shown.status.maxY, shown.place.maxY))
         XCTAssertLessThanOrEqual(shown.button.maxY, shown.height)
 
         let older = try content { $0.summary?.status = .failed(message: "", restarts: false) }

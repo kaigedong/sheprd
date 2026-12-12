@@ -61,17 +61,18 @@ pub(crate) fn env(checkout: &Checkout, script: &str) -> Vec<(String, String)> {
 /// as Herdr 1's tab does; an archive ends with its script, so the app sees
 /// whether it succeeded before it removes the checkout itself.
 pub(crate) fn core_argv(kind: ScriptKind) -> Vec<String> {
-    let line = match kind {
-        ScriptKind::Setup | ScriptKind::Run => {
-            r#"sh -ec 'eval "$HERDR_WORKTREE_SCRIPT"'; exec "${SHELL:-/bin/sh}""#
-        }
-        ScriptKind::Archive => r#"eval "$HERDR_WORKTREE_SCRIPT""#,
-    };
-    let shell = match kind {
-        ScriptKind::Setup | ScriptKind::Run => "-c",
-        ScriptKind::Archive => "-ec",
-    };
-    ["/bin/sh", shell, line].map(str::to_owned).to_vec()
+    if kind == ScriptKind::Archive {
+        return script_argv();
+    }
+    let line = r#"sh -ec 'eval "$HERDR_WORKTREE_SCRIPT"'; exec "${SHELL:-/bin/sh}""#;
+    ["/bin/sh", "-c", line].map(str::to_owned).to_vec()
+}
+
+/// A followed script exits with its own status instead of opening a shell.
+pub(super) fn script_argv() -> Vec<String> {
+    ["/bin/sh", "-ec", r#"eval "$HERDR_WORKTREE_SCRIPT""#]
+        .map(str::to_owned)
+        .to_vec()
 }
 
 /// The `tab.create` a script runs in, labelled after its kind, brought to

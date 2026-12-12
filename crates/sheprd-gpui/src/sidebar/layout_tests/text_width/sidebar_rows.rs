@@ -3,6 +3,15 @@
 use super::*;
 use gpui::{MouseButton, MouseDownEvent};
 
+/// How far a worktree steps in under its repository in a sidebar `width`
+/// wide: [`crate::sidebar::CHILD_INDENT`], narrowed to the width.
+fn child_indent(width: f32) -> f32 {
+    crate::sidebar::layout::for_mode(crate::config::Density::Comfortable.into())
+        .fit(width)
+        .density
+        .child_indent()
+}
+
 pub(super) fn check_text_allocation(cx: &mut gpui::VisualTestContext) {
     cx.simulate_resize(size(px(800.), px(600.)));
     cx.run_until_parked();
@@ -82,13 +91,13 @@ pub(super) fn check_row_geometry(cx: &mut gpui::VisualTestContext) {
         let detail = cx.debug_bounds(detail).unwrap();
         assert_eq!(
             name.left(),
-            parent.left() + px(crate::sidebar::CHILD_INDENT - crate::sidebar::ICON_RESERVE)
+            parent.left() + px(child_indent(232.) - crate::sidebar::ICON_RESERVE)
         );
         // A member has no chevron, so its name also takes the head's arrow
         // column.
         assert_eq!(
             name.size.width,
-            px(crate::sidebar::LABEL_WIDTH - crate::sidebar::CHILD_INDENT)
+            px(crate::sidebar::LABEL_WIDTH - child_indent(232.))
         );
         assert_eq!(
             name.right(),
@@ -175,7 +184,7 @@ pub(super) fn check_sidebar_resize(
         );
         assert_eq!(
             child.size.width,
-            parent.size.width - px(crate::sidebar::CHILD_INDENT)
+            parent.size.width - px(child_indent(target))
                 + px(crate::sidebar::ICON_RESERVE)
                 + px(crate::sidebar::ARROW_RESERVE)
         );

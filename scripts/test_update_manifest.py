@@ -112,6 +112,7 @@ class PackagingTests(unittest.TestCase):
         self.assertFalse(self.archive.exists())
 
     def test_archive_limits(self):
+        self.assertEqual(updater.ARCHIVE_LIMIT, 1024 ** 3)
         for name, limit in (("ENTRY_LIMIT", 1), ("EXPANDED_LIMIT", 1), ("ARCHIVE_LIMIT", 1)):
             with self.subTest(limit=name), patch.object(updater, name, limit), self.assertRaises(ValueError):
                 updater.package_macos(self.app, self.archive)

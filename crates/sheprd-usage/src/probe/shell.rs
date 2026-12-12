@@ -17,8 +17,13 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
 /// Helpers defined once per remote session. `herdr_field` prints the string
 /// or number at a JSON path from stdin. A real parser is required: matching
 /// only the last key can select another provider's credentials.
+///
+/// Linuxbrew joins `PATH` only when its directory exists, checked once per
+/// session. Where `/home` is an autofs mount, every lookup of a missing
+/// `/home/linuxbrew` asks the automounter for it, so leaving it on `PATH`
+/// made each command of the periodic probes flood the host's logs.
 const PRELUDE: &str = r#"herdr_linuxbrew=
-case "$(uname -s)" in Linux) herdr_linuxbrew=/home/linuxbrew/.linuxbrew/bin:;; esac
+case "$(uname -s)" in Linux) [ -d /home/linuxbrew/.linuxbrew/bin ] && herdr_linuxbrew=/home/linuxbrew/.linuxbrew/bin:;; esac
 PATH="$HOME/.local/bin:$HOME/.cargo/bin:$HOME/.bun/bin:$HOME/.npm-global/bin:/opt/homebrew/bin:/usr/local/bin:$herdr_linuxbrew$PATH"
 export PATH
 herdr_field() {

@@ -78,3 +78,20 @@ fn definitions_never_show_inside_an_open_code_block() {
     assert!(!code.contains("[pr]"), "{html}");
     assert!(!code.contains("github.com"), "{html}");
 }
+
+#[test]
+fn an_expired_button_opens_nothing_and_a_later_one_names_its_expiry() {
+    let html = chat::agent_text(
+        "::button[Old](https://x.test/old){expires=2000-01-01T00:00:00Z}\n::button[New](https://x.test/new){expires=2999-01-01T00:00:00Z}",
+    )
+    .into_string();
+    assert!(
+        html.contains(r#"<span class="action-btn action-btn-expired" aria-disabled="true""#),
+        "{html}"
+    );
+    assert!(!html.contains("https://x.test/old"), "{html}");
+    assert!(
+        html.contains(r#"href="https://x.test/new" target="_blank" rel="noopener noreferrer" data-expires="32472144000""#),
+        "{html}"
+    );
+}
