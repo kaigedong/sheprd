@@ -45,6 +45,8 @@ data class ContinueReply(
     val text: String = "",
     val latest: String = "",
     val omitted: Int = 0,
+    val native: Boolean = false,
+    @kotlinx.serialization.SerialName("has_parent") val hasParent: Boolean = false,
     val folder: String = "",
     val state: String? = null,
     val pane: String? = null,

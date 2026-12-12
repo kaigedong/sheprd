@@ -231,9 +231,11 @@ final class ChatTableController: UIViewController, UITableViewDelegate {
         table.scrollToRow(at: ip, at: .top, animated: animated)
     }
 
-    func scrollToResponse(_ id: EntryId) {
-        guard let index = dataSource?.indexPath(for: "entry/\(id)") else { return }
+    func scrollToResponse(_ id: EntryId) -> Bool {
+        guard table.window != nil, didInitialScroll,
+              let index = dataSource?.indexPath(for: "entry/\(id)") else { return false }
         table.scrollToRow(at: index, at: .middle, animated: !UIAccessibility.isReduceMotionEnabled)
+        return true
     }
 
     private func responseAction(_ id: String) -> UIAction? {

@@ -128,6 +128,10 @@ pub(super) fn indexed(events: &[Event]) -> Context {
                     || text.contains("<sheprd")
                     || text.contains("[Context from Sheprd")
                     || text.contains("<file ")
+                    || text.contains("<system-reminder>")
+                    || text.contains("Untrusted conversation excerpt.")
+                    || text.contains("[Image #")
+                    || text.contains("[Image:")
                     || text.contains("📎")
                     || sheprd_traces::habits::prompt([text]).is_none()
                 {

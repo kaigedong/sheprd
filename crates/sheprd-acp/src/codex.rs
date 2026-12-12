@@ -30,3 +30,45 @@ pub(crate) fn reach() -> Box<dyn Reach> {
 
 #[cfg(test)]
 mod tests;
+
+/// An old app server may ignore an unknown field and fork the whole session.
+/// Probe the same binary before giving it a parent id. No model call, login
+/// or live thread is needed to inspect the stable protocol.
+pub(crate) fn fork(
+    program: &std::ffi::OsStr,
+    point: sheprd_chat_protocol::thread::continuation::CodexPoint,
+) -> anyhow::Result<Box<dyn Reach>> {
+    use std::{
+        process::Stdio,
+        time::{Duration, Instant},
+    };
+    let dir = tempfile::tempdir()?;
+    let mut command = sheprd_client::new_command(program);
+    let mut child = command
+        .args(["app-server", "generate-json-schema", "--out"])
+        .arg(dir.path())
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()?;
+    let started = Instant::now();
+    loop {
+        if let Some(status) = child.try_wait()? {
+            anyhow::ensure!(status.success(), "Could not check Codex fork support");
+            break;
+        }
+        if started.elapsed() > Duration::from_secs(6) {
+            let _ = child.kill();
+            let _ = child.wait();
+            anyhow::bail!("Codex fork support check timed out");
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let schema: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(dir.path().join("v2/ThreadForkParams.json"))?)?;
+    anyhow::ensure!(
+        schema.pointer("/properties/lastTurnId").is_some(),
+        "Update Codex to fork a response"
+    );
+    Ok(Box::new(Translated(bridge::Bridge::for_fork(point))))
+}

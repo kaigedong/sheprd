@@ -47,6 +47,7 @@ struct Opening {
 
 #[derive(Debug, Default)]
 pub(super) struct Bridge {
+    fork: Option<sheprd_chat_protocol::thread::continuation::CodexPoint>,
     asks: HashMap<i64, approval::Ask>,
     background: Background,
     commands: commands::Commands,
@@ -129,6 +130,13 @@ impl Translator for Bridge {
 }
 
 impl Bridge {
+    pub(super) fn for_fork(point: sheprd_chat_protocol::thread::continuation::CodexPoint) -> Self {
+        Self {
+            fork: Some(point),
+            ..Self::default()
+        }
+    }
+
     fn call(&mut self, method: &str, params: Value, pending: Pending) -> Out {
         self.next_id += 1;
         self.pending.insert(self.next_id, pending);
@@ -194,7 +202,16 @@ impl Bridge {
                 "thread/resume",
                 json!({"threadId": thread, "cwd": opening.cwd}),
             ),
-            None => ("thread/start", json!({"cwd": opening.cwd})),
+            None => match self.fork {
+                Some(point) => (
+                    "thread/fork",
+                    json!({
+                        "threadId":point.session, "lastTurnId":point.turn,
+                        "cwd":opening.cwd, "excludeTurns":false,
+                    }),
+                ),
+                None => ("thread/start", json!({"cwd": opening.cwd})),
+            },
         };
         outs.push(self.call(method, params, Pending::Thread(opening.acp)));
         outs
@@ -374,6 +391,29 @@ impl Bridge {
             .pointer("/thread/id")
             .and_then(Value::as_str)
             .unwrap_or_default();
+        if let Some(point) = self.fork {
+            let last = thread
+                .pointer("/thread/turns")
+                .and_then(Value::as_array)
+                .and_then(|turns| turns.last());
+            if id
+                .parse::<uuid::Uuid>()
+                .is_ok_and(|child| child != point.session)
+                && thread.pointer("/thread/forkedFromId") == Some(&json!(point.session))
+                && last.is_some_and(|turn| {
+                    turn["id"] == json!(point.turn) && turn["status"] == "completed"
+                })
+            {
+                self.fork = None;
+            } else {
+                return out::reply(
+                    acp,
+                    Err(out::failure(
+                        "Codex did not confirm the selected response. The fork cannot be used.",
+                    )),
+                );
+            }
+        }
         self.thread = Some(id.to_owned());
         self.commands.clear();
         self.settings = Settings::new(self.models.as_ref().unwrap_or(&Value::Null), thread);
@@ -640,6 +680,13 @@ impl Bridge {
         };
         let result = match result {
             Ok(stop) => out::to_value(&wire::PromptResponse::new(stop)).map(|mut response| {
+                if status == Some("completed")
+                    && let Some(turn_id) =
+                        turn.and_then(|turn| turn.get("id")).and_then(Value::as_str)
+                    && turn_id.parse::<uuid::Uuid>().is_ok()
+                {
+                    response["sheprdCodexTurn"] = json!(turn_id);
+                }
                 if let Some(tokens) = self.tokens.take() {
                     response["usage"] = tokens;
                 }

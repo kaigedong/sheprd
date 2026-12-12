@@ -321,7 +321,8 @@ API uses `POST /api/v2/continuations` with paired authentication. Send
 id, `links` with a pane, or `response` with pane, session, through (the turn
 summary entry id) and ended (its Unix time in milliseconds). A session or
 response preview returns a device-bound ticket. Pass it to `open` with
-an installed agent and mode `context`, `status` (last reply) or `resume`
+an installed agent and mode `context`, `status` (last reply),
+`provider` (Codex only when the preview offers `native`), or `resume`
 (original session only). Poll `status` with the same ticket. Repeating
 `open` on the same ticket never launches another pane. Previews expire
 after ten minutes or on restart and may be evicted under pressure.

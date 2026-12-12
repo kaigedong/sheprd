@@ -26,6 +26,16 @@ final class ChatChromeState {
         if self.topBarsHidden != topBarsHidden { self.topBarsHidden = topBarsHidden }
     }
 
+    /// Navigation can precede the first snapshot on a cold subscription.
+    func reveal(_ id: EntryId, expand: () -> Void) async {
+        for _ in 0..<50 {
+            guard !Task.isCancelled else { return }
+            expand()
+            if controller?.scrollToResponse(id) == true { return }
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+    }
+
     func showTopBars() {
         controller?.showTopBars()
     }

@@ -584,3 +584,52 @@ fn an_extra_access_request_shows_what_it_grants() {
         true
     );
 }
+
+#[test]
+fn continuation_fork_is_inclusive_and_refuses_a_missing_or_later_boundary() {
+    use sheprd_chat_protocol::{EntryId, thread::continuation::CodexPoint};
+    let point = CodexPoint {
+        through: EntryId(9),
+        session: THREAD.parse().unwrap(),
+        turn: uuid::Uuid::new_v4(),
+    };
+    let child = uuid::Uuid::new_v4();
+    let selected = json!({"id":point.turn,"status":"completed"});
+    for (id, parent, turns, valid) in [
+        (child, point.session, json!([selected]), true),
+        (point.session, point.session, json!([selected]), false),
+        (child, child, json!([selected]), false),
+        (child, point.session, json!([]), false),
+        (
+            child,
+            point.session,
+            json!([{"id":point.turn,"status":"inProgress"}]),
+            false,
+        ),
+        (
+            child,
+            point.session,
+            json!([selected,{"id":"later","status":"completed"}]),
+            false,
+        ),
+    ] {
+        let mut bridge = Bridge::for_fork(point);
+        bridge.ready = true;
+        bridge.models = Some(models());
+        let outs = bridge.on_session(request(
+            1,
+            "session/new",
+            json!({"cwd":"/work","mcpServers":[]}),
+        ));
+        let fork = harness(&outs[0]);
+        assert_eq!(fork["method"], "thread/fork");
+        assert_eq!(fork["params"]["lastTurnId"], json!(point.turn));
+        assert_eq!(fork["params"]["threadId"], THREAD);
+        let reply = bridge.on_harness(&answer(
+            &fork["id"],
+            json!({"thread":{"id":id,"forkedFromId":parent,"turns":turns}}),
+        ));
+        assert_eq!(response(&reply[0], 1).is_ok(), valid);
+        assert_eq!(bridge.thread.is_some(), valid);
+    }
+}

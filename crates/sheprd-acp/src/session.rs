@@ -515,6 +515,16 @@ impl<R: FnMut(Update)> Session<R> {
         if let Some(thread) = &mut self.transcript.thread {
             thread.parent = launch.parent;
         }
+        if launch.fork.is_some() {
+            self.notice(
+                sheprd_chat_protocol::NoticeLevel::Info,
+                format!(
+                    "Codex fork requested · Visible excerpt only · No prompt sent\n{}",
+                    launch.quote
+                ),
+            );
+            return;
+        }
         self.notice(
             sheprd_chat_protocol::NoticeLevel::Info,
             format!(

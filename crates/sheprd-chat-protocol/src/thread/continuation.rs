@@ -15,8 +15,18 @@ pub struct Parent {
     pub through: EntryId,
 }
 
+/// The native session and turn behind a completed Sheprd response.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct CodexPoint {
+    pub through: EntryId,
+    pub session: uuid::Uuid,
+    pub turn: uuid::Uuid,
+}
+
 #[derive(Deserialize, Serialize)]
 pub struct Launch {
+    #[serde(default)]
+    pub fork: Option<CodexPoint>,
     pub agent: Agent,
     pub cwd: PathBuf,
     pub parent: Option<Parent>,
@@ -60,6 +70,7 @@ mod tests {
         let dir = tempfile::tempdir()?;
         let id = ThreadId::random();
         let start = Launch {
+            fork: None,
             agent: Agent::Claude,
             cwd: dir.path().into(),
             parent: None,

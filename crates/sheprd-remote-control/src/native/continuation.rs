@@ -18,7 +18,7 @@ use sheprd_chat_protocol::{
     Agent, EntryId, Status,
     thread::{
         self, ThreadId,
-        continuation::{Launch, Parent},
+        continuation::{CodexPoint, Launch, Parent},
     },
 };
 use std::{
@@ -61,12 +61,14 @@ pub(crate) enum Request {
 #[derive(Clone, Copy, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum Mode {
+    Provider,
     Context,
     Status,
     Resume,
 }
 
 struct Plan {
+    fork: Option<CodexPoint>,
     workspace: String,
     folder: PathBuf,
     parent: Option<Parent>,
@@ -114,7 +116,7 @@ impl Requests {
         }
         let ticket = Uuid::new_v4();
         let reply = json!({"ticket":ticket,"agent":plan.original,"agents":plan.agents,"text":plan.context.text,
-            "latest":plan.context.latest,"omitted":plan.context.omitted,
+            "native":plan.fork.is_some(),"latest":plan.context.latest,"omitted":plan.context.omitted,
             "folder":plan.folder.file_name().unwrap_or_default().to_string_lossy()});
         all.insert(
             ticket,
@@ -241,6 +243,7 @@ async fn prepare(state: &Shared, request: Request) -> Result<Plan, ApiError> {
                 workspace,
                 folder,
                 parent: None,
+                fork: None,
                 source: None,
                 original: row.agent.name().parse().map_err(|_| ApiError::NotFound)?,
                 resume: Some((
@@ -284,11 +287,13 @@ async fn prepare(state: &Shared, request: Request) -> Result<Plan, ApiError> {
                 .find(|s| s.after.is_none_or(|a| a < through))
                 .ok_or(ApiError::NotFound)?
                 .agent;
+            let fork = provider_point(&thread, t.status, &session, through);
             let id = thread.id;
             let context = blocking(move || context::load(id, through, ended)).await?;
             Plan {
                 workspace,
                 folder,
+                fork,
                 parent: Some(Parent {
                     thread: id,
                     through,
@@ -308,12 +313,60 @@ async fn prepare(state: &Shared, request: Request) -> Result<Plan, ApiError> {
     Ok(plan)
 }
 
+fn provider_point(
+    thread: &thread::Thread,
+    status: Status,
+    session: &str,
+    through: EntryId,
+) -> Option<CodexPoint> {
+    let current = thread.current()?;
+    if status != Status::Idle
+        || current.agent != Agent::Codex
+        || current.session.as_deref() != Some(session)
+        || current.after.is_some_and(|after| after >= through)
+    {
+        return None;
+    }
+    let session = session.parse::<Uuid>().ok()?;
+    thread
+        .codex_points
+        .iter()
+        .copied()
+        .find(|point| point.session == session && point.through == through)
+}
+
 async fn execute(state: &Shared, plan: Plan, mode: Mode, agent: Agent) -> Result<Value, ApiError> {
     if folder(state, &plan.workspace)? != plan.folder {
         return Err(ApiError::Invalid("Workspace changed. Preview again."));
     }
+    let fork = if mode == Mode::Provider {
+        Some(
+            plan.fork
+                .filter(|_| agent == Agent::Codex && plan.parent.is_some() && plan.source.is_some())
+                .ok_or(ApiError::Invalid(
+                    "This response is not available for a Codex fork.",
+                ))?,
+        )
+    } else {
+        None
+    };
     if let (Some(pane), Some(parent)) = (&plan.source, &plan.parent) {
         let view = state.hub.chat(pane).ok_or(ApiError::NotFound)?.view();
+        if let Some(point) = fork {
+            let current = view.transcript.thread.as_ref().and_then(|t| {
+                provider_point(
+                    t,
+                    view.transcript.status,
+                    &view.transcript.session.as_ref()?.id,
+                    parent.through,
+                )
+            });
+            if current != fork || point.through != parent.through {
+                return Err(ApiError::Invalid(
+                    "Codex changed or is still working. Preview again.",
+                ));
+            }
+        }
         if !view.connected
             || view.transcript.read_only
             || view.transcript.thread.as_ref().map(|t| t.id) != Some(parent.thread)
@@ -359,6 +412,7 @@ async fn execute(state: &Shared, plan: Plan, mode: Mode, agent: Agent) -> Result
             }
             let cwd = cwd.canonicalize().map_err(|_| ApiError::Folder)?;
             Launch {
+                fork,
                 agent,
                 cwd,
                 parent: plan.parent,
@@ -389,6 +443,11 @@ async fn execute(state: &Shared, plan: Plan, mode: Mode, agent: Agent) -> Result
         Launch::discard(&dir, id)
     }
     let pane = pane?;
+    if !ready && fork.is_some() {
+        return Err(ApiError::Invalid(
+            "Fork unconfirmed. Check the new tab and Codex version before trying again.",
+        ));
+    }
     if !ready {
         return Err(ApiError::Invalid(
             "Opening unconfirmed. Check the workspace before trying again.",

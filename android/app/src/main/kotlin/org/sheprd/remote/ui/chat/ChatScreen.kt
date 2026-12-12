@@ -376,6 +376,16 @@ fun ChatScreen(
     var jumpedInitially by remember(key) { mutableStateOf(false) }
 
     LaunchedEffect(flatItems.size) {
+        val jump = fleet.responseJump?.takeIf { it.first == key }
+        if (jump != null && flatItems.isNotEmpty()) {
+            val index = flatItems.indexOfFirst { it is ChatListItem.TurnFooter && it.point?.through == jump.second }
+            if (index >= 0) {
+                jumpedInitially = true
+                listState.scrollToItem((index - 1).coerceAtLeast(0))
+                fleet.responseJump = null
+                return@LaunchedEffect
+            }
+        }
         if (flatItems.isNotEmpty()) {
             val target = (listState.layoutInfo.totalItemsCount - 1).coerceAtLeast(flatItems.lastIndex)
             if (!jumpedInitially) {
@@ -409,14 +419,6 @@ fun ChatScreen(
 
     // The latest prompt pins over the chat once scrolled above it, unless the title only repeats
     // its start: that title opens a panel with the whole prompt instead, as on iOS.
-    LaunchedEffect(key, flatItems) {
-        val jump = fleet.responseJump?.takeIf { it.first == key } ?: return@LaunchedEffect
-        val index = flatItems.indexOfFirst { it is ChatListItem.TurnFooter && it.point?.through == jump.second }
-        if (index >= 0) {
-            fleet.responseJump = null
-            listState.scrollToItem(index)
-        }
-    }
     val latestPromptIndex = remember(flatItems) { flatItems.indexOfLast { it is ChatListItem.Prompt } }
     val latestPrompt = (flatItems.getOrNull(latestPromptIndex) as? ChatListItem.Prompt)?.text
     val promptAbove by remember(latestPromptIndex) {

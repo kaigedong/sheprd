@@ -21,7 +21,7 @@ fn done(end: TurnEnd) -> Entry {
 }
 
 #[test]
-fn continuation_stops_at_exact_completed_boundary() {
+fn continuation_stops_at_exact_completed_boundary() -> Result<(), ApiError> {
     let mut entries = [
         entry(
             1,
@@ -52,7 +52,7 @@ fn continuation_stops_at_exact_completed_boundary() {
             },
         ),
     ];
-    let ctx = context::prefix(&entries, EntryId(4), 123).unwrap();
+    let ctx = context::prefix(&entries, EntryId(4), 123)?;
     assert_eq!(ctx.text, "User · question\n\nAgent · answer\n\n");
     assert!(context::prefix(&entries, EntryId(4), 124).is_err());
     assert!(context::prefix(&entries, EntryId(5), 123).is_err());
@@ -60,10 +60,11 @@ fn continuation_stops_at_exact_completed_boundary() {
         entries[3] = done(end);
         assert!(context::prefix(&entries, EntryId(4), 123).is_err());
     }
+    Ok(())
 }
 
 #[test]
-fn continuation_bounds_the_preview_without_dropping_the_selected_reply() {
+fn continuation_bounds_the_preview_without_dropping_the_selected_reply() -> Result<(), ApiError> {
     let entries = [
         entry(
             3,
@@ -73,14 +74,16 @@ fn continuation_bounds_the_preview_without_dropping_the_selected_reply() {
         ),
         done(TurnEnd::Done),
     ];
-    let ctx = context::prefix(&entries, EntryId(4), 123).unwrap();
+    let ctx = context::prefix(&entries, EntryId(4), 123)?;
     assert!(ctx.text.ends_with("final\n\n"));
     assert!(ctx.omitted > 0);
-    assert!(context::quote(&ctx.text).unwrap().len() <= thread::continuation::MAX_QUOTE);
+    assert!(context::quote(&ctx.text)?.len() <= thread::continuation::MAX_QUOTE);
+    Ok(())
 }
 
 #[test]
-fn continuation_only_consumes_a_preview_once_on_its_device() {
+fn continuation_only_consumes_a_preview_once_on_its_device()
+-> Result<(), Box<dyn std::error::Error>> {
     let requests = Requests::default();
     let phone = DeviceId("phone".into());
     let plan = || Plan {
@@ -88,21 +91,53 @@ fn continuation_only_consumes_a_preview_once_on_its_device() {
         folder: "/w".into(),
         source: None,
         parent: None,
+        fork: None,
         original: Agent::Claude,
         resume: Some(("session".into(), "/w".into())),
         context: context::Context::default(),
         agents: vec![Agent::Claude],
     };
-    let ticket = || {
-        serde_json::from_value(requests.remember(phone.clone(), plan()).unwrap()["ticket"].clone())
-            .unwrap()
+    let ticket = || -> Result<Uuid, Box<dyn std::error::Error>> {
+        let reply = requests.remember(phone.clone(), plan())?;
+        Ok(serde_json::from_value(reply["ticket"].clone())?)
     };
-    let id = ticket();
+    let id = ticket()?;
     let other = DeviceId("other".into());
     assert!(requests.status(&other, id).is_err());
     assert!(requests.begin(&other, id, Mode::Resume).is_err());
-    assert!(requests.begin(&phone, id, Mode::Resume).unwrap().is_some());
-    assert!(requests.begin(&phone, id, Mode::Resume).unwrap().is_none());
-    assert!(requests.begin(&phone, ticket(), Mode::Resume).is_err());
-    assert_eq!(requests.status(&phone, id).unwrap()["state"], "opening");
+    assert!(requests.begin(&phone, id, Mode::Resume)?.is_some());
+    assert!(requests.begin(&phone, id, Mode::Resume)?.is_none());
+    assert!(requests.begin(&phone, ticket()?, Mode::Resume).is_err());
+    assert_eq!(requests.status(&phone, id)?["state"], "opening");
+    Ok(())
+}
+
+#[test]
+fn continuation_native_fork_requires_the_current_idle_session() {
+    let mut thread = thread::Thread::new(ThreadId::random(), Agent::Codex);
+    let point = CodexPoint {
+        through: EntryId(9),
+        session: Uuid::new_v4(),
+        turn: Uuid::new_v4(),
+    };
+    let session = point.session.to_string();
+    thread.opened(&session);
+    thread.codex_points.push(point);
+    assert_eq!(
+        provider_point(&thread, Status::Idle, &session, point.through),
+        Some(point)
+    );
+    assert_eq!(
+        provider_point(&thread, Status::Working, &session, point.through),
+        None
+    );
+    assert_eq!(
+        provider_point(&thread, Status::Idle, &session, EntryId(8)),
+        None
+    );
+    thread.switch(Agent::Claude, Some(EntryId(10)));
+    assert_eq!(
+        provider_point(&thread, Status::Idle, &session, point.through),
+        None
+    );
 }

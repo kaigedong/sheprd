@@ -192,6 +192,15 @@ basis, and excludes attached files, hidden notes, reasoning and tool events.
 Check for private details in visible text, especially before changing providers.
 Earlier messages can be trimmed. Usage can count toward your plan.
 
+For a recent completed turn in the current idle native Codex session,
+**Codex session fork** asks Codex to create an independent session through
+that turn. Codex may retain tools, attachments and other private context
+outside the visible excerpt. No text seed is sent again. Sheprd checks the
+installed server's support, the returned parent and child, and the final
+turn. A failed check stops the operation. Check the new tab before retrying.
+Older chats, ACP adapters and other providers can still use visible text.
+A thread remembers up to 32 recent native boundaries.
+
 Both chats use the current workspace files. The original agent can continue
 editing. Creating a chat never checks out a commit, copies a working tree,
 retries a tool, or moves a draft or pending send. From the session menu,

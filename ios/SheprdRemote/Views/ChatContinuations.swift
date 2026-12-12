@@ -33,7 +33,7 @@ struct ContinuationReply: Decodable, Sendable {
     let sessions: [Previous]?
     let links: [Relation]?
     let omitted: Int?
-    let has_parent: Bool?
+    let has_parent, native: Bool?
 }
 
 extension Fleet {
@@ -59,6 +59,8 @@ struct ChatContinuations: View {
     let open: (PaneKey, String, EntryId?) -> Void
     @State private var query = ""
     @State private var rows: [ContinuationReply.Previous] = []
+    @State private var sourceUnavailable = false
+    @State private var expired = false
     @State private var links: [ContinuationReply.Relation] = []
     @State private var previous: ContinuationReply.Previous?
     @State private var prepared: ContinuationReply?
@@ -82,7 +84,7 @@ struct ChatContinuations: View {
                         Text(problem).foregroundStyle(.secondary)
                         if let launched {
                             Button("Open chat") { open(launched, name, nil) }
-                        } else if uncertain {
+                        } else if uncertain && !expired {
                             Button("Check request status") { launch(check: true) }
                         } else if prepared == nil {
                             Button("Try again") { Task { await load(previous) } }
@@ -120,6 +122,9 @@ struct ChatContinuations: View {
     }
 
     @ViewBuilder private var history: some View {
+        if sourceUnavailable {
+            Text("The original chat is closed or unavailable.").foregroundStyle(.secondary)
+        }
         if !links.isEmpty {
             Section("Related chats") {
                 ForEach(links) { link in
@@ -163,6 +168,7 @@ struct ChatContinuations: View {
 
     @ViewBuilder private func setup(_ plan: ContinuationReply) -> some View {
         let text = mode == "status" ? plan.latest ?? "" : plan.text ?? ""
+        let provider = mode == "provider"
         let locked = uncertain || launched != nil
         Group {
             if let previous {
@@ -172,16 +178,23 @@ struct ChatContinuations: View {
                     Text("Continue in the original folder. Check for partial edits. No prompt or tool will be retried.").font(.footnote)
                 }
             }
-            Section(previous == nil ? "New chat with context" : "Hand off in a new chat") {
+            Section(previous == nil ? "New chat" : "Hand off in a new chat") {
                 TextField("Chat name", text: $name)
                 Picker("Agent", selection: $agent) {
                     ForEach(plan.agents ?? [], id: \.self) { Text($0).tag($0) }
                 }
-                if previous != nil {
-                    Picker("Context", selection: $mode) {
-                        Text("Last recorded reply").tag("status")
-                        Text("Indexed transcript").tag("context")
+                .onChange(of: agent) { _, value in
+                    if value != plan.agent && provider { mode = "context" }
+                }
+                Picker("Context", selection: $mode) {
+                    Text(previous == nil ? "Visible transcript" : "Indexed transcript").tag("context")
+                    Text("Last recorded reply").tag("status")
+                    if plan.native == true && agent == "codex" {
+                        Text("Codex session fork").tag("provider")
                     }
+                }
+                if provider {
+                    Text("Codex keeps provider history through this turn, including private tool data or media absent from the preview. Usage may count toward your plan. Requires a compatible Codex version.")
                 }
                 if selection.point != nil {
                     Text("Through this response only. Later messages, pending sends and drafts stay in the original.")
@@ -189,14 +202,16 @@ struct ChatContinuations: View {
                 if agent != plan.agent { Text("A different provider will receive this text. Check for private details.") }
                 Text("Shared files · \(plan.folder ?? ""). The original agent may still be editing these files. Nothing rolls back.")
             }
-            Section("Preview · About \(text.utf8.count / 4) tokens") {
+            Section(provider ? "Visible excerpt only" : "Preview · About \(text.utf8.count / 4) tokens") {
                 if text.isEmpty { Text("No transferable text available.") }
                 else { Text(verbatim: text).font(.subheadline).textSelection(.enabled) }
-                if (plan.omitted ?? 0) > 0 { Text("Earlier text was trimmed to fit. Only the text shown will be included.") }
-                Text("Text only. No media, tools or hidden notes. Usage may count toward your plan on first send.").font(.footnote)
+                if !provider && mode == "context" && (plan.omitted ?? 0) > 0 { Text("Earlier text was trimmed to fit. Only the text shown will be included.") }
+                if !provider {
+                    Text("Text only. No media, tools or hidden notes. Usage may count toward your plan on first send.").font(.footnote)
+                }
             }
             Section {
-                Button("Create new chat") { launch() }
+                Button(provider ? "Fork Codex session" : "Create new chat") { launch() }
                     .disabled(text.isEmpty || agent.isEmpty || name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
         }.disabled(locked)
@@ -215,7 +230,9 @@ struct ChatContinuations: View {
                 request = .init(action: "session", workspace: workspace.workspace, id: row.id)
             } else {
                 if let pane {
-                    links = (try? await model.fleet.continuation(.init(action: "links", pane: pane), on: workspace.device))?.links ?? []
+                    let related = try? await model.fleet.continuation(.init(action: "links", pane: pane), on: workspace.device)
+                    links = related?.links ?? []
+                    sourceUnavailable = related?.has_parent == true && !links.contains { $0.parent }
                 }
                 rows = try await model.fleet.continuation(.init(action: "history", workspace: workspace.workspace), on: workspace.device).sessions ?? []
                 return
@@ -257,6 +274,9 @@ struct ChatContinuations: View {
                 launched = key
                 if !resuming { try await model.fleet.rename(key, to: name) }
                 open(key, resuming ? previous?.title ?? "Chat" : name, nil)
+            } catch RemoteError.status(404, _) where launched == nil {
+                expired = true
+                problem = "Request unavailable. Check the workspace for an open chat before starting again."
             } catch { problem = launched == nil ? "Opening unconfirmed. Check status after reconnecting." : "Chat opened, but its name could not be saved." }
         }
     }

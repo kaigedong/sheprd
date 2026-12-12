@@ -466,11 +466,9 @@ struct ChatDocument: View {
         .equatable()
         .task(id: model.responseJump?.1) {
             guard let (target, id) = model.responseJump, target == key else { return }
-            model.responseJump = nil
             filter.clear()
-            shownTurns = max(shownTurns, store.transcript?.entries.count ?? 0)
-            try? await Task.sleep(for: .milliseconds(200))
-            chrome.controller?.scrollToResponse(id)
+            await chrome.reveal(id) { shownTurns = max(shownTurns, store.transcript?.entries.count ?? 0) }
+            if !Task.isCancelled && model.responseJump?.0 == key { model.responseJump = nil }
         }
         .onChange(of: filter.promptsOnly) { _, now in
             chrome.showTopBars()

@@ -72,6 +72,8 @@ internal fun ChatContinuations(
     val scope = rememberCoroutineScope()
     var query by rememberSaveable { mutableStateOf("") }
     var rows by remember { mutableStateOf(emptyList<ContinueReply.Previous>()) }
+    var sourceUnavailable by remember { mutableStateOf(false) }
+    var expired by remember { mutableStateOf(false) }
     var links by remember { mutableStateOf(emptyList<ContinueReply.Relation>()) }
     var previous by remember { mutableStateOf<ContinueReply.Previous?>(null) }
     var plan by remember { mutableStateOf<ContinueReply?>(null) }
@@ -102,7 +104,11 @@ internal fun ChatContinuations(
         try {
             val row = previous
             if (row == null && initial.action == "history") {
-                if (pane != null) links = runCatching { ask(ContinueRequest("links", pane = pane)).links }.getOrDefault(emptyList())
+                if (pane != null) {
+                    val related = runCatching { ask(ContinueRequest("links", pane = pane)) }.getOrNull()
+                    links = related?.links.orEmpty()
+                    sourceUnavailable = related?.hasParent == true && links.none { it.parent }
+                }
                 rows = ask(initial).sessions
             } else {
                 val result = ask(row?.let { ContinueRequest("session", workspace.workspace, id = it.id) } ?: initial)
@@ -160,8 +166,13 @@ internal fun ChatContinuations(
                 }
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Exception) {
-                problem = if (launched != null) "Chat opened. Could not save the name." else "Opening unconfirmed. Check status after reconnecting."
+            } catch (e: Exception) {
+                expired = launched == null && e is RemoteStatusException && e.statusCode == 404
+                problem = when {
+                    launched != null -> "Chat opened. Could not save the name."
+                    expired -> "Request unavailable. Check the workspace for an open chat before starting again."
+                    else -> "Opening unconfirmed. Check status after reconnecting."
+                }
             } finally { busy = null }
         }
     }
@@ -185,6 +196,7 @@ internal fun ChatContinuations(
                     Text(it, color = MaterialTheme.colorScheme.error)
                     when {
                         launched != null -> TextButton(onClick = { launched?.let { key -> go(key, name) } }) { Text("Open chat") }
+                        expired -> Unit
                         uncertain -> TextButton(onClick = { launchChat(check = true) }) { Text("Check request status") }
                         else -> TextButton(onClick = { refresh++ }) { Text("Try again") }
                     }
@@ -194,6 +206,7 @@ internal fun ChatContinuations(
                     OutlinedTextField(query, { query = it }, label = { Text("Title, branch or agent") }, modifier = Modifier.fillMaxWidth())
                     val matches = rows.filter { row -> listOf(row.title, row.branch.orEmpty(), row.agent, row.folder).any { it.contains(query, true) } }
                     LazyColumn {
+                        if (sourceUnavailable) item { Text("The original chat is closed or unavailable.") }
                         items(links, key = { "link:${it.pane}" }) { link ->
                             TextButton(onClick = {
                                 val target = PaneKey(workspace.device, link.pane)
@@ -222,6 +235,7 @@ internal fun ChatContinuations(
                         }
                     }
                 } else if (preview != null && !uncertain) {
+                    val provider = mode == "provider"
                     val text = if (mode == "status") preview.latest else preview.text
                     LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         previous?.let { row ->
@@ -232,26 +246,37 @@ internal fun ChatContinuations(
                             }
                         }
                         item {
-                            Text(if (previous == null) "New chat with context" else "Hand off in a new chat", style = MaterialTheme.typography.titleMedium)
+                            Text(if (previous == null) "New chat" else "Hand off in a new chat", style = MaterialTheme.typography.titleMedium)
                             OutlinedTextField(name, { name = it.take(120) }, label = { Text("Chat name") }, singleLine = true)
                         }
-                        items(preview.agents) { choice -> Choice(choice, choice == agent) { agent = choice } }
-                        if (previous != null) item {
+                        item { Text("Agent", style = MaterialTheme.typography.titleSmall) }
+                        items(preview.agents) { choice ->
+                            Choice(choice, choice == agent) {
+                                if (provider && choice != preview.agent) mode = "context"
+                                agent = choice
+                            }
+                        }
+                        item {
+                            Text("Context", style = MaterialTheme.typography.titleSmall)
+                            Choice(if (previous == null) "Visible transcript" else "Indexed transcript", mode == "context") { mode = "context" }
                             Choice("Last recorded reply", mode == "status") { mode = "status" }
-                            Choice("Indexed transcript", mode == "context") { mode = "context" }
+                            if (preview.native && agent == "codex") {
+                                Choice("Codex session fork", provider) { mode = "provider" }
+                            }
+                            if (provider) Text("Codex keeps provider history through this turn, including private tool data or media absent from the preview. Usage may count toward your plan. Requires a compatible Codex version.")
                         }
                         item {
                             if (previous == null) Text("Through this response only. Later messages, drafts and pending sends stay in the original.")
                             if (agent != preview.agent) Text("A different provider will receive this text. Review private details first.")
                             Text("Shared files · ${preview.folder}. The original agent may still be editing these files. Nothing rolls back.")
-                            Text("Preview · About ${text.toByteArray().size / 4} tokens", style = MaterialTheme.typography.titleMedium)
+                            Text(if (provider) "Visible excerpt only" else "Preview · About ${text.toByteArray().size / 4} tokens", style = MaterialTheme.typography.titleMedium)
                             Text(text.ifBlank { "No transferable text available." })
-                            if (preview.omitted > 0) Text("Earlier text was trimmed to fit. Only the text shown will be included.")
-                            Text("Text only. No media, tools or hidden notes. Usage may count toward your plan on first send.")
+                            if (mode == "context" && preview.omitted > 0) Text("Earlier text was trimmed to fit. Only the text shown will be included.")
+                            if (!provider) Text("Text only. No media, tools or hidden notes. Usage may count toward your plan on first send.")
                         }
                         item {
                             Button(onClick = { launchChat() }, enabled = text.isNotBlank() && agent.isNotBlank() && name.isNotBlank(),
-                                modifier = Modifier.fillMaxWidth()) { Text("Create new chat") }
+                                modifier = Modifier.fillMaxWidth()) { Text(if (provider) "Fork Codex session" else "Create new chat") }
                         }
                     }
                 }
