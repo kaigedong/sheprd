@@ -43,6 +43,9 @@ sealed class DetailRoute {
     @Serializable @SerialName("pull")
     data class PullRequest(val pr: GitHubPullSummary) : DetailRoute()
 
+    @Serializable @SerialName("projects")
+    data object Projects : DetailRoute()
+
     @Serializable @SerialName("issue")
     data class Issue(val issue: GitHubIssueSummary) : DetailRoute()
 

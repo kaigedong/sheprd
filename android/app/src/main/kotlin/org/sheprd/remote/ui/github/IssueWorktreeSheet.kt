@@ -33,6 +33,7 @@ import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
+import androidx.compose.material3.Switch
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -52,10 +53,8 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import org.sheprd.github.ComputerWorkspaces
 import org.sheprd.github.IssueWorktrees
-import org.sheprd.model.Home
 import org.sheprd.model.NewOptions
 import org.sheprd.model.NewWorkspaceRequest
-import org.sheprd.model.PaneKey
 import org.sheprd.model.WorkspaceKey
 import org.sheprd.remote.data.FleetController
 import org.sheprd.remote.data.MachineLinkState
@@ -65,7 +64,8 @@ import org.sheprd.remote.ui.workspaces.ComputerSelectOption
 
 private data class ComputerChoice(
     val machine: MachineState,
-    val checkout: Home.Workspace?,
+    val cwd: String?,
+    val session: String?,
     val blocked: String?,
 ) {
     val id: String get() = machine.computer.device
@@ -92,18 +92,21 @@ fun IssueWorktreeSheet(
     startsInForm: Boolean = false,
     onDismiss: () -> Unit,
     onOpenWorkspace: (WorkspaceKey) -> Unit,
-    onCreatedChat: (PaneKey, String) -> Unit,
-    onCreatedTerm: (PaneKey, String) -> Unit,
+    place: () -> String,
 ) {
     val activePlaces = remember(worktrees, computers) { worktrees.places(computers) }
+    var creating by remember { mutableStateOf(false) }
     var showForm by remember(worktrees, startsInForm) {
         mutableStateOf(startsInForm || activePlaces.isEmpty())
     }
 
     // Fully expanded only: a half-expanded sheet re-anchors and jumps when the
     // form's height changes, such as when toggling the issue switch.
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
+    val sheetState = rememberModalBottomSheetState(
+        skipPartiallyExpanded = true,
+        confirmValueChange = { !creating || it != androidx.compose.material3.SheetValue.Hidden },
+    )
+    ModalBottomSheet(onDismissRequest = { if (!creating) onDismiss() }, sheetState = sheetState) {
         if (!showForm && activePlaces.isNotEmpty()) {
             val totalCount = activePlaces.sumOf { it.workspaces.size }
             Column(
@@ -199,8 +202,9 @@ fun IssueWorktreeSheet(
                 title = title,
                 issueUrl = issueUrl,
                 onDismiss = onDismiss,
-                onCreatedChat = onCreatedChat,
-                onCreatedTerm = onCreatedTerm,
+                creating = creating,
+                setCreating = { creating = it },
+                place = place,
             )
         }
     }
@@ -209,36 +213,41 @@ fun IssueWorktreeSheet(
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 private fun IssueWorktreeFormContent(
+    creating: Boolean,
+    setCreating: (Boolean) -> Unit,
     fleet: FleetController,
     worktrees: IssueWorktrees,
     computers: List<ComputerWorkspaces>,
     title: String?,
     issueUrl: String?,
     onDismiss: () -> Unit,
-    onCreatedChat: (PaneKey, String) -> Unit,
-    onCreatedTerm: (PaneKey, String) -> Unit,
+    place: () -> String,
 ) {
     val state by fleet.state.collectAsState()
     val scope = rememberCoroutineScope()
 
-    val choices = remember(state.machines, computers, worktrees) {
+    val offline by fleet.networkUnavailable.collectAsState()
+    var clonedPaths by remember(worktrees) { mutableStateOf(emptyMap<String, String>()) }
+    val choices = remember(state.machines, computers, worktrees, clonedPaths) {
         state.machines.map { machine ->
             val cw = computers.firstOrNull { it.device == machine.computer.device }
                 ?: ComputerWorkspaces(machine.computer.device, machine.computer.name, emptyList())
             val checkout = worktrees.checkout(cw)
+            val clonePath = clonedPaths[machine.computer.device]
+            val cwd = clonePath ?: checkout?.cwd
             val blocked = when {
                 machine.status != MachineLinkState.ONLINE -> "Not connected"
-                checkout == null -> "No checkout of ${worktrees.repository}"
+                cwd == null -> "No checkout of ${worktrees.repository}"
                 else -> null
             }
-            ComputerChoice(machine = machine, checkout = checkout, blocked = blocked)
+            ComputerChoice(machine, cwd, if (clonePath == null) checkout?.session else null, blocked)
         }.sortedBy { if (it.blocked == null) 0 else 1 }
     }
 
     var selectedDevice by remember(worktrees) { mutableStateOf<String?>(null) }
     val chosen = remember(choices, selectedDevice) {
         val available = choices.filter { it.blocked == null }
-        available.firstOrNull { it.id == selectedDevice } ?: available.firstOrNull()
+        if (selectedDevice == null) available.firstOrNull() else available.firstOrNull { it.id == selectedDevice }
     }
 
     // Starts from the person's synced template (Settings › Prompts) so a new agent knows its task.
@@ -258,14 +267,15 @@ private fun IssueWorktreeFormContent(
     var openMode by remember { mutableStateOf(WorktreeOpenMode.CHAT) }
     var selectedAgent by remember { mutableStateOf("claude") }
     var prompt by remember(seededPrompt) { mutableStateOf(seededPrompt) }
-    var creating by remember { mutableStateOf(false) }
+    var stayHere by remember { mutableStateOf(fleet.repository.createWorkspaceInBackground) }
+    var clone by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(chosen?.id) {
-        val target = chosen ?: return@LaunchedEffect
-        val checkout = target.checkout ?: return@LaunchedEffect
-        if (loadedFrom == target.id) return@LaunchedEffect
+    LaunchedEffect(chosen?.id, chosen?.cwd) {
         loadedFrom = null
+        val target = chosen ?: return@LaunchedEffect
+        val cwd = target.cwd ?: return@LaunchedEffect
+        selectedDevice = target.id
         options = null
         supportsShell = false
         openMode = WorktreeOpenMode.CHAT
@@ -274,7 +284,7 @@ private fun IssueWorktreeFormContent(
             .onSuccess { opt ->
                 options = opt
                 opt.agent(selectedAgent)?.id?.let { selectedAgent = it }
-                val sources = fleet.newSources(target.id, checkout.cwd)
+                val sources = fleet.newSources(target.id, cwd)
                 supportsShell = sources != null
                 if (!supportsShell) openMode = WorktreeOpenMode.CHAT
                 loadedFrom = target.id
@@ -286,7 +296,7 @@ private fun IssueWorktreeFormContent(
 
     val trimmedBranch = branch.trim()
     val branchValid = trimmedBranch.isNotEmpty() && !trimmedBranch.any { it.isWhitespace() } && !trimmedBranch.contains("..")
-    val ready = chosen != null &&
+    val ready = !offline && chosen != null &&
         loadedFrom == chosen.id &&
         branchValid &&
         ((supportsShell && openMode == WorktreeOpenMode.TERMINAL) || selectedAgent.isNotBlank())
@@ -336,7 +346,7 @@ private fun IssueWorktreeFormContent(
                     ComputerSelectOption(
                         id = choice.id,
                         name = choice.machine.computer.name,
-                        subtitle = choice.blocked ?: choice.checkout?.cwd.orEmpty(),
+                        subtitle = choice.blocked ?: choice.cwd.orEmpty(),
                         online = choice.machine.status == MachineLinkState.ONLINE,
                         enabled = choice.blocked == null,
                     )
@@ -350,6 +360,25 @@ private fun IssueWorktreeFormContent(
             )
         }
 
+        choices.filter { worktrees.host == "github.com" && it.cwd == null && it.machine.status == MachineLinkState.ONLINE }.forEach { choice ->
+            TextButton(enabled = !creating, onClick = { clone = choice.id }) {
+                Text("Clone repository on ${choice.machine.computer.name}")
+            }
+        }
+        clone?.let { device ->
+            org.sheprd.remote.ui.workspaces.NewProjectSheet(
+                fleet = fleet,
+                device = device,
+                issueRepository = worktrees.repository,
+                onCloned = { path ->
+                    clonedPaths = clonedPaths + (device to path)
+                    selectedDevice = device
+                },
+                onDismiss = { clone = null },
+            )
+        }
+        if (offline) Text("Offline · Reconnect to create the worktree.")
+        if (chosen == null && selectedDevice != null) Text("Choose a connected computer with this checkout.")
         if (chosen != null && loadedFrom == chosen.id) {
             if (supportsShell) {
                 Text("Opens in", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
@@ -405,6 +434,13 @@ private fun IssueWorktreeFormContent(
             }
         }
 
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("Create in background", Modifier.weight(1f))
+            Switch(checked = stayHere, enabled = !creating, onCheckedChange = {
+                stayHere = it
+                fleet.repository.createWorkspaceInBackground = it
+            })
+        }
         if (error != null) {
             Text(error!!, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
         }
@@ -419,36 +455,37 @@ private fun IssueWorktreeFormContent(
             Button(
                 enabled = ready && !creating,
                 onClick = {
+                    if (creating || !ready) return@Button
                     val target = chosen ?: return@Button
-                    val checkout = target.checkout ?: return@Button
+                    val cwd = target.cwd ?: return@Button
                     val opensShell = supportsShell && openMode == WorktreeOpenMode.TERMINAL
-                    val chatTitle = if (opensShell) "Terminal"
-                    else options?.agents?.firstOrNull { it.id == selectedAgent }?.name ?: "Chat"
-                    val wsTitle = "#${worktrees.number} ${title.orEmpty()}".trim().take(80)
-                    creating = true
+                    val issueTask = if (worktrees.host == "github.com") {
+                        NewWorkspaceRequest.IssueTask(worktrees.repository, worktrees.number,
+                            java.util.UUID.randomUUID().toString().replace("-", ""))
+                    } else null
+                    val request = NewWorkspaceRequest(
+                        cwd = cwd,
+                        branch = trimmedBranch,
+                        agent = selectedAgent.ifBlank { "claude" },
+                        prompt = if (opensShell) "" else prompt.trim(),
+                        session = target.session,
+                        title = "#${worktrees.number} ${title.orEmpty()}".trim().take(80),
+                        opens = if (opensShell) "shell" else null,
+                        task = issueTask.takeIf { options?.issueTasks == true },
+                    )
+                    val origin = if (stayHere) "" else place()
+                    setCreating(true)
                     error = null
                     scope.launch {
-                        fleet.createWorkspace(
-                            target.id,
-                            NewWorkspaceRequest(
-                                cwd = checkout.cwd,
-                                branch = trimmedBranch,
-                                agent = selectedAgent.ifBlank { "claude" },
-                                prompt = if (opensShell) "" else prompt.trim(),
-                                session = checkout.session,
-                                title = wsTitle,
-                                opens = if (opensShell) "shell" else null,
-                            ),
-                        ).onSuccess { pane ->
-                            creating = false
-                            onDismiss()
-                            if (pane != null) {
-                                if (opensShell) onCreatedTerm(pane, wsTitle)
-                                else onCreatedChat(pane, chatTitle)
+                        val result = fleet.startCreation(target.id, request, origin, issue = issueTask).mapCatching { accepted ->
+                            if (!accepted) {
+                                val created = fleet.createWorkspaceResult(target.id, request).getOrThrow()
+                                fleet.creations.made(target.id, request, origin, created, issueTask)
                             }
-                        }.onFailure { err ->
-                            creating = false
-                            error = err.message ?: "Could not create worktree"
+                        }
+                        setCreating(false)
+                        result.onSuccess { onDismiss() }.onFailure {
+                            error = (it.message ?: "Creation unconfirmed.") + " Check Workspaces before trying again."
                         }
                     }
                 },

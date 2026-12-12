@@ -14,6 +14,12 @@ public struct NewOptions: Codable, Hashable, Sendable {
     /// The computer answers quick questions (`AskQuestion`); nil from one
     /// too old to.
     public var asks: Bool?
+    public var issueTasks: Bool?
+
+    enum CodingKeys: String, CodingKey {
+        case agents, home, recent, roots, asks
+        case issueTasks = "issue_tasks"
+    }
 
     public struct Root: Codable, Hashable, Sendable, Identifiable {
         public var path: String
@@ -202,6 +208,20 @@ public struct NewWorkspaceRequest: Codable, Hashable, Sendable {
     /// (`AgentFind`); left out of every other request, and ignored by a
     /// computer too old for it.
     public var find: Find?
+    public var task: IssueTask?
+
+    public struct IssueTask: Codable, Hashable, Sendable {
+        public let request: String
+        public let repository: String
+        public let number: UInt64
+        public var creationID: String { "t" + request }
+
+        public init(repository: String, number: UInt64) {
+            self.request = UUID().uuidString.lowercased().replacingOccurrences(of: "-", with: "")
+            self.repository = repository
+            self.number = number
+        }
+    }
 
     public struct Find: Codable, Hashable, Sendable {
         /// One place a line, each ending in a `ScreenLink`.
@@ -384,6 +404,11 @@ public enum CreationStep: String, Codable, Hashable, Sendable {
 public struct CreationAccepted: Codable, Hashable, Sendable {
     public var id: String
     public var step: CreationStep
+
+    public init(id: String, step: CreationStep) {
+        self.id = id
+        self.step = step
+    }
 }
 
 /// What `GET /api/v2/creations/{id}` answers.

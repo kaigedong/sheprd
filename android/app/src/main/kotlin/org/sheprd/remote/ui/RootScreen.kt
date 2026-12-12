@@ -72,6 +72,7 @@ import kotlinx.coroutines.launch
 import org.sheprd.model.AgentScreen
 import org.sheprd.model.Created
 import org.sheprd.model.PaneKey
+import org.sheprd.model.WorkspaceKey
 import org.sheprd.remote.R
 import org.sheprd.remote.data.AgentDriver
 import org.sheprd.remote.data.CreationOutcome
@@ -238,7 +239,11 @@ fun RootScreen(
         nav.newWorkspaceTarget != null || nav.newProjectDevice != null
     fun openCreation(item: PendingCreation, created: Created) {
         fleet.creations.dismiss(item.id)
-        val pane = created.pane ?: return
+        val pane = created.pane
+        if (pane == null) {
+            created.workspace?.let { nav.push(DetailRoute.Workspace(WorkspaceKey(item.device, it))) }
+            return
+        }
         val key = PaneKey(item.device, pane)
         nav.push(if (item.request.opens == "shell") DetailRoute.Term(key, item.name) else DetailRoute.Chat(key, item.name))
     }
@@ -246,6 +251,25 @@ fun RootScreen(
         creations.forEach { item ->
             val ready = item.outcome as? CreationOutcome.Ready ?: return@forEach
             if (item.offered) return@forEach
+            val workspace = ready.created.workspace
+            val task = item.issue
+            if (task != null && !ready.created.prompted && item.request.prompt.isNotBlank()) {
+                val pane = ready.created.pane
+                if (pane != null) {
+                    val key = PaneKey(item.device, pane)
+                    org.sheprd.remote.ui.chat.ChatDrafts.update(key) { draft ->
+                        if (draft.isEmpty) draft.copy(text = item.request.prompt) else draft
+                    }
+                }
+                scope.launch {
+                    snackbar.showSnackbar("Worktree created. Check the chat before sending the first prompt.")
+                }
+            }
+            if (task != null && workspace != null) {
+                val links = fleet.issueLinks
+                if (links.size >= 256) links.remove(links.keys.first())
+                links[WorkspaceKey(item.device, workspace)] = task
+            }
             if (item.origin == nav.place && !sheetShown()) {
                 openCreation(item, ready.created)
             } else {
@@ -393,6 +417,7 @@ fun RootScreen(
             onOpenWorkspace = { k -> open(DetailRoute.Workspace(k)) },
             onOpenComputer = { d -> open(DetailRoute.Computer(d)) },
             onOpenPullRequest = { pr -> open(DetailRoute.PullRequest(pr)) },
+            onOpenProjects = { open(DetailRoute.Projects) },
             onOpenIssue = { issue -> open(DetailRoute.Issue(issue)) },
             onOpenLibrary = { query -> open(DetailRoute.Library(query)) },
             onOpenPair = { nav.showPair = true },
@@ -437,6 +462,8 @@ fun RootScreen(
                 fleet = fleet,
                 activity = activity,
                 showBack = showBack,
+                onGitHubSettings = actions.onOpenGitHubSettings,
+                place = { nav.place },
                 onBack = { nav.pop() },
                 onPush = nav::push,
             )

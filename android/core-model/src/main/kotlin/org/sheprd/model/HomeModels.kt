@@ -468,6 +468,7 @@ data class NewOptions(
     val home: String? = null,
     val recent: List<String> = emptyList(),
     val roots: List<Root> = emptyList(),
+    @SerialName("issue_tasks") val issueTasks: Boolean = false,
 ) {
     @Serializable
     data class Root(
@@ -549,7 +550,13 @@ data class NewWorkspaceRequest(
     val separate: Boolean = false,
     /** What a finder chat looks through ([AskAgent]); an older computer ignores it. */
     val find: Find? = null,
+    val task: IssueTask? = null,
 ) {
+    @Serializable
+    data class IssueTask(val repository: String, val number: Long, val request: String) {
+        val creationId: String get() = "t$request"
+    }
+
     @Serializable
     data class Source(
         val kind: String,

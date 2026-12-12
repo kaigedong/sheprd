@@ -46,8 +46,8 @@ private struct CreationCapsule: View {
             case let .failed(error):
                 ToastCapsule(
                     lead: .symbol("exclamationmark.triangle.fill", Home.PullRequest.Tone.held.color), title: item.name,
-                    action: SurfaceAction(label: "Retry") { model.act(on: item.id) }, tap: tap, close: close
-                ) { Text("Not created: \(error)") }
+                    action: item.issue == nil ? SurfaceAction(label: "Retry") { model.act(on: item.id) } : nil, tap: tap, close: close
+                ) { Text(item.issue == nil ? "Not created: \(error)" : "Check Workspaces · \(error)") }
             }
         }
         .padding(.horizontal, Tokens.Space.xl).padding(.bottom, Tokens.Space.m)

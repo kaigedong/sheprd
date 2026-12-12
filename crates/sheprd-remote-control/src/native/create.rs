@@ -47,6 +47,9 @@ pub(crate) struct NewOptions {
     /// leaves it out, and would look for the question as a search.
     #[serde(default)]
     pub(crate) asks: bool,
+    /// Issue worktrees can use a client-generated creation ID.
+    #[serde(default)]
+    pub(crate) issue_tasks: bool,
     /// The home folder, where a workspace in no project starts; absent
     /// when this computer has none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -82,6 +85,7 @@ impl NewOptions {
                 .map(AgentChoice::from_info)
                 .collect(),
             asks: true,
+            issue_tasks: true,
             home,
             recent,
             roots: roots
@@ -94,6 +98,8 @@ impl NewOptions {
 
 #[derive(Debug, Deserialize)]
 pub(crate) struct NewWorkspace {
+    #[serde(default)]
+    task: Option<IssueTask>,
     agent: String,
     /// Opaque upload ids from `POST /api/v2/uploads`, attached to the first prompt.
     #[serde(default)]
@@ -126,6 +132,43 @@ pub(crate) struct NewWorkspace {
     /// The workspace's name; empty names it for its folder or branch.
     #[serde(default)]
     title: String,
+}
+
+/// A github.com issue reference from the phone. Only the operation ID
+/// identifies a creation. No URLs, tokens or issue prose enter Git here.
+#[derive(Debug, Deserialize)]
+struct IssueTask {
+    request: String,
+    repository: String,
+    number: u64,
+}
+
+impl IssueTask {
+    fn validate(&self, title: Option<&str>) -> Result<(), ApiError> {
+        let valid_part = |part: &str| {
+            !matches!(part, "" | "." | "..")
+                && part.len() <= 100
+                && part
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b))
+        };
+        let key = format!("#{}", self.number);
+        if self.number == 0
+            || title.and_then(|t| t.split_whitespace().next()) != Some(key.as_str())
+            || !self
+                .repository
+                .split_once('/')
+                .is_some_and(|(owner, repo)| valid_part(owner) && valid_part(repo))
+            || self.request.len() != 32
+            || !self
+                .request
+                .bytes()
+                .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+        {
+            return Err(ApiError::Invalid("invalid issue worktree reference"));
+        }
+        Ok(())
+    }
 }
 
 /// What a new workspace's first pane runs, as the desktop's "Opens in".
@@ -353,6 +396,12 @@ pub(crate) async fn check(state: &Shared, request: NewWorkspace) -> Result<Check
     }
     let attachments = resolve_attachments(state, &request.attachments)?;
     let title = check_title(&request.title)?.map(str::to_owned);
+    if let Some(task) = &request.task {
+        if request.find.is_some() || request.source.is_some() || request.branch.trim().is_empty() {
+            return Err(ApiError::Invalid("an issue needs a worktree branch"));
+        }
+        task.validate(title.as_deref())?;
+    }
     let (agent, branch) =
         check_new_workspace(state, &request.cwd, &request.branch, &request.agent).await?;
     Ok(Checked {

@@ -101,6 +101,7 @@ internal fun IssuesListContent(
     filter: IssueFilter,
     onFilterChange: (IssueFilter) -> Unit,
     sort: IssueSort,
+    onOpenProjects: () -> Unit,
     onSelectIssue: (GitHubIssueSummary) -> Unit,
     onCreateWorktree: (GitHubIssueSummary) -> Unit,
     onOpenWorkspace: (WorkspaceKey) -> Unit,
@@ -147,6 +148,11 @@ internal fun IssuesListContent(
                 contentPadding = PaddingValues(start = 8.dp, end = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                if (!fleet.state.value.demoMode) {
+                    item(key = "projects") {
+                        FilterChip(selected = false, onClick = onOpenProjects, label = { Text("Projects") })
+                    }
+                }
                 items(IssueFilter.Scope.entries, key = { "scope:${it.name}" }) { scope ->
                     FilterChip(
                         selected = filter.scope == scope,

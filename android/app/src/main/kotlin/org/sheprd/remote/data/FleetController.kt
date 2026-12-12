@@ -66,6 +66,7 @@ import org.sheprd.model.NewSources
 import org.sheprd.model.NewWorkspaceRequest
 import org.sheprd.model.PairingLink
 import org.sheprd.model.PaneKey
+import org.sheprd.model.WorkspaceKey
 import org.sheprd.model.ProviderUsage
 import org.sheprd.model.PullRequestChecks
 import org.sheprd.model.RecentWorkspace
@@ -105,6 +106,7 @@ class FleetController(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     val nearby = NearbyDiscovery(context)
     val github = GitHubClient()
+    internal val issueLinks = LinkedHashMap<WorkspaceKey, NewWorkspaceRequest.IssueTask>()
     val push = PushCoordinator(context)
     val relayManager = RelayManager(context)
 
@@ -114,6 +116,8 @@ class FleetController(
     val settings: StateFlow<UserSettings> = repository.settingsFlow
         .stateIn(scope, SharingStarted.Eagerly, UserSettings())
 
+    private val _networkUnavailable = MutableStateFlow(false)
+    internal val networkUnavailable = _networkUnavailable.asStateFlow()
     private val _state = MutableStateFlow(FleetUiState())
     val state: StateFlow<FleetUiState> = _state.asStateFlow()
 
@@ -234,9 +238,15 @@ class FleetController(
     private fun registerNetworkMonitor() {
         val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
         runCatching {
+            _networkUnavailable.value = cm.activeNetwork == null
             cm.registerDefaultNetworkCallback(
                 object : ConnectivityManager.NetworkCallback() {
+                    override fun onLost(network: Network) {
+                        _networkUnavailable.value = cm.activeNetwork == null
+                    }
+
                     override fun onAvailable(network: Network) {
+                        _networkUnavailable.value = false
                         reconnectOffline(includeStalledConnecting = false)
                     }
                 },
@@ -792,13 +802,16 @@ class FleetController(
         }
     }
 
-    suspend fun createWorkspace(device: String, req: NewWorkspaceRequest): Result<PaneKey?> {
+    suspend fun createWorkspace(device: String, req: NewWorkspaceRequest): Result<PaneKey?> =
+        createWorkspaceResult(device, req).map { created -> created.pane?.let { PaneKey(device, it) } }
+
+    internal suspend fun createWorkspaceResult(device: String, req: NewWorkspaceRequest): Result<Created> {
         if (DemoData.owns(device)) return Result.failure(IllegalStateException("Demo mode"))
         return runCatching {
             val (client, bearer) = sessionFor(device)
             val created = client.createWorkspace(req, bearer)
             if (req.opens != "shell") recordRecentAgent(req.agent)
-            created.pane?.let { PaneKey(device, it) }
+            created
         }
     }
 
@@ -823,11 +836,12 @@ class FleetController(
         device: String,
         req: NewWorkspaceRequest,
         origin: String,
+        issue: NewWorkspaceRequest.IssueTask? = req.task,
         onMade: () -> Unit = {},
     ): Result<Boolean> {
         if (DemoData.owns(device)) return Result.failure(IllegalStateException("Demo mode"))
         return runCatching {
-            creations.start(device, req, origin, onMade).also { started ->
+            creations.start(device, req, origin, issue, onMade).also { started ->
                 if (started && req.opens != "shell") recordRecentAgent(req.agent)
             }
         }.onFailure { if (it is CancellationException) throw it }
@@ -1042,6 +1056,12 @@ class FleetController(
         scope.launch {
             repository.updateSettings { it.copy(githubSection = section) }
         }
+    }
+
+    internal suspend fun projectToken(): String {
+        check(!networkUnavailable.value) { "Reconnect to GitHub." }
+        check(!state.value.demoMode) { "GitHub Projects is unavailable in demo mode." }
+        return resolveGitHubToken("github.com")
     }
 
     private suspend fun resolveGitHubToken(host: String): String =

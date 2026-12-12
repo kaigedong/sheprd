@@ -80,6 +80,7 @@ struct WorkspaceScreen: View {
                         ComputerRow(computer: machine.computer, name: model.displayName(machine.computer), status: machine.presentedStatus)
                     }
                 }
+                LinkedIssue(key: key)
                 if let pullRequest = workspace.pullRequest, DemoPullRequest.shows(pullRequest, on: key.device) {
                     // The demo's has a conversation of its own to show.
                     NavigationLink {

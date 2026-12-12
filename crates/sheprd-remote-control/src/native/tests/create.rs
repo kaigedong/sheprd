@@ -41,6 +41,7 @@ async fn the_form_offers_every_agent_and_the_folders_beside_workspaces() {
     let (status, _, body) = send(&state, authorized(request, &token)).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     let options: NewOptions = serde_json::from_str(&body).unwrap();
+    assert!(options.issue_tasks);
     let ids: Vec<&str> = options
         .agents
         .iter()
@@ -233,6 +234,29 @@ fn the_sources_json_matches_the_fixture() {
             }),
         },
     );
+}
+
+#[tokio::test]
+async fn an_issue_creation_has_one_pollable_id_even_if_the_post_answer_is_lost() {
+    let dir = tempfile::tempdir().unwrap();
+    let (state, app, _) = with_folders(dir.path());
+    let (_, token) = signed_in(&state, 7);
+    let key = "0123456789abcdef0123456789abcdef";
+    let mut body = json!({
+        "cwd": app, "agent": "claude", "branch": "42-maps", "title": "#420 Other",
+        "task": { "request": key, "repository": "luma/atlas", "number": 42 }
+    });
+    let submit = |body| authorized(post("/api/v2/creations", body), &token);
+    assert_eq!(
+        send(&state, submit(body.clone())).await.0,
+        StatusCode::BAD_REQUEST
+    );
+    body["title"] = json!("#42 Maps");
+    let (status, _, answer) = send(&state, submit(body.clone())).await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{answer}");
+    let accepted: serde_json::Value = serde_json::from_str(&answer).unwrap();
+    assert_eq!(accepted["id"], format!("t{key}"));
+    assert_eq!(send(&state, submit(body)).await.0, StatusCode::BAD_REQUEST);
 }
 
 #[tokio::test]

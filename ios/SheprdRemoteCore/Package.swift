@@ -58,7 +58,7 @@ let package = Package(
         // keep-sorted start
         .binaryTarget(name: "SheprdFleetFFI", path: "Frameworks/SheprdFleetFFI.xcframework"),
         .target(name: "SheprdFleetLog", dependencies: ["SheprdFleetFFI", "SheprdRemoteCore"]),
-        .target(name: "SheprdGitHub", dependencies: ["SheprdRemoteCore"]),
+        .target(name: "SheprdGitHub", dependencies: ["SheprdRemoteCore"], resources: [.copy("Projects")]),
         .target(name: "SheprdNearby", dependencies: ["SheprdRemoteCore"]),
         .target(name: "SheprdRelay", dependencies: ["SheprdRemoteCore", "SheprdTunnel", relayClient]),
         .target(name: "SheprdRemoteCore", dependencies: ["SheprdTunnel"]),

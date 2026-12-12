@@ -33,6 +33,35 @@ class CreationTrackerTests {
     )
 
     @Test
+    fun `older host keeps the issue link on the phone only`() = runTest {
+        val issue = NewWorkspaceRequest.IssueTask("luma/atlas", 42, "0".repeat(32))
+        val tracker = tracker(statuses = ArrayDeque())
+        assertTrue(tracker.start("mac", request, origin = "", issue = issue))
+        val item = tracker.items.value.single()
+        assertEquals(null, item.request.task)
+        assertEquals(issue, item.issue)
+        assertEquals("c1", item.remote)
+    }
+
+    @Test
+    fun `lost issue acknowledgement follows the client id without posting twice`() = runTest {
+        val task = NewWorkspaceRequest.IssueTask("luma/atlas", 42, "0".repeat(32))
+        var posts = 0
+        val tracker = tracker(
+            accept = {
+                posts++
+                throw java.io.IOException("lost acknowledgement")
+            },
+            statuses = ArrayDeque(listOf({ CreationStatus("done", created = Created(workspace = "w", pane = "p")) })),
+        )
+        assertTrue(tracker.start("mac", request.copy(task = task), origin = ""))
+        assertEquals(task.creationId, tracker.items.value.single().remote)
+        advanceTimeBy(501L)
+        assertTrue(tracker.items.value.single().outcome is CreationOutcome.Ready)
+        assertEquals(1, posts)
+    }
+
+    @Test
     fun `accepted creation follows each step until ready`() = runTest {
         val statuses = ArrayDeque<() -> CreationStatus>(
             listOf(

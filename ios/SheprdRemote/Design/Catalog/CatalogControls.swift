@@ -29,6 +29,10 @@ struct CatalogControls: View {
                     IconCircleButton(systemImage: "stop.fill", label: "Stop", prominent: true, tint: Home.AgentStatus.blocked.color) {}
                 }
             }
+            CatalogSection(title: "GitHub Projects", note: "An issue opens its conversation. Draft items have no repository.") {
+                ProjectItemLabel(title: "Remember the offline map", metadata: "luma/atlas #42 · Open · @sky · mobile")
+                ProjectItemLabel(title: "Explore route sharing", metadata: "Draft · No repository")
+            }
             CatalogSection(title: "Filters", note: "Chips combine; a segmented control picks one of 2–4 views.") {
                 PillFlow {
                     ForEach(["Unread", "studio", "air", "Favorites"], id: \.self) { name in

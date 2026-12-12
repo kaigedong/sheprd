@@ -344,6 +344,10 @@ internal fun ControlsPage() {
             IconCircleButton(Icons.Rounded.Stop, "Stop", onClick = {}, role = ButtonRole.DESTRUCTIVE)
         }
     }
+    CatalogSection("GitHub Projects") {
+        org.sheprd.remote.ui.github.ProjectItemLabel("Remember the offline map", "luma/atlas #42 · Open · @sky · mobile")
+        org.sheprd.remote.ui.github.ProjectItemLabel("Explore route sharing", "Draft · No repository")
+    }
     CatalogSection("Search, filters and segments") {
         var query by remember { mutableStateOf("") }
         SearchField(query, { query = it }, "Workspaces, chats, terminals")

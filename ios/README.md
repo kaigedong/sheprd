@@ -11,6 +11,8 @@ Do not rename them when preparing an update to the existing App Store app.
 The bundle-ID changes below are for an independently signed fork only.
 
 The native app for Sheprd's remote control (`docs/ios-app-plan.md`).
+- Open [GitHub Projects](../docs/mobile-projects.md) from GitHub → Issues
+  to browse saved views, discuss an issue and create a linked worktree.
 - **What it shows:** the chats and terminal tabs running in Sheprd on every
   paired computer, merged into one list, with what needs you first. Agent and worktree labels appear together on each row. Agents manage them with `sheprd labels` on the host.
 - **What you can do:** answer questions in place, open a chat or a terminal,

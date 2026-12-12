@@ -117,6 +117,7 @@ impl Creations {
         device: &DeviceId,
         step: Step,
         now: Instant,
+        task: Option<&str>,
     ) -> Result<String, Refused> {
         let mut all = self.all();
         all.retain(|_, creation| {
@@ -131,6 +132,15 @@ impl Creations {
         if running >= RUNNING_PER_DEVICE {
             return Err(Refused::Busy);
         }
+        // Check before eviction. A repeated POST must never replace a
+        // running job or cause a second agent launch while the job is kept.
+        let id = task.map_or_else(
+            || format!("c{}", self.next.fetch_add(1, Ordering::Relaxed) + 1),
+            |request| format!("t{request}"),
+        );
+        if all.contains_key(&id) {
+            return Err(Refused::Busy);
+        }
         if all.len() >= KEPT {
             // The oldest ended one makes room; with none ended, all are
             // running and the daemon is busy enough.
@@ -142,7 +152,6 @@ impl Creations {
                 .ok_or(Refused::Busy)?;
             all.remove(&oldest);
         }
-        let id = format!("c{}", self.next.fetch_add(1, Ordering::Relaxed) + 1);
         all.insert(
             id.clone(),
             Creation {
@@ -206,7 +215,16 @@ pub(crate) async fn start(
     let step = checked.first_step();
     let id = state
         .creations
-        .begin(&device.0, step, Instant::now())
+        .begin(
+            &device.0,
+            step,
+            Instant::now(),
+            checked
+                .request
+                .task
+                .as_ref()
+                .map(|task| task.request.as_str()),
+        )
         .map_err(|Refused::Busy| ApiError::Invalid("too many workspaces are being created"))?;
     let origin = TypedFrom::authenticated(origin, &device.0);
     let (task_state, task_id) = (state.clone(), id.clone());
@@ -263,7 +281,9 @@ mod tests {
         let creations = Creations::default();
         let phone = DeviceId("phone".into());
         let now = Instant::now();
-        let id = creations.begin(&phone, Step::CheckingOut, now).unwrap();
+        let id = creations
+            .begin(&phone, Step::CheckingOut, now, None)
+            .unwrap();
         creations.step(&id, Step::StartingChat);
         let later = now + Duration::from_secs(3);
         let status = creations.status(&phone, &id, later).unwrap();
@@ -281,11 +301,50 @@ mod tests {
     }
 
     #[test]
+    fn an_issue_launch_can_be_found_after_a_lost_answer_without_repeating_it() {
+        let creations = Creations::default();
+        let phone = DeviceId("phone".into());
+        let now = Instant::now();
+        let mut task = super::super::IssueTask {
+            request: "0123456789abcdef0123456789abcdef".into(),
+            repository: "luma/atlas".into(),
+            number: 42,
+        };
+        assert!(task.validate(Some("#42 Work")).is_ok());
+        assert!(task.validate(Some("#420 Other")).is_err());
+        let key = Some(task.request.as_str());
+        let id = creations
+            .begin(&phone, Step::CheckingOut, now, key)
+            .unwrap();
+        assert_eq!(id, format!("t{}", task.request));
+        assert_eq!(
+            creations.begin(&phone, Step::CheckingOut, now, key),
+            Err(Refused::Busy)
+        );
+        assert!(
+            creations
+                .status(&DeviceId("other".into()), &id, now)
+                .is_none()
+        );
+        creations.end(&id, Ok(created()), now);
+        assert_eq!(
+            creations.status(&phone, &id, now).unwrap().created,
+            Some(created())
+        );
+        assert_eq!(
+            creations.begin(&phone, Step::CheckingOut, now, key),
+            Err(Refused::Busy)
+        );
+        task.repository = "luma/../atlas".into();
+        assert!(task.validate(Some("#42")).is_err());
+    }
+
+    #[test]
     fn only_the_device_that_asked_sees_a_creation() {
         let creations = Creations::default();
         let now = Instant::now();
         let id = creations
-            .begin(&DeviceId("phone".into()), Step::Opening, now)
+            .begin(&DeviceId("phone".into()), Step::Opening, now, None)
             .unwrap();
         assert_eq!(creations.status(&DeviceId("other".into()), &id, now), None);
     }
@@ -296,20 +355,20 @@ mod tests {
         let phone = DeviceId("phone".into());
         let now = Instant::now();
         let ids: Vec<String> = (0..RUNNING_PER_DEVICE)
-            .map(|_| creations.begin(&phone, Step::Opening, now).unwrap())
+            .map(|_| creations.begin(&phone, Step::Opening, now, None).unwrap())
             .collect();
         assert_eq!(
-            creations.begin(&phone, Step::Opening, now),
+            creations.begin(&phone, Step::Opening, now, None),
             Err(Refused::Busy)
         );
         // Another device is not held back by this one.
         assert!(
             creations
-                .begin(&DeviceId("other".into()), Step::Opening, now)
+                .begin(&DeviceId("other".into()), Step::Opening, now, None)
                 .is_ok()
         );
         creations.end(&ids[0], Err("no".into()), now);
-        let id = creations.begin(&phone, Step::Opening, now).unwrap();
+        let id = creations.begin(&phone, Step::Opening, now, None).unwrap();
         assert_eq!(
             creations
                 .status(&phone, &ids[0], now)
@@ -321,7 +380,7 @@ mod tests {
         // Long after it ended, the next creation forgets it.
         let late = now + KEEP_ENDED;
         creations.end(&id, Err("no".into()), now);
-        creations.begin(&phone, Step::Opening, late).unwrap();
+        creations.begin(&phone, Step::Opening, late, None).unwrap();
         assert_eq!(creations.status(&phone, &ids[0], late), None);
     }
 }

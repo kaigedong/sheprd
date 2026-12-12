@@ -155,6 +155,7 @@ fun ChatScreen(
     onBack: () -> Unit,
     onOpenWorkspace: (WorkspaceKey) -> Unit,
     onOpenTerm: (PaneKey, String) -> Unit,
+    onOpenIssue: (org.sheprd.github.GitHubIssueSummary) -> Unit,
     onOpenPullRequest: (GitHubPullSummary) -> Unit,
     onOpenRoute: (AgentRoute) -> Unit,
 ) {
@@ -490,6 +491,9 @@ fun ChatScreen(
                 },
             )
 
+            workspace?.let {
+                org.sheprd.remote.ui.github.LinkedIssue(fleet, key.device, it, onOpenIssue)
+            }
             // Session subtitle ribbon ("Claude Opus · Default")
             transcript?.let { tr ->
                 val ribbon = ribbonLine.orEmpty()

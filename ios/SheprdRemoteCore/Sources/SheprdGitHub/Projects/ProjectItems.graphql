@@ -1,0 +1,22 @@
+query ProjectItems($ids: [ID!]!) {
+  viewer { login }
+  nodes(ids: $ids) {
+    ... on ProjectV2Item {
+      id
+      project { id }
+      status: fieldValueByName(name: "Status") {
+        ... on ProjectV2ItemFieldSingleSelectValue { name }
+      }
+      content {
+        __typename
+        ... on DraftIssue { title }
+        ... on Issue {
+          title number state repository { nameWithOwner }
+          labels(first: 6) { nodes { name } }
+          assignees(first: 5) { nodes { login } }
+        }
+        ... on PullRequest { title number repository { nameWithOwner } }
+      }
+    }
+  }
+}

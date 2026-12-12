@@ -44,6 +44,7 @@ struct IssuesList: View {
         .equatable()
         .ignoresSafeArea()
         .overlay { empty }
+        .safeAreaInset(edge: .top, spacing: 0) { ProjectsLink() }
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Title, repository, author, label")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

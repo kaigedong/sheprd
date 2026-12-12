@@ -39,7 +39,6 @@ import org.sheprd.github.IssueSort
 import org.sheprd.github.IssueWorktrees
 import org.sheprd.github.PullRequestFilter
 import org.sheprd.github.PullRequestSort
-import org.sheprd.model.PaneKey
 import org.sheprd.model.WorkspaceKey
 import org.sheprd.remote.data.FleetController
 import org.sheprd.remote.ui.account.LocalTabChrome
@@ -72,9 +71,9 @@ fun GitHubScreen(
     fleet: FleetController,
     scrollToTopTrigger: Int = 0,
     onOpenWorkspace: (WorkspaceKey) -> Unit,
-    onOpenChat: (PaneKey, String) -> Unit,
-    onOpenTerm: (PaneKey, String) -> Unit,
+    place: () -> String,
     onOpenPullRequest: (GitHubPullSummary) -> Unit,
+    onOpenProjects: () -> Unit,
     onOpenIssue: (GitHubIssueSummary) -> Unit,
     onOpenGitHubSettings: () -> Unit,
 ) {
@@ -312,6 +311,7 @@ fun GitHubScreen(
                 onFilterChange = { issueFilter = it },
                 sort = issueSort,
                 onSelectIssue = onOpenIssue,
+                onOpenProjects = onOpenProjects,
                 onCreateWorktree = { creatingWorktreeFor = it },
                 onOpenWorkspace = onOpenWorkspace,
                 onOpenBrowser = { url -> openWebLink(context, url, settings.linkOpening) },
@@ -338,8 +338,7 @@ fun GitHubScreen(
             startsInForm = true,
             onDismiss = { creatingWorktreeFor = null },
             onOpenWorkspace = onOpenWorkspace,
-            onCreatedChat = onOpenChat,
-            onCreatedTerm = onOpenTerm,
+            place = place,
         )
     }
 }

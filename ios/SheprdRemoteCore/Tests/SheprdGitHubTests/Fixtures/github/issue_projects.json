@@ -1,0 +1,30 @@
+{
+  "data": {
+    "viewer": { "login": "me" },
+    "node": {
+      "projectItems": {
+        "nodes": [
+          {
+            "id": "triage-item",
+            "project": {
+              "id": "triage", "title": "Triage", "viewerCanUpdate": true,
+              "owner": { "login": "luma" },
+              "field": { "id": "triage-status", "options": [{ "id": "started", "name": "Started" }] }
+            },
+            "status": { "optionId": "ready", "name": "Ready" },
+            "fieldValues": { "nodes": [{ "field": { "name": "Size" }, "number": 3 }] }
+          },
+          {
+            "id": "release-item",
+            "project": {
+              "id": "release", "title": "Release", "viewerCanUpdate": false,
+              "owner": { "login": "luma" },
+              "field": { "id": "release-status", "options": [{ "id": "started", "name": "Started" }] }
+            },
+            "status": { "optionId": "ready", "name": "Ready" }
+          }
+        ]
+      }
+    }
+  }
+}

@@ -1,0 +1,12 @@
+query ProjectList($owner: String!, $after: String) {
+  viewer { login }
+  repositoryOwner(login: $owner) {
+    __typename
+    ... on ProjectV2Owner {
+      projectsV2(first: 25, after: $after) {
+        nodes { id number title }
+        pageInfo { hasNextPage endCursor }
+      }
+    }
+  }
+}

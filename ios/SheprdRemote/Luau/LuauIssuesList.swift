@@ -43,6 +43,7 @@ struct LuauIssuesList: View {
             .onChange(of: filter) { _, _ in
                 screen.provider.republish()
             }
+            .safeAreaInset(edge: .top, spacing: 0) { ProjectsLink() }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 if let section {

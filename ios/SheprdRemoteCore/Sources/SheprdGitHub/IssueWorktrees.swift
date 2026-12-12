@@ -96,3 +96,17 @@ public struct IssueWorktrees: Hashable, Sendable {
         IssuePrompt.render(template, number: target.number, repository: target.repository, url: url)
     }
 }
+
+extension IssueWorktrees {
+    /// A label is the cross-device fallback when the creator's exact link
+    /// isn't present. Never infer a write from a branch or a title.
+    public static func linkedIssue(_ workspace: Home.Workspace, confirmed: IssueTarget?) -> IssueTarget? {
+        guard let github = workspace.github, let host = GitHubHost(github.host),
+              let owner = PullRequestSearchAnswer.name(github.owner),
+              let repo = PullRequestSearchAnswer.name(github.repo) else { return nil }
+        if let confirmed, Self(target: confirmed).inRepository(workspace) { return confirmed }
+        guard let token = workspace.label.split(separator: " ").first, token.first == "#",
+              let number = UInt64(token.dropFirst()), number > 0, token == "#\(number)" else { return nil }
+        return IssueTarget(host: host, owner: owner, repo: repo, number: number)
+    }
+}

@@ -114,6 +114,7 @@ fun WorkspaceDetailScreen(
     onOpenChat: (PaneKey, String) -> Unit,
     onOpenTerm: (PaneKey, String) -> Unit,
     onOpenChanges: (WorkspaceKey) -> Unit,
+    onOpenIssue: (org.sheprd.github.GitHubIssueSummary) -> Unit,
     onOpenComputer: (String) -> Unit,
 ) {
     // Scope observation strictly to this workspace so unrelated HomeEvent updates across the
@@ -213,6 +214,9 @@ fun WorkspaceDetailScreen(
                 contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
+                item(key = "linked-issue") {
+                    org.sheprd.remote.ui.github.LinkedIssue(fleet, key.device, workspace, onOpenIssue)
+                }
                 // Summary card
                 item(key = "ws-summary", contentType = "summary") {
                     Card(

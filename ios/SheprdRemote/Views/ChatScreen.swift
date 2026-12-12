@@ -119,6 +119,11 @@ struct ChatScreen: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.hidden, for: .tabBar)
         .hidesConnectionToast()
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if let space = observer.workspacePill {
+                LinkedIssue(key: WorkspaceKey(device: key.device, workspace: space.id))
+            }
+        }
         .toolbar {
             // The space pill takes the bar's leading side so the workspace
             // name stays visible alongside the trailing controls.

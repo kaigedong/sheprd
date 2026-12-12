@@ -42,6 +42,14 @@ struct IssueDetailScreen: View {
         return held.reading
     }
 
+    private var isSample: Bool {
+        #if DEBUG
+        GitHubSample.enabled
+        #else
+        false
+        #endif
+    }
+
     private var page: URL? {
         reading.flatMap { PullRequestLink.https($0.detail.url) } ?? summary.url
     }
@@ -71,6 +79,11 @@ struct IssueDetailScreen: View {
                     .listRowInsets(EdgeInsets())
             }
             if let detail = reading?.detail {
+                if let login = reading?.viewerLogin, !login.isEmpty, !detail.id.isEmpty,
+                   target.host.name == "github.com", !model.fleet.demo, !isSample {
+                    IssueUpdates(issue: detail.id, login: login, refresh: load)
+                        .id([detail.id, login, String(GitHubDirect.shared.signOuts)])
+                }
                 IssueConversation(
                     detail: detail,
                     pendingReactions: reactions.pending,

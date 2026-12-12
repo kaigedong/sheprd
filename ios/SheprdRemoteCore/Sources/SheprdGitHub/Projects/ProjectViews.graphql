@@ -1,0 +1,11 @@
+query ProjectViews($id: ID!, $after: String) {
+  viewer { login }
+  node(id: $id) {
+    ... on ProjectV2 {
+      views(first: 25, after: $after) {
+        nodes { id number name }
+        pageInfo { hasNextPage endCursor }
+      }
+    }
+  }
+}

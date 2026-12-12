@@ -1013,13 +1013,15 @@ private fun FolderGroupCard(
 fun NewProjectSheet(
     fleet: FleetController,
     device: String,
+    issueRepository: String? = null,
+    onCloned: ((String) -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var parent by remember { mutableStateOf("") }
-    var name by remember { mutableStateOf("") }
-    var cloneUrl by remember { mutableStateOf("") }
+    var name by remember { mutableStateOf(issueRepository?.substringAfterLast('/').orEmpty()) }
+    var cloneUrl by remember { mutableStateOf(issueRepository?.let { "https://github.com/$it.git" }.orEmpty()) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
 
@@ -1029,7 +1031,7 @@ fun NewProjectSheet(
         }
     }
 
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
+    ModalBottomSheet(onDismissRequest = { if (!busy) onDismiss() }, sheetState = sheetState) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1042,10 +1044,14 @@ fun NewProjectSheet(
             Text("New Project", style = MaterialTheme.typography.titleLarge)
             OutlinedTextField(value = parent, onValueChange = { parent = it }, label = { Text("Project root folder") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Repository name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(value = cloneUrl, onValueChange = { cloneUrl = it }, label = { Text("Clone URL (optional — leave blank for empty Git repo)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            if (issueRepository != null) {
+                Text("Clone $issueRepository using this computer’s Git credentials.")
+            } else {
+                OutlinedTextField(value = cloneUrl, onValueChange = { cloneUrl = it }, label = { Text("Clone URL (optional — leave blank for empty Git repo)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            }
             if (error != null) Text(error!!, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                TextButton(onClick = onDismiss) { Text("Cancel") }
+                TextButton(enabled = !busy, onClick = onDismiss) { Text("Cancel") }
                 Button(
                     enabled = !busy && parent.isNotBlank() && name.isNotBlank(),
                     onClick = {
@@ -1058,11 +1064,13 @@ fun NewProjectSheet(
                                     name = name.trim(),
                                     clone = cloneUrl.trim().takeIf { it.isNotEmpty() },
                                 ),
-                            ).onSuccess { onDismiss() }
-                                .onFailure { error = it.message; busy = false }
+                            ).onSuccess { path ->
+                                onCloned?.invoke(path)
+                                onDismiss()
+                            }.onFailure { error = it.message; busy = false }
                         }
                     },
-                ) { Text(if (busy) "Creating…" else "Create Project") }
+                ) { Text(if (busy) "Creating…" else if (issueRepository != null) "Clone" else "Create Project") }
             }
             Spacer(Modifier.height(16.dp))
         }

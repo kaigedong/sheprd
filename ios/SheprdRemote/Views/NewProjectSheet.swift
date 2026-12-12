@@ -7,6 +7,8 @@ struct NewProjectSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     let device: String
+    var issueRepository: String? = nil
+    var onCloned: ((String) -> Void)? = nil
     @State private var options: NewOptions?
     @State private var root = ""
     @State private var name = ""
@@ -31,18 +33,22 @@ struct NewProjectSheet: View {
                     LabeledContent("Project created", value: createdPath)
                 } else {
                     Section {
-                        Picker("Start from", selection: $cloning) {
-                            Text("Empty").tag(false)
-                            Text("Clone").tag(true)
-                        }
-                        .pickerStyle(.segmented)
-                        if cloning {
-                            TextField("Repository URL or owner/name", text: $source)
-                                .textInputAutocapitalization(.never).autocorrectionDisabled()
-                            NavigationLink("Browse GitHub repositories") {
-                                ProjectRepositories { repo in
-                                    source = repo.fullName
-                                    if name.isEmpty { name = repo.name }
+                        if let issueRepository {
+                            LabeledContent("Clone", value: issueRepository)
+                        } else {
+                            Picker("Start from", selection: $cloning) {
+                                Text("Empty").tag(false)
+                                Text("Clone").tag(true)
+                            }
+                            .pickerStyle(.segmented)
+                            if cloning {
+                                TextField("Repository URL or owner/name", text: $source)
+                                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+                                NavigationLink("Browse GitHub repositories") {
+                                    ProjectRepositories { repo in
+                                        source = repo.fullName
+                                        if name.isEmpty { name = repo.name }
+                                    }
                                 }
                             }
                         }
@@ -69,7 +75,7 @@ struct NewProjectSheet: View {
                         }
                     }
                 }
-                if let options {
+                if let options, onCloned == nil {
                     Section("Open workspace with") {
                         if options.agents.isEmpty {
                             Text("No agents are available on this computer.")
@@ -99,8 +105,8 @@ struct NewProjectSheet: View {
                     if working {
                         ProgressView()
                     } else {
-                        Button(createdPath == nil ? "Create" : "Open") { create() }
-                            .disabled((createdPath == nil && request == nil) || agent.isEmpty)
+                        Button(onCloned != nil ? "Clone" : (createdPath == nil ? "Create" : "Open")) { create() }
+                            .disabled((createdPath == nil && request == nil) || (onCloned == nil && agent.isEmpty))
                     }
                 }
             }
@@ -116,6 +122,11 @@ struct NewProjectSheet: View {
     }
 
     private func load() async {
+        if let issueRepository, source.isEmpty, name.isEmpty {
+            cloning = true
+            source = issueRepository
+            name = issueRepository.split(separator: "/").last.map(String.init) ?? ""
+        }
         problem = nil
         do {
             let loaded = try await model.fleet.newOptions(device)
@@ -126,7 +137,7 @@ struct NewProjectSheet: View {
     }
 
     private func create() {
-        guard !working, let choice = options?.agents.first(where: { $0.id == agent }) else { return }
+        guard !working else { return }
         working = true
         problem = nil
         Task {
@@ -139,6 +150,12 @@ struct NewProjectSheet: View {
                     path = try await model.fleet.call(device) { client, token in try await client.createProject(request, bearer: token) }
                     createdPath = path
                 } else { return }
+                if let onCloned {
+                    onCloned(path)
+                    dismiss()
+                    return
+                }
+                guard let choice = options?.agents.first(where: { $0.id == agent }) else { return }
                 let workspace = NewWorkspaceRequest(cwd: path, agent: choice.id,
                                                     prompt: prompt.trimmingCharacters(in: .whitespacesAndNewlines),
                                                     start: model.startChoice(for: choice.name).start)

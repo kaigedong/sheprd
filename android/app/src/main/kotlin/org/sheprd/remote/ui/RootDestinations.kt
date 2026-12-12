@@ -20,6 +20,7 @@ import org.sheprd.remote.ui.chat.ChatScreen
 import org.sheprd.remote.ui.components.openWebLink
 import org.sheprd.remote.ui.github.GitHubScreen
 import org.sheprd.remote.ui.github.IssueDetailView
+import org.sheprd.remote.ui.github.ProjectsScreen
 import org.sheprd.remote.ui.github.PullRequestDetailView
 import org.sheprd.remote.ui.home.HomeScreen
 import org.sheprd.remote.ui.library.LibraryScreen
@@ -67,7 +68,7 @@ internal fun agentFront(
         is DetailRoute.Changes -> AgentDriver.paneScreen("changes", "workspace", detail.key.workspace, detail.key.device)
         // A diff is part of Changes, and a pull request or issue part of the GitHub tab, as before they were pushed.
         is DetailRoute.Diff -> AgentDriver.paneScreen("changes", "workspace", detail.key.workspace, detail.key.device)
-        is DetailRoute.PullRequest, is DetailRoute.Issue -> AgentDriver.Front(AgentScreen.PullRequests.toJson())
+        DetailRoute.Projects, is DetailRoute.PullRequest, is DetailRoute.Issue -> AgentDriver.Front(AgentScreen.PullRequests.toJson())
         // No `control::phone::Screen` names the Library.
         is DetailRoute.Library -> null
     }
@@ -80,6 +81,7 @@ internal class TabRootActions(
     val onOpenWorkspace: (WorkspaceKey) -> Unit,
     val onOpenComputer: (String) -> Unit,
     val onOpenPullRequest: (GitHubPullSummary) -> Unit,
+    val onOpenProjects: () -> Unit,
     val onOpenIssue: (GitHubIssueSummary) -> Unit,
     val onOpenLibrary: (LibraryQuery) -> Unit,
     val onOpenPair: () -> Unit,
@@ -142,10 +144,10 @@ internal fun TabRootContent(
             fleet = fleet,
             scrollToTopTrigger = scrollToTopTrigger,
             onOpenWorkspace = actions.onOpenWorkspace,
-            onOpenChat = actions.onOpenChat,
-            onOpenTerm = actions.onOpenTerm,
+            place = actions.place,
             onOpenPullRequest = actions.onOpenPullRequest,
             onOpenIssue = actions.onOpenIssue,
+            onOpenProjects = actions.onOpenProjects,
             onOpenGitHubSettings = actions.onOpenGitHubSettings,
         )
 
@@ -170,6 +172,8 @@ internal fun DetailContent(
     fleet: FleetController,
     activity: FragmentActivity?,
     showBack: Boolean,
+    onGitHubSettings: () -> Unit,
+    place: () -> String,
     onBack: () -> Unit,
     onPush: (DetailRoute) -> Unit,
 ) {
@@ -184,6 +188,7 @@ internal fun DetailContent(
             onOpenWorkspace = { onPush(DetailRoute.Workspace(it)) },
             onOpenTerm = { k, t -> onPush(DetailRoute.Term(k, t)) },
             onOpenPullRequest = { onPush(DetailRoute.PullRequest(it)) },
+            onOpenIssue = { onPush(DetailRoute.Issue(it)) },
             onOpenRoute = { onPush(DetailRoute.of(it)) },
         )
 
@@ -204,6 +209,7 @@ internal fun DetailContent(
             onOpenChat = { k, t -> onPush(DetailRoute.Chat(k, t)) },
             onOpenTerm = { k, t -> onPush(DetailRoute.Term(k, t)) },
             onOpenChanges = { onPush(DetailRoute.Changes(it)) },
+            onOpenIssue = { onPush(DetailRoute.Issue(it)) },
             onOpenComputer = { onPush(DetailRoute.Computer(it)) },
         )
 
@@ -239,6 +245,14 @@ internal fun DetailContent(
             )
         }
 
+        DetailRoute.Projects -> ProjectsScreen(
+            fleet = fleet,
+            onSettings = onGitHubSettings,
+            onBack = onBack,
+            onIssue = { onPush(DetailRoute.Issue(it)) },
+            onPull = { onPush(DetailRoute.PullRequest(it)) },
+        )
+
         is DetailRoute.Issue -> {
             val settings by fleet.settings.collectAsState()
             val context = LocalContext.current
@@ -251,8 +265,7 @@ internal fun DetailContent(
                 computers = computers,
                 onBack = onBack,
                 onOpenWorkspace = { onPush(DetailRoute.Workspace(it)) },
-                onCreatedChat = { k, t -> onPush(DetailRoute.Chat(k, t)) },
-                onCreatedTerm = { k, t -> onPush(DetailRoute.Term(k, t)) },
+                place = place,
                 onOpenBrowser = { url -> openWebLink(context, url, settings.linkOpening) },
             )
         }

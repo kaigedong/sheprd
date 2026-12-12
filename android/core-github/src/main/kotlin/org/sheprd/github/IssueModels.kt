@@ -388,6 +388,7 @@ data class IssueDetail(
     val assignees: List<String> = emptyList(),
     val timeline: List<IssueTimelineItem> = emptyList(),
     val earlierItems: Int = 0,
+    val viewerLogin: String? = null,
 ) {
     val repository: String get() = "$owner/$repo"
     val canReact: Boolean get() = viewerCanReact && id.isNotEmpty()
@@ -503,6 +504,19 @@ data class IssueWorktrees(
     }
 
     companion object {
+        /** An exact device/workspace link takes priority over the cross-device title. */
+        fun linkedIssue(ws: Home.Workspace, task: org.sheprd.model.NewWorkspaceRequest.IssueTask?): GitHubIssueSummary? {
+            val gh = ws.github ?: return null
+            if (!gh.host.equals("github.com", true)) return null
+            val owner = GitHubTextSanitizer.validName(gh.owner) ?: return null
+            val repo = GitHubTextSanitizer.validName(gh.name) ?: return null
+            val label = ws.label.trim().substringBefore(" ")
+            val number = task?.takeIf { it.repository.equals(gh.fullName, true) }?.number
+                ?: label.removePrefix("#").toLongOrNull()?.takeIf { label == "#$it" } ?: return null
+            if (number <= 0) return null
+            return GitHubIssueSummary(owner = owner, repo = repo, number = number, title = "#$number")
+        }
+
         /** Matches `1408-slug`, `1408`, `feat/1408-slug`, `agent/gh-1408-slug`, or `issue-1408-slug`. */
         fun branchMatches(branch: String, number: String): Boolean {
             val last = branch.substringAfterLast('/').lowercase()

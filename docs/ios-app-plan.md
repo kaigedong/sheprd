@@ -449,6 +449,9 @@ app learns the pane it should open:
   creation, which is kept ten minutes once it ends; a device runs at most
   four at once. The phone checks every half second. An older computer
   answers 404, and the phone waits on `POST /api/v2/workspaces` instead.
+  When `GET /api/v2/new` advertises `issue_tasks`, an issue worktree can
+  include a [task reference](mobile-projects.md#creation-and-recovery) and
+  recover a lost acknowledgement by polling the client-selected ID.
 - `PUT /api/v2/new/recent` takes what the New Workspace form just made a
   workspace with, `{"folder", "project", "start", "opens", "agent",
   "least_busy"}`, where `start` is `folder`, `new_branch`, `branch`, `pull`,

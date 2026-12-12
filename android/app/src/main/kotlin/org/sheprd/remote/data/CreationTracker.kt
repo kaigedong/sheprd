@@ -36,6 +36,8 @@ data class PendingCreation(
     val outcome: CreationOutcome? = null,
     /** The screen chose not to open it at once, so it is offered instead. */
     val offered: Boolean = false,
+    /** Also kept locally for hosts that cannot accept a task in the request. */
+    val issue: NewWorkspaceRequest.IssueTask? = request.task,
 )
 
 sealed interface CreationOutcome {
@@ -77,13 +79,22 @@ class CreationTracker(
         device: String,
         request: NewWorkspaceRequest,
         origin: String,
+        issue: NewWorkspaceRequest.IssueTask? = request.task,
         onMade: () -> Unit = {},
     ): Boolean {
         val accepted = try {
             begin(device, request)
         } catch (e: RemoteStatusException) {
-            if (e.statusCode == 404) return false
+            if (e.statusCode == 404 && request.task == null) return false
+            val task = request.task ?: throw e
+            if (e.statusCode < 500) throw e
+            CreationAccepted(task.creationId, "working")
+        } catch (e: CancellationException) {
             throw e
+        } catch (e: Exception) {
+            // A lost acknowledgement can be reconciled with a GET, never replay the POST.
+            val task = request.task ?: throw e
+            CreationAccepted(task.creationId, "working")
         }
         val item = synchronized(this) {
             PendingCreation(
@@ -95,6 +106,7 @@ class CreationTracker(
                 startedAtMs = now(),
                 origin = origin,
                 step = accepted.step,
+                issue = issue,
             )
         }
         whenMade[item.id] = onMade
@@ -104,7 +116,13 @@ class CreationTracker(
     }
 
     /** Adds one its computer made while the caller waited, to open or be offered as a followed one is. */
-    fun made(device: String, request: NewWorkspaceRequest, origin: String, created: Created) {
+    fun made(
+        device: String,
+        request: NewWorkspaceRequest,
+        origin: String,
+        created: Created,
+        issue: NewWorkspaceRequest.IssueTask? = request.task,
+    ) {
         val item = synchronized(this) {
             PendingCreation(
                 id = nextId++,
@@ -115,6 +133,7 @@ class CreationTracker(
                 startedAtMs = now(),
                 origin = origin,
                 step = "done",
+                issue = issue,
                 outcome = CreationOutcome.Ready(created),
             )
         }
@@ -129,7 +148,7 @@ class CreationTracker(
         dismiss(id)
         scope.launch {
             val failure = try {
-                if (start(item.device, item.request, origin, onMade)) {
+                if (start(item.device, item.request, origin, onMade = onMade)) {
                     null
                 } else {
                     "This computer's Sheprd is too old to create workspaces in the background. Update it, or create the workspace again."
@@ -206,7 +225,7 @@ class CreationTracker(
                     return
                 }
                 status.step == "done" || status.step == "failed" -> {
-                    fail(id, status.error ?: "The workspace could not be created.")
+                    fail(id, status.error ?: "The workspace could not be created.", retryable = item.issue == null)
                     return
                 }
                 else -> update(id) { it.copy(step = status.step, waiting = false) }

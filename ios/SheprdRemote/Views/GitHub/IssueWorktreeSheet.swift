@@ -109,6 +109,9 @@ struct IssueWorktreeForm: View {
     var showsCancel = false
     let done: () -> Void
 
+    @AppStorage("createWorkspaceInBackground") private var stayHere = false
+    @State private var cloneDevice: String?
+    @State private var clonedPaths: [String: String] = [:]
     @State private var branch: String
     @State private var device: String?
     @State private var options: NewOptions?
@@ -143,7 +146,8 @@ struct IssueWorktreeForm: View {
 
     private struct Choice: Identifiable {
         var machine: Fleet.Machine
-        var checkout: Home.Workspace?
+        var cwd: String?
+        var session: String?
         var blocked: String?
         var id: String { machine.id }
     }
@@ -154,19 +158,22 @@ struct IssueWorktreeForm: View {
             let workspaces = computers.first { $0.device == machine.id }
                 ?? ComputerWorkspaces(device: machine.id, computer: machine.computer.name, workspaces: [])
             let checkout = worktrees.checkout(on: workspaces)
+            let cloned = clonedPaths[machine.id]
+            let cwd = cloned ?? checkout?.cwd
             let blocked: String? = if case .online = machine.status {
-                checkout == nil ? String(localized: "No checkout of \(target.owner)/\(target.repo)") : nil
+                cwd == nil ? String(localized: "No checkout of \(target.owner)/\(target.repo)") : nil
             } else {
                 String(localized: "Not connected")
             }
-            return Choice(machine: machine, checkout: checkout, blocked: blocked)
+            return Choice(machine: machine, cwd: cwd, session: cloned == nil ? checkout?.session : nil, blocked: blocked)
         }
         .sorted { ($0.blocked == nil ? 0 : 1) < ($1.blocked == nil ? 0 : 1) }
     }
 
     private var chosen: Choice? {
         let open = choices.filter { $0.blocked == nil }
-        return open.first { $0.id == device } ?? open.first { $0.id == model.recentDevice } ?? open.first
+        if let device { return open.first { $0.id == device } }
+        return open.first { $0.id == model.recentDevice } ?? open.first
     }
 
     var body: some View {
@@ -194,7 +201,15 @@ struct IssueWorktreeForm: View {
                 if choices.isEmpty {
                     Text("No paired computers.").foregroundStyle(.secondary)
                 } else {
-                    ForEach(choices) { choice in computerRow(choice) }
+                    ForEach(choices) { choice in
+                        computerRow(choice)
+                        if choice.cwd == nil, worktrees.target.host.name == "github.com", case .online = choice.machine.status {
+                            Button("Clone repository on \(model.displayName(choice.machine.computer))") { cloneDevice = choice.id }
+                        }
+                    }
+                    if device != nil && chosen == nil {
+                        Text("Choose a connected computer with this checkout.")
+                    }
                 }
             }
             if loadedFrom == chosen?.id, chosen != nil {
@@ -225,10 +240,13 @@ struct IssueWorktreeForm: View {
                 }
             }
             Section {
+                Toggle("Create in background", isOn: $stayHere)
+            }
+            Section {
                 Button(action: create) {
                     Group {
                         if creating {
-                            ProgressView()
+                            ProgressView("Creating worktree…")
                         } else if let chosen {
                             Text("Create on \(model.displayName(chosen.machine.computer))")
                         } else {
@@ -242,7 +260,17 @@ struct IssueWorktreeForm: View {
                 .listRowBackground(Color.clear)
                 .listRowInsets(EdgeInsets())
             } footer: {
+                if model.networkUnavailable { Text("Offline · Reconnect to create the worktree.") }
                 if let problem { Text(problem).foregroundStyle(.red) }
+            }
+        }
+        .disabled(creating)
+        .sheet(isPresented: Binding(get: { cloneDevice != nil }, set: { if !$0 { cloneDevice = nil } })) {
+            if let cloneDevice {
+                NewProjectSheet(device: cloneDevice, issueRepository: worktrees.target.repository, onCloned: { path in
+                    clonedPaths[cloneDevice] = path
+                    device = cloneDevice
+                })
             }
         }
         .followsFirstPrompt(prompt)
@@ -251,7 +279,7 @@ struct IssueWorktreeForm: View {
         .toolbar {
             if showsCancel {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { done() }
+                    Button("Cancel") { done() }.disabled(creating)
                 }
             }
         }
@@ -261,7 +289,11 @@ struct IssueWorktreeForm: View {
             seeded = true
             prompt = worktrees.firstPrompt(template: model.shortcuts.issuePromptTemplate, url: issueURL)
         }
-        .task(id: chosen?.id) { await load() }
+        .task(id: [chosen?.id, chosen?.cwd]) {
+            loadedFrom = nil
+            if device == nil { device = chosen?.id }
+            await load()
+        }
     }
 
     private func computerRow(_ choice: Choice) -> some View {
@@ -276,7 +308,7 @@ struct IssueWorktreeForm: View {
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(model.displayName(choice.machine.computer)).foregroundStyle(.primary).lineLimit(1)
-                    Text(choice.blocked ?? choice.checkout?.cwd ?? "")
+                    Text(choice.blocked ?? choice.cwd ?? "")
                         .font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.head)
                 }
                 Spacer(minLength: 4)
@@ -291,13 +323,13 @@ struct IssueWorktreeForm: View {
     }
 
     private var ready: Bool {
-        chosen != nil && loadedFrom == chosen?.id
+        !model.networkUnavailable && chosen != nil && loadedFrom == chosen?.id
             && NewWorkspaceSheet.plausibleBranch(branch)
             && ((supportsShell && opens == .shell) || !agent.isEmpty)
     }
 
     private func load() async {
-        guard let chosen, let checkout = chosen.checkout, chosen.id != loadedFrom else { return }
+        guard let chosen, let cwd = chosen.cwd, chosen.id != loadedFrom else { return }
         let device = chosen.id
         loadedFrom = nil
         options = nil
@@ -306,7 +338,7 @@ struct IssueWorktreeForm: View {
         problem = nil
         do {
             let loaded = try await model.fleet.newOptions(device)
-            let sources = try await model.fleet.newSources(device, cwd: checkout.cwd)
+            let sources = try await model.fleet.newSources(device, cwd: cwd)
             guard !Task.isCancelled else { return }
             options = loaded
             agent = loaded.agent(preferring: [agent, model.recentAgent, "claude"])?.id ?? ""
@@ -319,43 +351,50 @@ struct IssueWorktreeForm: View {
     }
 
     private func create() {
-        guard let chosen, let checkout = chosen.checkout else { return }
+        guard ready, !creating, let chosen, let cwd = chosen.cwd else { return }
         let device = chosen.id
         let trimmedBranch = branch.trimmingCharacters(in: .whitespaces)
         guard NewWorkspaceSheet.plausibleBranch(trimmedBranch) else { return }
         let opensShell = supportsShell && opens == .shell
         let chatTitle = opensShell ? "Terminal" : options?.agents.first { $0.id == agent }?.name ?? "Chat"
         let name = WorkspaceStart.Picks.bounded("#\(worktrees.target.number) \(title ?? "")".trimmingCharacters(in: .whitespaces))
-        let request = NewWorkspaceRequest(
-            cwd: checkout.cwd,
+        var new = NewWorkspaceRequest(
+            cwd: cwd,
             branch: trimmedBranch,
             agent: agent,
             prompt: opensShell ? "" : prompt.trimmingCharacters(in: .whitespacesAndNewlines),
             start: opensShell ? nil : model.startChoice(for: chatTitle).start,
-            session: checkout.session,
+            session: chosen.session,
             title: name,
             source: nil,
             opens: opensShell ? .shell : nil
         )
+        let target = worktrees.target
+        if options?.issueTasks == true, target.host.name == "github.com" {
+            new.task = .init(repository: target.repository, number: target.number)
+        }
+        let request = new
+        let issue = IssueRoute(host: target.host, owner: target.owner, repo: target.repo, number: target.number, url: issueURL)
+        let background = stayHere
+        let moves = model.navigations
         creating = true
         problem = nil
         Task {
             defer { creating = false }
             do {
+                if try await model.startCreation(request, device: device, tabTitle: chatTitle, moves: moves,
+                                                 issue: issue, stayHere: background) {
+                    done()
+                    return
+                }
                 let created = try await model.fleet.call(device) { client, token in
                     try await client.createWorkspace(request, bearer: token)
                 }
                 done()
-                if request.opens == .shell {
-                    if let pane = created.pane {
-                        model.pendingRoute = .term(PaneKey(device: device, pane: pane), title: name)
-                    }
-                    return
-                }
-                model.recentAgent = request.agent
-                model.opened(created, prompt: request.prompt, start: request.start, device: device, title: chatTitle)
+                model.finishedIssue(issue, created: created, request: request, device: device,
+                                    title: chatTitle, stayHere: background || moves != model.navigations)
             } catch {
-                problem = error.localizedDescription
+                problem = error.localizedDescription + " Check Workspaces before trying again."
             }
         }
     }
