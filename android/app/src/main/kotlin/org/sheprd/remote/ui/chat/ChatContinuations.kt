@@ -24,7 +24,6 @@ import org.sheprd.model.ContinueRequest
 import org.sheprd.model.PaneKey
 import org.sheprd.model.ResponsePoint
 import org.sheprd.model.Transcript
-import org.sheprd.model.WorkspaceKey
 import org.sheprd.remote.data.FleetController
 import org.sheprd.remote.net.RemoteStatusException
 import org.sheprd.remote.ui.design.AgentIcon
@@ -63,12 +62,13 @@ internal fun ResponseActions(
 @Composable
 internal fun ChatContinuations(
     fleet: FleetController,
-    workspace: WorkspaceKey,
-    pane: String? = null,
-    initial: ContinueRequest = ContinueRequest("history", workspace.workspace),
+    destination: ContinuationDestination,
+    onPending: (PendingContinuation?) -> Unit,
     onDismiss: () -> Unit,
     open: (PaneKey, String) -> Unit,
 ) {
+    val (workspace, pane, initial, pending) = destination
+    val uncertain = pending != null
     val scope = rememberCoroutineScope()
     var query by rememberSaveable { mutableStateOf("") }
     var rows by remember { mutableStateOf(emptyList<ContinueReply.Previous>()) }
@@ -82,9 +82,6 @@ internal fun ChatContinuations(
     var name by rememberSaveable { mutableStateOf("") }
     var agent by rememberSaveable { mutableStateOf("") }
     var mode by rememberSaveable { mutableStateOf("context") }
-    var uncertain by rememberSaveable { mutableStateOf(false) }
-    var pendingTicket by rememberSaveable { mutableStateOf<String?>(null) }
-    var resuming by rememberSaveable { mutableStateOf(false) }
     var launched by remember { mutableStateOf<PaneKey?>(null) }
     var refresh by remember { mutableIntStateOf(0) }
 
@@ -132,18 +129,21 @@ internal fun ChatContinuations(
     }
 
     fun launchChat(resume: Boolean = false, check: Boolean = false) {
-        val ticket = (if (check) pendingTicket else plan?.ticket) ?: return
-        pendingTicket = ticket
         if (busy != null) return
-        if (!check) resuming = resume
+        val operation = if (check) {
+            pending ?: return
+        } else {
+            if (pending != null) return
+            PendingContinuation(plan?.ticket ?: return, resume, if (resume) previous?.title ?: "Chat" else name)
+        }
+        onPending(operation)
         busy = "Opening chat…"
         problem = null
-        uncertain = true
         scope.launch {
             try {
-                val status = ContinueRequest("status", ticket = ticket)
-                var result = ask(if (check) status else ContinueRequest("open", ticket = ticket,
-                    mode = if (resuming) "resume" else mode, agent = if (resuming) plan?.agent else agent))
+                val status = operation.status()
+                var result = ask(if (check) status else ContinueRequest("open", ticket = operation.ticket,
+                    mode = if (operation.resume) "resume" else mode, agent = if (operation.resume) plan?.agent else agent))
                 for (step in 1..40) {
                     if (result.state != "opening") break
                     delay(500)
@@ -152,17 +152,18 @@ internal fun ChatContinuations(
                 }
                 val target = result.pane
                 if (target == null) {
-                    uncertain = result.state == "opening"
-                    problem = result.error ?: if (uncertain) "Check status before trying again." else "The request has not started."
+                    val opening = result.state == "opening"
+                    if (!opening) onPending(null)
+                    problem = result.error ?: if (opening) "Check status before trying again." else "The request has not started."
                     if (result.state == "failed") plan = null
                 } else {
                     val key = PaneKey(workspace.device, target)
                     launched = key
-                    if (!resuming) {
+                    if (!operation.resume) {
                         val (client, token) = fleet.sessionFor(workspace.device)
-                        client.renamePane(name, target, token)
+                        client.renamePane(operation.title, target, token)
                     }
-                    go(key, if (resuming) previous?.title ?: "Chat" else name)
+                    go(key, operation.title)
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -195,7 +196,7 @@ internal fun ChatContinuations(
                 problem?.let {
                     Text(it, color = MaterialTheme.colorScheme.error)
                     when {
-                        launched != null -> TextButton(onClick = { launched?.let { key -> go(key, name) } }) { Text("Open chat") }
+                        launched != null -> TextButton(onClick = { launched?.let { key -> go(key, pending?.title ?: name) } }) { Text("Open chat") }
                         expired -> Unit
                         uncertain -> TextButton(onClick = { launchChat(check = true) }) { Text("Check request status") }
                         else -> TextButton(onClick = { refresh++ }) { Text("Try again") }
@@ -271,6 +272,9 @@ internal fun ChatContinuations(
                             Text("Shared files · ${preview.folder}. The original agent may still be editing these files. Nothing rolls back.")
                             Text(if (provider) "Visible excerpt only" else "Preview · About ${text.toByteArray().size / 4} tokens", style = MaterialTheme.typography.titleMedium)
                             Text(text.ifBlank { "No transferable text available." })
+                            if (mode == "status" && preview.latestTruncated) {
+                                Text("This reply was shortened. Only the text shown will be included.")
+                            }
                             if (mode == "context" && preview.omitted > 0) Text("Earlier text was trimmed to fit. Only the text shown will be included.")
                             if (!provider) Text("Text only. No media, tools or hidden notes. Usage may count toward your plan on first send.")
                         }

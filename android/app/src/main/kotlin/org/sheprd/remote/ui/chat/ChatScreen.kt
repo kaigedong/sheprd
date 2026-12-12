@@ -212,7 +212,10 @@ fun ChatScreen(
 
     var promptsOnly by remember { mutableStateOf(false) }
     var hideSessionRibbon by remember { mutableStateOf(false) }
-    var continuation by remember(key) { mutableStateOf<org.sheprd.model.ContinueRequest?>(null) }
+    var continuation by rememberContinuation(key)
+    fun fork(request: org.sheprd.model.ContinueRequest) {
+        workspace?.let { continuation = ContinuationDestination(WorkspaceKey(key.device, it.id), key.pane, request) }
+    }
     var showSessionSheet by remember { mutableStateOf(false) }
     // The agent picked while this chat's agent answered, switched to once that turn ends.
     val nextAgents by fleet.agentPicks.next.collectAsState()
@@ -295,7 +298,7 @@ fun ChatScreen(
     // Sends the composer's text and pictures, or types the text into a read-only chat's terminal.
     fun submit(text: String, uris: List<Uri>, onSent: () -> Unit) {
         if (text.trim() == "/resume" && uris.isEmpty() && transcript?.readOnly == false && workspace != null) {
-            continuation = org.sheprd.model.ContinueRequest("history", workspace.id)
+            continuation = ContinuationDestination(WorkspaceKey(key.device, workspace.id), key.pane)
             onSent()
             return
         }
@@ -647,7 +650,7 @@ fun ChatScreen(
                                     is ChatListItem.Tools -> ToolStepsCard(row.tools)
 
                                     is ChatListItem.MarkdownRow -> ResponseActions(
-                                        row.point, key, transcript, false, { continuation = it },
+                                        row.point, key, transcript, false, ::fork,
                                     ) { MarkdownBlockItem(row.block, openChatLink, ComponentKey(key, row.id), settling = transcript.answering) }
 
                                     is ChatListItem.BubbleRow -> BubbleEffectView(row.effect, row.blocks, openChatLink)
@@ -685,7 +688,7 @@ fun ChatScreen(
                                     }
 
                                     is ChatListItem.TurnFooter -> ResponseActions(
-                                        row.point, key, transcript, true, { continuation = it },
+                                        row.point, key, transcript, true, ::fork,
                                     ) {
                                         Text(
                                             text = row.text,
@@ -925,9 +928,10 @@ fun ChatScreen(
         ScreenEffectOverlay(effect = activeScreenEffect, onFinished = { activeScreenEffect = null })
     }
 
-    continuation?.let { request ->
-        if (workspace != null) ChatContinuations(
-            fleet, WorkspaceKey(key.device, workspace.id), key.pane, request,
+    continuation?.let { destination ->
+        ChatContinuations(
+            fleet, destination,
+            onPending = { continuation = destination.copy(pending = it) },
             onDismiss = { continuation = null },
         ) { target, title -> if (target != key) onOpenRoute(AgentRoute.Chat(target, title)) }
     }
@@ -943,7 +947,7 @@ fun ChatScreen(
             onHistory = workspace?.let { ws ->
                 {
                     showSessionSheet = false
-                    continuation = org.sheprd.model.ContinueRequest("history", ws.id)
+                    continuation = ContinuationDestination(WorkspaceKey(key.device, ws.id), key.pane)
                 }
             },
             onCommand = { cmd -> scope.launch { fleet.sendChatCommand(key, cmd) } },

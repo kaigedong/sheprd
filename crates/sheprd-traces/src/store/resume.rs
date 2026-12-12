@@ -1,14 +1,34 @@
 //! The sessions a chat can continue, read from the index itself rather than
 //! the newest [`MAX_LIMIT`] of every project: one host's sessions under some
 //! folders, or one session by the agent's own id.
-use super::{COLUMNS, MAX_LIMIT, Store, session};
-use crate::{Result, Session};
+use super::{COLUMNS, MAX_LIMIT, Store, event, session};
+use crate::{Event, Result, Session};
 use rusqlite::params_from_iter;
 
 /// The most folders [`Store::sessions_under`] matches at once.
 pub const MAX_FOLDERS: usize = 64;
 
 impl Store {
+    /// The latest conversation messages, oldest first, and whether earlier
+    /// messages were omitted. Tool activity must not displace the last reply.
+    pub fn recent_messages(&self, session_id: &str) -> Result<(Vec<Event>, bool)> {
+        let mut statement = self.connection.prepare_cached(
+            "SELECT seq, at, kind, tool, text FROM events
+             WHERE session_id = ?1 AND kind IN ('user', 'agent')
+             ORDER BY seq DESC LIMIT ?2",
+        )?;
+        let rows =
+            statement.query_map(rusqlite::params![session_id, (MAX_LIMIT + 1) as i64], event)?;
+        let mut messages = Vec::new();
+        for row in rows {
+            messages.extend(row?);
+        }
+        let omitted = messages.len() > MAX_LIMIT;
+        messages.truncate(MAX_LIMIT);
+        messages.reverse();
+        Ok((messages, omitted))
+    }
+
     /// The sessions of `host_id` whose folder is one of `folders` or inside
     /// one, most recently updated first, at most `limit`. Only the first
     /// [`MAX_FOLDERS`] folders count; a folder's trailing separator is

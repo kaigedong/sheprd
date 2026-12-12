@@ -562,6 +562,20 @@ pub(crate) fn session_on(connection: &Connection, session_id: &str) -> Result<Op
         .flatten())
 }
 
+fn event(row: &Row<'_>) -> rusqlite::Result<Option<Event>> {
+    let kind: String = row.get(2)?;
+    let Some(kind) = EventKind::parse(&kind) else {
+        return Ok(None);
+    };
+    Ok(Some(Event {
+        seq: row.get(0)?,
+        at: row.get(1)?,
+        kind,
+        tool: row.get(3)?,
+        text: row.get(4)?,
+    }))
+}
+
 pub(crate) fn events_on(
     connection: &Connection,
     session_id: &str,
@@ -574,19 +588,7 @@ pub(crate) fn events_on(
     )?;
     let rows = statement.query_map(
         params![session_id, from, limit.min(MAX_LIMIT) as i64],
-        |row| {
-            let kind: String = row.get(2)?;
-            let Some(kind) = EventKind::parse(&kind) else {
-                return Ok(None);
-            };
-            Ok(Some(Event {
-                seq: row.get(0)?,
-                at: row.get(1)?,
-                kind,
-                tool: row.get(3)?,
-                text: row.get(4)?,
-            }))
-        },
+        event,
     )?;
     let mut events = Vec::new();
     for row in rows {

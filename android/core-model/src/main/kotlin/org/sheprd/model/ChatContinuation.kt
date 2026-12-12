@@ -44,6 +44,7 @@ data class ContinueReply(
     val ticket: String? = null,
     val text: String = "",
     val latest: String = "",
+    @kotlinx.serialization.SerialName("latest_truncated") val latestTruncated: Boolean = false,
     val omitted: Int = 0,
     val native: Boolean = false,
     @kotlinx.serialization.SerialName("has_parent") val hasParent: Boolean = false,

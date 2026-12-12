@@ -116,7 +116,8 @@ impl Requests {
         }
         let ticket = Uuid::new_v4();
         let reply = json!({"ticket":ticket,"agent":plan.original,"agents":plan.agents,"text":plan.context.text,
-            "native":plan.fork.is_some(),"latest":plan.context.latest,"omitted":plan.context.omitted,
+            "native":plan.fork.is_some(),"latest":plan.context.latest,
+            "latest_truncated":plan.context.latest_truncated,"omitted":plan.context.omitted,
             "folder":plan.folder.file_name().unwrap_or_default().to_string_lossy()});
         all.insert(
             ticket,

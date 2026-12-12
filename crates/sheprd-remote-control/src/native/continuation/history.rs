@@ -95,14 +95,9 @@ pub(super) fn read(
         let Some(cwd) = &session.cwd else { continue };
         if let Some(id) = selected {
             if session.id == id {
-                let events = store
-                    .events(&session.id, 0, sheprd_traces::MAX_LIMIT)
-                    .map_err(|_| failed())?;
+                let (events, omitted) = store.recent_messages(&session.id).map_err(|_| failed())?;
                 let mut ctx = context::indexed(&events);
-                if events.len() == sheprd_traces::MAX_LIMIT {
-                    ctx.text.clear();
-                    ctx.latest.clear();
-                }
+                ctx.omitted += usize::from(omitted);
                 return Ok((rows, Some((session, ctx))));
             }
             continue;

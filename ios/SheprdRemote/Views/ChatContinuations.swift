@@ -33,7 +33,7 @@ struct ContinuationReply: Decodable, Sendable {
     let sessions: [Previous]?
     let links: [Relation]?
     let omitted: Int?
-    let has_parent, native: Bool?
+    let has_parent, native, latest_truncated: Bool?
 }
 
 extension Fleet {
@@ -205,7 +205,10 @@ struct ChatContinuations: View {
             Section(provider ? "Visible excerpt only" : "Preview · About \(text.utf8.count / 4) tokens") {
                 if text.isEmpty { Text("No transferable text available.") }
                 else { Text(verbatim: text).font(.subheadline).textSelection(.enabled) }
-                if !provider && mode == "context" && (plan.omitted ?? 0) > 0 { Text("Earlier text was trimmed to fit. Only the text shown will be included.") }
+                if mode == "status" && plan.latest_truncated == true {
+                    Text("This reply was shortened. Only the text shown will be included.")
+                }
+                if mode == "context" && (plan.omitted ?? 0) > 0 { Text("Earlier text was trimmed to fit. Only the text shown will be included.") }
                 if !provider {
                     Text("Text only. No media, tools or hidden notes. Usage may count toward your plan on first send.").font(.footnote)
                 }

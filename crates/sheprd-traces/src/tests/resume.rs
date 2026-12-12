@@ -90,3 +90,35 @@ fn windows_folders_match_with_either_separator() {
     assert_eq!(under(r"C:\code\app\"), ["child", "forward", "root"]);
     assert_eq!(under("C:/code/app/src"), ["child"]);
 }
+
+#[test]
+fn continuation_keeps_recent_messages_after_a_long_tool_run() {
+    let (_home, store) = indexed();
+    let session = &store.sessions_named(&host().id, "0b5c7d1e").unwrap()[0].id;
+    let db = &store.connection;
+    db.execute("DELETE FROM events WHERE session_id = ?1", [session])
+        .unwrap();
+    let limit = crate::MAX_LIMIT as i64;
+    let insert = |seq: i64, kind: &str| {
+        db.execute(
+            "INSERT INTO events(session_id, seq, kind, text) VALUES (?1, ?2, ?3, 'message')",
+            rusqlite::params![session, seq, kind],
+        )
+        .unwrap();
+    };
+    for seq in 0..limit {
+        insert(seq, "user");
+        insert(limit + seq + 1, "tool_result");
+    }
+    let (messages, omitted) = store.recent_messages(session).unwrap();
+    assert!(!omitted);
+    assert_eq!(messages.len(), crate::MAX_LIMIT);
+    insert(limit, "agent");
+    let (messages, omitted) = store.recent_messages(session).unwrap();
+    assert!(omitted);
+    assert_eq!(messages.len(), crate::MAX_LIMIT);
+    assert_eq!(messages[0].seq, 1);
+    assert_eq!(messages.last().unwrap().seq, limit);
+    assert_eq!(messages.last().unwrap().kind, EventKind::Agent);
+    assert!(store.recent_messages("elsewhere").unwrap().0.is_empty());
+}

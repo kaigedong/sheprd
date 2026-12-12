@@ -117,9 +117,14 @@ fun WorkspaceDetailScreen(
     onOpenChanges: (WorkspaceKey) -> Unit,
     onOpenComputer: (String) -> Unit,
 ) {
-    var history by remember(key) { mutableStateOf(false) }
-    if (history) {
-        org.sheprd.remote.ui.chat.ChatContinuations(fleet, key, onDismiss = { history = false }, open = onOpenChat)
+    var history by org.sheprd.remote.ui.chat.rememberContinuation(key)
+    history?.let { destination ->
+        org.sheprd.remote.ui.chat.ChatContinuations(
+            fleet, destination,
+            onPending = { history = destination.copy(pending = it) },
+            onDismiss = { history = null },
+            open = onOpenChat,
+        )
     }
     // Scope observation strictly to this workspace so unrelated HomeEvent updates across the
     // rest of the fleet never recompose an open workspace detail screen.
@@ -244,7 +249,7 @@ fun WorkspaceDetailScreen(
                             ListItem(
                                 headlineContent = { Text("Agent history") },
                                 leadingContent = { Icon(Icons.Default.History, contentDescription = null) },
-                                modifier = Modifier.clickable { history = true },
+                                modifier = Modifier.clickable { history = org.sheprd.remote.ui.chat.ContinuationDestination(key) },
                             )
                             if (workspace.branch != null) {
                                 ListItem(

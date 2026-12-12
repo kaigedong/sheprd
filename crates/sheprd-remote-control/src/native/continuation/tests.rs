@@ -141,3 +141,21 @@ fn continuation_native_fork_requires_the_current_idle_session() {
         None
     );
 }
+
+#[test]
+fn continuation_marks_only_the_latest_reply_when_shortened() -> Result<(), ApiError> {
+    let agent = |id, text| entry(id, EntryKind::Agent { text });
+    let exact = "🌴".repeat(2000 - "Agent · ".chars().count());
+    let preview = |entries: &[Entry]| context::prefix(entries, EntryId(4), 123);
+    let full = preview(&[agent(1, exact.clone()), done(TurnEnd::Done)])?;
+    assert!(!full.latest_truncated);
+    let long = agent(1, format!("{exact}more"));
+    let shortened = preview(&[long.clone(), done(TurnEnd::Done)])?;
+    assert!(shortened.latest_truncated);
+    assert_eq!(shortened.latest, full.latest);
+    assert!(shortened.text.contains("more"));
+    let next = preview(&[long, agent(2, "short".into()), done(TurnEnd::Done)])?;
+    assert!(!next.latest_truncated);
+    assert_eq!(next.latest, "Agent · short");
+    Ok(())
+}

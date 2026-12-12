@@ -12,6 +12,7 @@ use uuid::Uuid;
 pub(super) struct Context {
     pub text: String,
     pub latest: String,
+    pub latest_truncated: bool,
     pub omitted: usize,
 }
 
@@ -25,7 +26,9 @@ impl Context {
         let cleaned = redact.redact(text);
         let line = format!("{who} · {cleaned}\n\n");
         if agent {
-            self.latest = line.chars().take(2000).collect();
+            let mut chars = line.trim_end().chars();
+            self.latest = chars.by_ref().take(2000).collect();
+            self.latest_truncated = chars.next().is_some();
         }
         // Reserve space for quote markers even for newline-heavy content.
         const LIMIT: usize = (MAX_QUOTE - 512) / 3;
