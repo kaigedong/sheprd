@@ -48,6 +48,13 @@ struct ConversationDestination: Identifiable {
     let id = UUID()
     var point: ResponsePoint?
     var session: String?
+
+    /// A late completion can only dismiss and navigate from its own sheet.
+    func finish(ifPresented current: inout Self?) -> Bool {
+        guard current?.id == id else { return false }
+        current = nil
+        return true
+    }
 }
 
 struct ChatContinuations: View {
@@ -107,6 +114,7 @@ struct ChatContinuations: View {
                             .disabled(busy != nil)
                     } else {
                         Button("Cancel") { dismiss() }
+                            .disabled(uncertain && busy != nil)
                     }
                 }
             }
@@ -305,9 +313,9 @@ struct ConversationSheets: ViewModifier {
             if let workspace {
                 ChatContinuations(workspace: WorkspaceKey(device: key.device, workspace: workspace),
                                   pane: key.pane, selection: request) { target, title, through in
+                    guard request.finish(ifPresented: &selection) else { return }
                     if let through { model.responseJump = (target, through) }
                     if target != key { route = .chat(target, title: title) }
-                    selection = nil
                 }
             } else {
                 ContentUnavailableView("Workspace unavailable", systemImage: "folder.badge.questionmark")

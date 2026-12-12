@@ -10,7 +10,7 @@ struct WorkspaceScreen: View {
     @Environment(\.stackPush) private var stackPush
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let key: WorkspaceKey
-    @State private var history = false
+    @State private var history: ConversationDestination?
     @State private var agents: [AgentChoice] = []
     /// What a tap is starting: an agent's id, or `terminal`.
     @State private var starting: String?
@@ -57,9 +57,9 @@ struct WorkspaceScreen: View {
         let machine = model.fleet.machines.first { $0.id == key.device }
         if let machine, let workspace = machine.home?.workspaces.first(where: { $0.id == key.workspace }) {
             content(machine, workspace)
-                .sheet(isPresented: $history) {
-                    ChatContinuations(workspace: key) { target, title, _ in
-                        history = false
+                .sheet(item: $history) { request in
+                    ChatContinuations(workspace: key, selection: request) { target, title, _ in
+                        guard request.finish(ifPresented: &history) else { return }
                         show(.chat(target, title: title))
                     }
                 }
@@ -102,7 +102,7 @@ struct WorkspaceScreen: View {
                         WorkspaceRowLabel { PullRequestRow(pullRequest: pullRequest) }
                     }.tint(.primary)
                 }
-                Button("Agent history", systemImage: "clock.arrow.circlepath") { history = true }
+                Button("Agent history", systemImage: "clock.arrow.circlepath") { history = ConversationDestination() }
                 if workspace.branch != nil {
                     RouteLink(.changes(key)) {
                         WorkspaceRowLabel(showsDisclosure: opener == nil) {

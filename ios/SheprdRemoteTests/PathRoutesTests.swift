@@ -10,6 +10,20 @@ final class PathRoutesTests: XCTestCase {
     private let workspace = Route.workspace(WorkspaceKey(device: DemoData.studio.device, workspace: "w1"))
     private let chat = Route.chat(PaneKey(device: DemoData.studio.device, pane: "p1"), title: "Claude")
 
+    func testLateContinuationCannotNavigateAfterDismissalOrReplaceANewerSheet() {
+        let old = ConversationDestination()
+        var current: ConversationDestination?
+        XCTAssertFalse(old.finish(ifPresented: &current))
+
+        let next = ConversationDestination()
+        current = next
+        XCTAssertFalse(old.finish(ifPresented: &current))
+        XCTAssertEqual(current?.id, next.id)
+        XCTAssertTrue(next.finish(ifPresented: &current))
+        XCTAssertNil(current)
+        XCTAssertFalse(next.finish(ifPresented: &current))
+    }
+
     func testWorkspacePillGoesBackToTheWorkspaceBelowTheChat() {
         var routes = PathRoutes()
         var path = NavigationPath()
