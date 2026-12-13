@@ -80,7 +80,7 @@ i18n-embed           = { features = ["fluent-system"], version = "0.16" }
 sys-locale           = "0.3"
 unic-langid          = { features = ["macros"], version = "0.9" }
 # Time zone names in automation schedules; the version the lockfile already has.
-jiff                 = "0.2.38"
+jiff                 = "1.1.0"
 # Locates installed font files on Linux, as GPUI's own text system does.
 fontdb               = "0.24"
 foreign-types        = "0.5"
