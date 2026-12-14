@@ -18,7 +18,10 @@ struct SheprdRemoteApp: App {
                 .modifier(AppLock())
                 .modifier(Appearance())
                 .browsesLinks(othersToSystem: true)
-                .onOpenURL { model.open($0) }
+                .onOpenURL { url in
+                    if url.host == "tempo-install" { model.installVerification.receive(url) }
+                    else { model.open(url) }
+                }
                 .onChange(of: model.fleet.signals.waiting, initial: true) { _, _ in
                     // While the app is in front, the badge follows the live
                     // counts; pushes set it otherwise, from the same counts.

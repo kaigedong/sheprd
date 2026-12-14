@@ -332,6 +332,16 @@ network. The relay must serve install links (`--install-links on`); the
 command prints why when none does, and the link's page, which also installs
 it from Safari, when one does. A link works for an hour after it is opened.
 
+**Install requested** means iOS opened the install link. Confirm in the
+system alert and follow the download on your Home Screen. The installer
+uses the bundle ID from the relay and the build from the generated
+`Sheprd-<build>.ipa` or `Tempo-<build>.ipa` filename. Keep those names intact.
+Reopen a Sheprd link to compare with this app's running build. For Tempo,
+tap **Open Tempo** and then **Verify in Sheprd**. A single-use, five-minute
+request matches the reply to the local check. **Installation verified**
+requires the same version and build. This is a convenience check, not
+cryptographic attestation. Check other apps manually.
+
 - **Interactive Mac session:** with no headless signing files present,
   `ios/tools/ota.sh` uses the Mac's login keychain and Xcode's signed-in
   account (no App Store Connect key or YubiKey).

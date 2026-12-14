@@ -59,7 +59,7 @@ struct SharedFileViewer: View {
                     ProgressView("Downloading file…")
                 }
             }
-            .navigationTitle(file.filename)
+            .navigationTitle(file.isApp ? "Install App" : file.filename)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }
