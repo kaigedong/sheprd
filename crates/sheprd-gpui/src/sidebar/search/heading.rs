@@ -1,15 +1,11 @@
-//! The list's heading, which is also its search field. At rest it reads as
-//! the heading, its label standing in the field's place with a magnifier at
-//! the edge. Focused or holding a query, it shows what it searches. Its frame
-//! is a row's highlight, with the same inset and padding, so the label, the
-//! query, and the rows under it all start at the same x.
+//! The Spaces search field and the Devices tree's searchable heading.
 
 use crate::{
     SheprdWindow,
     config::corners,
     i18n::fl,
     search_input::SearchInput,
-    sidebar::{layout::SidebarLook, line_height, scaled},
+    sidebar::{layout::SidebarLook, line_height, scaled, search::style::SearchStyle},
 };
 use gpui::{prelude::*, *};
 
@@ -28,13 +24,6 @@ impl Heading {
         match self {
             Self::Spaces => "spaces",
             Self::DeviceTree => "devices",
-        }
-    }
-
-    fn label(self) -> String {
-        match self {
-            Self::Spaces => fl!("sidebar-header-spaces"),
-            Self::DeviceTree => fl!("sidebar-header-devices"),
         }
     }
 
@@ -90,32 +79,53 @@ impl SheprdWindow {
             let input = input.read(cx);
             (input.focus.clone(), !input.text().is_empty())
         };
-        let open = typed || focus.is_focused(window);
+        let focused = focus.is_focused(window);
+        let open = typed || focused;
+        let style = (heading == Heading::Spaces).then(|| SearchStyle::current(cx));
+        let name = heading.name();
         let placeholder = if open {
             heading.placeholder()
+        } else if style.is_some() {
+            name.clone()
         } else {
-            look.header_label(&heading.label())
+            look.header_label(&fl!("sidebar-header-devices"))
         };
-        input.update(cx, |input, cx| {
-            input.set_label(&heading.name(), cx);
+        let appearance = style.map(|style| style.appearance(theme, focused));
+        let height = input.update(cx, |input, cx| {
+            input.set_label(&name, cx);
             input.set_placeholder(&placeholder, cx);
+            if let (Some(style), Some(appearance)) = (style, &appearance) {
+                let mut face = self.config.ui.clone();
+                face.size = face.size.max(font.size);
+                let height = style.height().max((face.line_height() + 6.).ceil());
+                input.set_appearance(face, appearance.clone(), cx);
+                height
+            } else {
+                line_height(font) + 2. * look.density.header_padding()
+            }
         });
-        // The heading's glyphs grow with its text. Its padding does not, so
-        // the clear button grows only as far as the field's border, which
-        // its hover fill would otherwise cross in the tighter densities.
-        let icon = scaled(font, 12.);
-        let height = line_height(font) + 2. * look.density.header_padding();
+        let ink = appearance.as_ref().unwrap_or(theme).muted;
+        let icon = scaled(font, if style.is_some() { 15. } else { 12. });
         let clear = scaled(font, 20.).min(height - 2.);
+        let leading = match style {
+            Some(SearchStyle::Windows) => false,
+            Some(_) => true,
+            None => open,
+        };
+        let round_clear = matches!(style, Some(SearchStyle::Mac | SearchStyle::Adwaita));
         let magnifier = || {
             svg()
                 .path("icons/search.svg")
+                .debug_selector(|| "sidebar-search-icon".into())
                 .size(px(icon))
                 .flex_none()
-                .text_color(rgb(theme.muted))
+                .text_color(rgb(ink))
         };
-        // The frame's border sits inside the inset, so the padding gives up
-        // its pixel and text lands where the rows' does.
-        let padding = (look.density.padding() - 1.).max(0.);
+        let padding = if style.is_some() {
+            8.
+        } else {
+            (look.density.padding() - 1.).max(0.)
+        };
         let field = div()
             .id(heading.selector())
             .debug_selector(|| heading.selector().into())
@@ -134,7 +144,7 @@ impl SheprdWindow {
                 Heading::Spaces => this.sidebar_search_key(event, window, cx),
                 Heading::DeviceTree => this.device_tree_key(event, window, cx),
             }))
-            .when(open, |field| field.child(magnifier()))
+            .when(leading, |field| field.child(magnifier()))
             .child(
                 div()
                     .debug_selector(move || format!("header-label-{}", heading.key()))
@@ -142,7 +152,6 @@ impl SheprdWindow {
                     .min_w_0()
                     .child(input),
             )
-            .when(!open, |field| field.child(magnifier()))
             .when(typed, |field| {
                 field.child(
                     div()
@@ -162,62 +171,47 @@ impl SheprdWindow {
                             this.clear_heading_search(heading, window, cx);
                         }))
                         .child(
-                            svg()
-                                .path("icons/close.svg")
-                                .size(px(icon))
-                                .text_color(rgb(theme.muted)),
+                            div()
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .when(round_clear, |d| {
+                                    d.size(px(icon)).rounded_full().bg(rgb(ink))
+                                })
+                                .child(
+                                    svg()
+                                        .path("icons/close.svg")
+                                        .size(px(if round_clear { icon * 0.72 } else { icon }))
+                                        .text_color(rgb(if round_clear {
+                                            theme.text_on(ink)
+                                        } else {
+                                            ink
+                                        })),
+                                ),
                         ),
                 )
-            });
-        let (foreground, surface) = (theme.foreground, theme.surface);
-        // Merged worktrees on the selected device: a broom that removes them
-        // all after one confirmation, beside the closed heading.
-        let sweep = (heading == Heading::Spaces && !open && !self.merged_worktrees().is_empty())
-            .then(|| {
-                div()
-                    .id("sidebar-merged-sweep")
-                    .debug_selector(|| "sidebar-merged-sweep".into())
-                    .role(Role::Button)
-                    .aria_label(fl!("merged-sweep-button"))
-                    .tooltip(move |_, cx| {
-                        cx.new(|_| crate::menu::SettingsHint {
-                            text: fl!("merged-sweep-button").into(),
-                            foreground,
-                            surface,
-                        })
-                        .into()
-                    })
-                    .flex_none()
-                    .size(px(clear))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .rounded(px(corners::SMALL))
-                    .cursor_pointer()
-                    .hover(|style| style.bg(rgb(theme.active)))
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        cx.stop_propagation();
-                        this.open_merged_sweep(window, cx);
-                    }))
-                    .child(
-                        svg()
-                            .path("icons/sparkles.svg")
-                            .size(px(icon))
-                            .text_color(rgb(theme.muted)),
-                    )
-            });
+            })
+            .when(!leading, |field| field.child(magnifier()));
+        let (field, inset, gap) = match (style, appearance) {
+            (Some(style), Some(appearance)) => (
+                style.frame(field, &appearance, focused, look.mark),
+                look.inset().max(8.),
+                // Keep the same row budget across desktops. Taller native
+                // fields use the space reserved for the Mac focus ring.
+                (36. - style.height()) / 2.,
+            ),
+            _ => (look.field_frame(field, open, theme), look.inset(), 0.),
+        };
         Some(
             div()
                 .debug_selector(move || format!("header-{}", heading.key()))
                 .flex_none()
-                .h(px(height))
-                .px(px(look.inset()))
+                .h(px(height + 2. * gap))
+                .py(px(gap))
+                .px(px(inset))
                 .flex()
                 .items_center()
-                .gap(px(look.density.gap()))
-                .child(look.field_frame(field, open, theme))
-                .children(sweep),
+                .child(field),
         )
     }
 

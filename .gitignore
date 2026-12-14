@@ -33,6 +33,7 @@ __pycache__/
 
 # sheprd.org/docs, built at deploy time by website/tools/docs.py.
 /website/site/docs/
+/website/tools/node_modules/
 /website/site/ios-changelog.json
 /website/site/android-changelog.json
 /website/site/ios-changelog.json.signed

@@ -123,6 +123,7 @@ pub(super) fn home() -> Home {
     });
     let summary = Summary {
         epoch: None,
+        thread_id: None,
         inbox: None,
         connected: true,
         standing: sheprd_chat_protocol::Standing::Asking,
@@ -163,6 +164,7 @@ pub(super) fn home() -> Home {
             cwd: "/work-spaces-tab".into(),
             branch: "worktree/spaces-tab".into(),
         }],
+        recap_seen: None,
         absent: Vec::new(),
     };
     let mut home = Home::project(Sources {
@@ -414,7 +416,9 @@ fn every_fixture_reads_back_as_what_wrote_it() {
 
 #[test]
 fn chat_credit_matches_the_mobile_fixture() {
-    use sheprd_traces::credit::chat::{Basis, ChatCredit, Need, Spent, Suggestion};
+    use sheprd_traces::credit::chat::{
+        Basis, ChatCredit, Need, Pace, PaceWindow, Spent, Suggestion,
+    };
     let credit = ChatCredit {
         family: "claude-opus-5-5".into(),
         prompt: Some("1.1%".into()),
@@ -446,6 +450,14 @@ fn chat_credit_matches_the_mobile_fixture() {
             choice: "sonnet".into(),
             name: "Sonnet".into(),
             factor: "~0.4×".into(),
+        }),
+        pace: Some(Pace {
+            rate: "1.5×".into(),
+            ratio: 1.5,
+            window: PaceWindow::Weekly,
+            runs_out: Some("1d 4h".into()),
+            resets_in: "3d 12h".into(),
+            exhausted: false,
         }),
     };
     check("chat_credit", &credit);

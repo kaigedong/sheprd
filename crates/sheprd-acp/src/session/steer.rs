@@ -208,6 +208,11 @@ impl<R: FnMut(Update)> Session<R> {
         // returned to the queue. Never advertise an edit for those bytes.
         next.edit_token = None;
         if self.steers_now() {
+            // Commands need a new turn. Reject a steer without interrupting
+            // this turn or taking the command out of the queue.
+            if self.runs_command(&next.text) {
+                return Err(Rejection::NotReady);
+            }
             let origin = self.queued_origin(&next);
             next.steered = self.steer(id, &next.text, &next.attachments, origin);
         }

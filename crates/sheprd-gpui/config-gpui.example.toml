@@ -175,8 +175,8 @@ scrollbar_width = 6
 # Always fits the hover thumb plus its 2 px inset. Excludes terminal panes.
 scrollbar_grab_width = 16
 # Linux only: draw minimize, maximize, and close buttons at the right end of the
-# menu bar. When true the window needs no title bar from the window manager;
-# disable server-side decorations in your compositor or window manager settings.
+# menu bar. Defaults to false on Omarchy, which adds its own controls to
+# floating windows, and true elsewhere on Linux.
 # On Wayland without server-side decorations (GNOME), buttons are always shown
 # regardless of this setting.
 # show_window_controls = true
@@ -255,7 +255,7 @@ herdr_2_scrollback = 10000
 # Settings > Indicators: the focused agent's perimeter light in Moonframe.
 [edge_light]
 # Draw the perimeter light, interaction cues included.
-enabled = true
+enabled = false
 # Follow the agent status, or use a fixed sRGB color such as "#32D5FF".
 color = "auto"
 # Stroke width in logical pixels (1–12) and trail length in percent of the perimeter (5–50).
@@ -308,11 +308,14 @@ project_roots = []
 # The position also places the note saying why New Worktree opened no dialog.
 # position = "bottom-center"
 
-# How loud this app plays agent sounds (done and request), as a percentage of
-# the sound file's own level, inclusive 0..100. Herdr's [ui.sound] chooses
-# whether and which sounds play; it has no volume, so this is this app's own.
-# Also under Settings > Notifications > Volume.
+# Settings > Sound. These preferences apply only to Sheprd.
 # [sound]
+# Play agent sounds and chat cues automatically. Explicit previews still work.
+# enabled = true
+# Notification theme: classic (Herdr MP3s or original chimes), orc (Warcraft-style
+# foreman), duck (rubber duck), or arcade (8-bit).
+# theme = "classic"
+# How loud this app plays agent sounds and previews, from 0 (silent) to 100.
 # volume = 50
 
 # What a pane's terminal bell (BEL) does. Herdr has no bell setting of its own:

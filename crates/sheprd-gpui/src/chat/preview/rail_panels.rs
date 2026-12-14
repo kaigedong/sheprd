@@ -275,6 +275,7 @@ pub(super) fn apply(transcript: &mut Transcript, case: &str) {
 
 fn apply_worktree(transcript: &mut Transcript) {
     transcript.session = Some(SessionInfo {
+        restored_entries: Default::default(),
         can_steer: false,
         continued: None,
         cwd: Some("/work/sheprd".into()), // i18n: data

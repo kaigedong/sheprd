@@ -20,27 +20,8 @@ suggestions-starting = Starting { $agent }…
 suggestions-no-agent = No agent can start a chat on this device
 suggestions-panel-no-bar = { $panel } shows in the activity bar; turn it on in Settings > Sidebar, or leave zen mode
 suggestions-panel-hidden = { $panel } is turned off; turn it on in Settings > Sidebar
-suggestions-welcome-title = Welcome back
-suggestions-welcome-away = { $hours ->
-    [one] You were away for an hour.
-   *[other] You were away for { $hours } hours.
-} { $count ->
-    [one] One thing looks worth a look.
-   *[other] { $count } things look worth a look.
-}
-suggestions-welcome-waiting = { $count ->
-    [one] One suggestion is waiting.
-   *[other] { $count } suggestions are waiting.
-}
-suggestions-welcome-more = { $count ->
-    [one] One more waits in the status bar.
-   *[other] { $count } more wait in the status bar.
-}
-suggestions-welcome-kept = Closing keeps them in the status bar.
-suggestions-welcome-kept-hidden = Closing keeps them for the next time you come back.
-suggestions-not-now = Not now
 suggestions-chip = { $count ->
-    [one] One suggestion
-   *[other] { $count } suggestions
+    [one] One suggestion waiting for you
+   *[other] { $count } suggestions waiting for you
 }
 suggestions-list-title = Suggestions

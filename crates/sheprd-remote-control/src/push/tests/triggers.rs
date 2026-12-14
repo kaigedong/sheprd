@@ -89,17 +89,37 @@ fn a_permission_is_an_urgent_question() {
     assert_eq!(generic.kind, Kind::Question);
     assert_eq!(generic.urgency, Urgency::High);
     assert!(!generic.clear);
-    assert_eq!(generic.title, "Claude needs an answer");
-    assert_eq!(generic.body, "");
-    assert_eq!(generic.subtitle, "herdr-gpui \u{b7} remote plan");
+    assert_eq!(generic.title, "herdr-gpui");
+    assert_eq!(generic.body, "Needs an answer");
+    assert!(generic.subtitle.is_empty());
     assert_eq!(generic.tag, "chat-w1-p3");
     let generic_permission = generic.permission.as_ref().unwrap();
     assert_eq!(generic_permission.title, "");
     assert_eq!(generic_permission.question, None);
 
     let excerpt = decide(&CHAT, &before, &change, Privacy::Excerpt).unwrap();
-    assert_eq!(excerpt.body, "Run rm -rf target");
+    assert_eq!(excerpt.title, "Run rm -rf target");
+    assert_eq!(excerpt.body, "herdr-gpui · Needs an answer");
     assert_eq!(excerpt.permission, Some(asked));
+}
+
+#[test]
+fn approvals_show_the_request_and_omit_the_generated_workspace() {
+    let chat = Chat {
+        workspace: "green-forest-f65b",
+        ..CHAT
+    };
+    let before = Transcript::new("Claude");
+    let change = Change::PermissionAsked {
+        permission: permission(7, "Publish version 2.4?"),
+    };
+    let alert = decide(&chat, &before, &change, Privacy::Excerpt).unwrap();
+    assert_eq!(alert.title, "Publish version 2.4?");
+    assert_eq!(alert.body, "Needs approval");
+    assert!(alert.subtitle.is_empty());
+    let private = decide(&chat, &before, &change, Privacy::Generic).unwrap();
+    assert_eq!(private.title, "Needs approval");
+    assert!(private.body.is_empty() && private.subtitle.is_empty());
 }
 
 #[test]
@@ -136,13 +156,14 @@ fn a_finished_turn_reports_its_summary() {
     let generic = decide(&CHAT, &before, &turn(TurnEnd::Done), Privacy::Generic).unwrap();
     assert_eq!(generic.kind, Kind::TurnEnded);
     assert_eq!(generic.urgency, Urgency::Normal);
-    assert_eq!(generic.title, "Claude finished");
-    assert_eq!(generic.body, "Worked 12s");
-    assert_eq!(generic.subtitle, "herdr-gpui \u{b7} remote plan");
+    assert_eq!(generic.title, "herdr-gpui");
+    assert_eq!(generic.body, "Done");
+    assert!(generic.subtitle.is_empty());
     assert!(!generic.body.contains("tests"));
 
     let excerpt = decide(&CHAT, &before, &turn(TurnEnd::Done), Privacy::Excerpt).unwrap();
-    assert_eq!(excerpt.body, "All tests pass.\nWorked 12s");
+    assert_eq!(excerpt.title, "All tests pass.");
+    assert_eq!(excerpt.body, "herdr-gpui · Done");
 }
 
 #[test]
@@ -166,10 +187,10 @@ fn an_error_notice_is_an_error() {
     });
     let generic = decide(&CHAT, &before, &change, Privacy::Generic).unwrap();
     assert_eq!(generic.kind, Kind::Error);
-    assert_eq!(generic.title, "Claude hit an error");
+    assert_eq!(generic.body, "Failed");
     assert!(!generic.body.contains("Rate"));
     let excerpt = decide(&CHAT, &before, &change, Privacy::Excerpt).unwrap();
-    assert_eq!(excerpt.body, "Rate limited by the API");
+    assert_eq!(excerpt.title, "Rate limited by the API");
 
     let warning = push(EntryKind::Notice {
         answers: Vec::new(),
@@ -204,7 +225,7 @@ fn failing_or_quitting_while_asking_is_an_error() {
 
     before.permissions.push(permission(1, "Edit"));
     let stopped = decide(&CHAT, &before, &exited, Privacy::Generic).unwrap();
-    assert_eq!(stopped.title, "Claude stopped while asking");
+    assert_eq!(stopped.body, "Stopped while asking");
 }
 
 #[test]
@@ -284,13 +305,11 @@ fn messages_link_to_the_chat() {
 }
 
 #[test]
-fn the_web_message_shows_the_place_above_the_body() {
+fn a_bare_done_uses_the_task_and_the_web_message_has_the_same_status() {
     let before = transcript_with_answer("Done.");
     let ended = decide(&CHAT, &before, &turn(TurnEnd::Done), Privacy::Excerpt).unwrap();
-    assert_eq!(
-        ended.message(0).body,
-        "herdr-gpui \u{b7} remote plan\nDone.\nWorked 12s"
-    );
+    assert_eq!(ended.message(0).title, "remote plan");
+    assert_eq!(ended.message(0).body, "herdr-gpui · Done");
 }
 
 #[test]
@@ -299,13 +318,30 @@ fn a_reply_leads_with_the_sentence_set_larger() {
         "I checked the branch. :big[All 214 tests pass] on main. Next: docs.",
     );
     let ended = decide(&CHAT, &before, &turn(TurnEnd::Done), Privacy::Excerpt).unwrap();
-    assert!(
-        ended
-            .body
-            .starts_with("All 214 tests pass on main. I checked the branch. Next: docs.\n"),
-        "{}",
-        ended.body
-    );
+    assert_eq!(ended.title, "All 214 tests pass on main.");
+}
+
+#[test]
+fn generated_names_and_elapsed_time_stay_out_of_every_turn_status() {
+    let chat = Chat {
+        workspace: "worktree-green-forest-f65b",
+        ..CHAT
+    };
+    let before = transcript_with_answer("**Build signing key missing**. More details.");
+    for (end, status) in [
+        (TurnEnd::Failed, "Failed"),
+        (TurnEnd::Refused, "Refused"),
+        (TurnEnd::Limit, "Limit reached"),
+        (TurnEnd::Other, "Stopped"),
+    ] {
+        let alert = decide(&chat, &before, &turn(end), Privacy::Excerpt).unwrap();
+        assert_eq!(alert.title, "Build signing key missing.");
+        assert_eq!(alert.body, status);
+        assert!(alert.subtitle.is_empty());
+        let private = decide(&chat, &before, &turn(end), Privacy::Generic).unwrap();
+        assert_eq!(private.title, status);
+        assert!(private.body.is_empty() && private.subtitle.is_empty());
+    }
 }
 
 #[test]
@@ -345,7 +381,7 @@ fn a_suggested_shortcut_becomes_its_text_or_goes() {
             "shortcut:long".into(),
             "shortcut:gone".into(),
         ],
-        ..Notification::new(&CHAT, Kind::TurnEnded, "done".into(), String::new())
+        ..Notification::outcome(&CHAT, Kind::TurnEnded, "Tests passed", "Done")
     }
     .with_shortcuts(&shortcuts);
     assert_eq!(alert.next, ["Commit and open a PR", "Run it"]);

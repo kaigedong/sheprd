@@ -177,7 +177,8 @@ fn a_stopped_turn_offers_to_continue_in_case_it_was_a_stray_click() {
 }
 
 mod window {
-    use super::super::{
+    use crate::chat::tests::{
+        next_steps::{TextShortcut, handed_over, ship},
         overlay::{attach_with, open, poll},
         *,
     };
@@ -225,7 +226,7 @@ mod window {
         let program = Program::new();
         let mut transcript = Transcript::new("Claude");
         transcript.status = Status::Idle;
-        transcript.entries = vec![super::handed_over(1, 2)];
+        transcript.entries = vec![handed_over(1, 2)];
         let snapshot = ServerMessage::Snapshot {
             cursor: cursor(1, 0),
             transcript: Box::new(transcript),
@@ -257,10 +258,10 @@ mod window {
     #[gpui::test]
     fn a_shortcut_chip_sends_its_text_and_counts_a_use(cx: &mut TestAppContext) {
         // Another shortcut used once leads until this click's use counts.
-        let mut list = super::ship();
+        let mut list = ship();
         list.shortcuts.insert(
             0,
-            super::TextShortcut {
+            TextShortcut {
                 id: "carry-on".into(),
                 title: "Carry on".into(),
                 text: "Please continue".into(),
@@ -273,7 +274,7 @@ mod window {
         let program = Program::new();
         let mut transcript = Transcript::new("Claude");
         transcript.status = Status::Idle;
-        transcript.entries = vec![agent(1, "Done.\n::next shortcut:ship")];
+        transcript.entries = vec![agent(1, "Done.\n::next shortcut:ship\n::next Ship it")];
         let mut stream = attach_with(
             &view,
             &program,
@@ -284,8 +285,12 @@ mod window {
             cx,
         );
         poll(&view, &program, cx);
-        let chip = cx.debug_bounds("chat-next-0").expect("the shortcut's chip");
-        cx.simulate_click(chip.center(), Modifiers::default());
+        let icon = cx
+            .debug_bounds("chat-next-shortcut-0")
+            .expect("shortcut icon");
+        assert!(cx.debug_bounds("chat-next-1").is_some());
+        assert!(cx.debug_bounds("chat-next-shortcut-1").is_none());
+        cx.simulate_click(icon.center(), Modifiers::default());
         match read(&mut stream) {
             Some(ClientMessage::Command {
                 command: Command::Prompt { text, origin, .. },

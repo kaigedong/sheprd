@@ -7,7 +7,11 @@ pub use finished::{
     AgentStatus, CloseFinishedSummary, ClosedTab, MAX_CLOSE_FINISHED_IDS, PaneLifecycle,
     SkipReason, SkippedTab, TabCloseEligibility, TabPaneInfo,
 };
-pub use machine::{AgentCapabilities, GuestArch, GuestOs, MachineCapabilities};
+pub use machine::{GuestArch, GuestOs, MachineCapabilities};
+pub use sheprd_machine_protocol::{
+    AgentCapabilities, MACHINE_TYPE_GAP_MS, MACHINE_TYPE_SECONDS, MAX_MACHINE_TYPE_CHARS,
+    MachineButton, MachineModifier,
+};
 
 use super::cloud::ExecInfo;
 use serde::{Deserialize, Serialize};
@@ -17,14 +21,6 @@ pub const PAGE_WAIT_SECONDS: u64 = 15;
 /// How long the window may take to switch to the caller's workspace before
 /// opening a tab there.
 pub const ARRIVE_WAIT_SECONDS: u64 = 5;
-/// The most text `machine type` posts at once.
-pub const MAX_MACHINE_TYPE_CHARS: usize = 4096;
-/// The pause Sheprd Agent takes after each character it types, so apps see
-/// them in order.
-pub const MACHINE_TYPE_GAP_MS: u64 = 8;
-/// How long the longest `machine type` takes in the guest.
-pub const MACHINE_TYPE_SECONDS: u64 =
-    (MAX_MACHINE_TYPE_CHARS as u64 * MACHINE_TYPE_GAP_MS).div_ceil(1000);
 /// How long Sheprd Agent inside a virtual Mac may take to take a picture or
 /// post input. Input waits for any typing already under way, as the agent
 /// posts one request's input at a time.
@@ -338,42 +334,6 @@ impl TabOp {
             | Self::MachineSuspend { .. }
             | Self::Zoom { .. } => 0,
         }
-    }
-}
-
-/// Which mouse button a click in a virtual Mac presses.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum MachineButton {
-    #[default]
-    Left,
-    Right,
-}
-
-/// A key held while `machine key` presses another.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum MachineModifier {
-    // keep-sorted start
-    Cmd,
-    Control,
-    Fn,
-    Option,
-    Shift,
-    // keep-sorted end
-}
-
-impl MachineModifier {
-    /// The modifier as a key combination spells it: `cmd` in `cmd+q`.
-    pub fn parse(name: &str) -> Option<Self> {
-        Some(match name {
-            "cmd" | "command" => Self::Cmd,
-            "control" | "ctrl" => Self::Control,
-            "fn" => Self::Fn,
-            "option" | "alt" | "opt" => Self::Option,
-            "shift" => Self::Shift,
-            _ => return None,
-        })
     }
 }
 

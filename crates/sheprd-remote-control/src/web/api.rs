@@ -678,6 +678,8 @@ pub(super) async fn start_chat(
 pub(super) struct ActivityMode {
     #[serde(default)]
     single: bool,
+    #[serde(default)]
+    pr_ready: bool,
     epoch: Option<uuid::Uuid>,
 }
 
@@ -704,6 +706,7 @@ pub(super) async fn register_apns(
         );
         stored.apply(update);
         stored.single_activity = mode.single;
+        stored.pr_ready = mode.pr_ready;
         stored.activity_epoch = mode.epoch;
         let value = stored
             .to_stored()

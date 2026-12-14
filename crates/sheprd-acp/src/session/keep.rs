@@ -656,6 +656,16 @@ impl<R: FnMut(Update)> Session<R> {
         self.thread_changed();
     }
 
+    /// Called after keep_opened flushes the last entries of the replay.
+    pub(super) fn restored_entries(&self) -> BTreeMap<EntryId, EntryId> {
+        self.keep
+            .iter()
+            .flat_map(|keep| &keep.recovered)
+            .filter(|(display, saved)| **display != saved.id)
+            .map(|(display, saved)| (saved.id, *display))
+            .collect()
+    }
+
     /// The session continued or opened: entries from now on are new.
     pub(super) fn keep_opened(&mut self, session: &str) {
         self.keep_entries();

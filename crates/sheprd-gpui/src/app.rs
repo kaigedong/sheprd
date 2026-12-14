@@ -239,6 +239,9 @@ pub(crate) fn install_services(personal: bool, cx: &mut App) {
     crate::endpoint::watch_network();
     #[cfg(any(target_os = "macos", target_os = "linux", windows))]
     crate::app_badge::install(cx);
+    // A Dock quit can arrive before any virtual machine has started.
+    #[cfg(target_os = "macos")]
+    crate::machine::install_quit(cx);
     cx.on_action(|_: &Quit, cx| crate::machine::request_quit(cx));
     cx.on_action(|_: &Hide, cx| cx.hide());
     cx.on_action(|_: &HideOthers, cx| cx.hide_other_apps());
@@ -408,9 +411,13 @@ pub(crate) fn run() -> std::process::ExitCode {
     // the app's own.
     #[cfg(feature = "moonframe")]
     if crate::luau_window::wanted(&args, crate::luau_window::chosen) {
+        if let Some(exit) = crate::instance::relaunch_for_moonframe(&args) {
+            return exit;
+        }
         // Windows reopens it after an update or a restart, as the app's
-        // own window; a `--check` of the layout is no launch.
-        if args.is_empty() {
+        // own window; a `--check` of the layout and a second app beside
+        // the running one are no such launch.
+        if args.is_empty() && !crate::instance::relaunched() {
             crate::restart_manager::register();
         }
         #[cfg(target_os = "macos")]

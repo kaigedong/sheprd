@@ -117,8 +117,8 @@ impl super::Chats {
                 continue;
             }
             pane.prepared.visuals.clear();
-            // The library's pictures are read again when next opened.
-            if let Some(viewer) = pane.viewer.take_if(|viewer| viewer.is_shared()) {
+            // Pictures outside the transcript are read again when next opened.
+            if let Some(viewer) = pane.viewer.take_if(|viewer| viewer.owns_picture()) {
                 let (textures, thumbs) = viewer.into_released();
                 pane.prepared.visuals.release(textures);
                 self.released.thumbs.extend(thumbs);

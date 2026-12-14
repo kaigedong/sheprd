@@ -2,7 +2,8 @@
 //! and the host chosen. The ranking follows the samples only until they
 //! settle, so the tiles do not reshuffle under the pointer.
 
-use super::{Candidate, Destination, Sandbox, rank, spread};
+use crate::dispatch::{Candidate, Destination, Sandbox, rank, spread};
+use crate::endpoint::LOCAL;
 use std::time::{Duration, Instant};
 
 /// Hosts shown as tiles; the rest are listed behind the "Other" field.
@@ -32,6 +33,8 @@ pub(crate) struct Picker {
     opened: Instant,
     /// The dialog's choice, an endpoint ID. Starts on the current host.
     chosen: String,
+    /// A new worktree keeps Local visible regardless of spare CPU.
+    local_first: bool,
     /// The host list open below a field or lane, if any.
     open: Option<Slot>,
     /// Providers that can make a new machine for the dialog.
@@ -49,6 +52,7 @@ impl Picker {
             frozen: Vec::new(),
             opened: now,
             chosen: current.to_owned(),
+            local_first: false,
             open: None,
             sandboxes: Vec::new(),
             sandbox: None,
@@ -140,9 +144,35 @@ impl Picker {
         self.order.iter().filter_map(|id| self.get(id))
     }
 
-    /// The tiles: the best online hosts.
+    /// Apply the default only on opening. Refreshes must respect a manual pick.
+    pub(crate) fn prefer_local(&mut self) {
+        self.local_first = true;
+        self.choose(LOCAL);
+    }
+
+    /// Keep the ranking intact for suggestions and fan-out. In the worktree
+    /// form reserve the first row for Local and keep a pick from More visible.
     pub(crate) fn best(&self) -> impl Iterator<Item = &Candidate> {
-        self.ranked().filter(|c| c.online).take(BEST)
+        let mut rows = Vec::with_capacity(BEST);
+        if self.local_first
+            && let Some(local) = self.online(LOCAL)
+        {
+            rows.push(local);
+        }
+        rows.extend(
+            self.ranked()
+                .filter(|c| c.online && !(self.local_first && c.endpoint_id == LOCAL))
+                .take(BEST - rows.len()),
+        );
+        if self.local_first
+            && let Some(picked) = self.picked()
+            && picked.online
+            && !rows.contains(&picked)
+        {
+            rows.pop();
+            rows.push(picked);
+        }
+        rows.into_iter()
     }
 
     /// Every host that is not a tile, offline ones last.

@@ -1,0 +1,9 @@
+settings-suggestions-section = 제안
+settings-suggestions-enabled = 다음에 할 일 제안
+settings-suggestions-enabled-description = 돌아오면 환영 카드를 보여 주고, 제안이 기다리는 동안 상태 표시줄에 칩을 보여 줍니다.
+settings-suggestions-away = 자리를 비운 뒤
+settings-suggestions-away-description = 몇 시간 자리를 비웠다가 돌아오면, 내가 처리할 일을 알려 줄 에이전트를 제안합니다. [suggestions] away_hours(기본값 4)와 away_prompt로 바꿉니다.
+settings-suggestions-usage = 사용량 급증
+settings-suggestions-usage-description = 오늘 토큰이 평소 하루의 두 배에 닿으면 사용량을 제안합니다. [suggestions] usage_ratio로 배수를 바꿉니다.
+settings-suggestions-commands = 스크립트와 에이전트에서
+settings-suggestions-commands-description = 스크립트와 에이전트가 sheprd suggest add로 더한 제안을 보여 줍니다.

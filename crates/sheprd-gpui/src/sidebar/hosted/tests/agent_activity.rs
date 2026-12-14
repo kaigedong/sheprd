@@ -56,6 +56,7 @@ fn hosted_agents_surface_live_chat_title_and_activity_and_invalidate_stamp_selec
         let mut transcript = Transcript::new("Antigravity");
         transcript.status = Status::Working;
         transcript.session = Some(SessionInfo {
+            restored_entries: Default::default(),
             can_steer: false,
             continued: None,
             cwd: None,
@@ -175,6 +176,7 @@ fn hosted_agents_surface_live_chat_title_and_activity_and_invalidate_stamp_selec
                 },
                 change: Change::Session {
                     session: Some(SessionInfo {
+                        restored_entries: Default::default(),
                         can_steer: false,
                         continued: None,
                         cwd: None,

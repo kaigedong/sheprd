@@ -37,7 +37,7 @@ fn https_url() -> Value {
     })
 }
 
-fn pull_request_url() -> Value {
+pub(super) fn pull_request_url() -> Value {
     json!({
         "type": "string",
         "pattern": "^https://github\\.com/[^/]+/[^/]+/pull/[0-9]+$",

@@ -13,7 +13,7 @@ use sheprd_chat_protocol::{
     Choice, Command, ConfigOption, OptionCategory, OptionKind, OptionValue, Status, Transcript,
 };
 use sheprd_traces::credit::{
-    chat::{self, Basis, ChatCredit, Need, Setting},
+    chat::{self, Basis, ChatCredit, Need, Pace, PaceWindow, Setting},
     estimate::Estimate,
 };
 
@@ -44,10 +44,73 @@ pub(in crate::chat) fn inputs(transcript: &Transcript) -> chat::Chat {
     }
 }
 
+/// How urgently the credit line tints its pace readout.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(in crate::chat) enum PaceTone {
+    Normal,
+    Warning,
+    Critical,
+}
+
 /// The composer's credit line and its hint.
 pub(in crate::chat) struct Line {
     pub parts: Vec<String>,
+    pub pace: Option<(String, PaceTone)>,
     pub hint: Vec<String>,
+}
+
+fn pace_window_key(window: PaceWindow) -> &'static str {
+    match window {
+        PaceWindow::Weekly => "weekly",
+        PaceWindow::Monthly => "monthly",
+        PaceWindow::Daily => "daily",
+        PaceWindow::Session => "session",
+    }
+}
+
+fn format_pace(pace: &Pace) -> (String, PaceTone, String) {
+    let window = pace_window_key(pace.window);
+    if pace.exhausted {
+        let text = fl!(
+            "chat-credit-pace-spent",
+            window = window,
+            resets_in = pace.resets_in.clone()
+        );
+        let hint = fl!(
+            "chat-credit-hint-pace-spent",
+            window = window,
+            resets_in = pace.resets_in.clone()
+        );
+        (text, PaceTone::Critical, hint)
+    } else if let Some(runs_out) = &pace.runs_out {
+        let text = fl!(
+            "chat-credit-pace-out",
+            window = window,
+            rate = pace.rate.clone(),
+            runs_out = runs_out.clone()
+        );
+        let hint = fl!(
+            "chat-credit-hint-pace-out",
+            window = window,
+            rate = pace.rate.clone(),
+            runs_out = runs_out.clone(),
+            resets_in = pace.resets_in.clone()
+        );
+        (text, PaceTone::Warning, hint)
+    } else {
+        let text = fl!(
+            "chat-credit-pace",
+            window = window,
+            rate = pace.rate.clone()
+        );
+        let hint = fl!(
+            "chat-credit-hint-pace",
+            window = window,
+            rate = pace.rate.clone(),
+            resets_in = pace.resets_in.clone()
+        );
+        (text, PaceTone::Normal, hint)
+    }
 }
 
 /// What the composer says about `credit`.
@@ -72,12 +135,17 @@ pub(in crate::chat) fn line(credit: &ChatCredit) -> Line {
     }
     parts.push(fl!("chat-credit-hour", amount = credit.hour.clone()));
     hint.push(fl!("chat-credit-hint-hour", amount = credit.hour.clone()));
+    let pace = credit.pace.as_ref().map(|pace| {
+        let (text, tone, pace_hint) = format_pace(pace);
+        hint.push(pace_hint);
+        (text, tone)
+    });
     hint.push(match credit.basis {
         Basis::Measured => fl!("chat-credit-hint-measured", spans = credit.spans),
         Basis::Partly => fl!("chat-credit-hint-partly", spans = credit.spans),
         Basis::Estimated => fl!("chat-credit-hint-estimated"),
     });
-    Line { parts, hint }
+    Line { parts, pace, hint }
 }
 
 /// The chat's credit, with a suggestion for `draft`.
@@ -87,32 +155,47 @@ fn credit(transcript: &Transcript, estimate: &Estimate, draft: &str) -> Option<C
 
 impl SheprdWindow {
     /// The credit line under the composer card, in every layout: a row of
-    /// its own, so it never crowds the model and thinking buttons. A narrow
-    /// chat truncates it; its tooltip says everything.
+    /// its own, so it never crowds the model and thinking buttons. In a
+    /// narrow chat the spend details truncate before the budget pace, and
+    /// the tooltip says everything.
     pub(super) fn render_chat_credit(&self, chat: &ChatPane, cx: &App) -> Option<Stateful<Div>> {
         let estimate = crate::usage::credit::estimate(cx)?;
         let line = line(&credit(chat.session.transcript(), &estimate, "")?);
         let text = SharedString::from(line.hint.join("\n"));
         let (foreground, surface) = (self.theme.foreground, self.theme.surface);
-        Some(
-            div()
-                .id("chat-credit")
-                .debug_selector(|| "chat-credit".into())
-                .px(px(4.))
-                .min_w_0()
-                .truncate()
-                .text_size(self.chat_small_text())
-                .text_color(rgb(self.theme.subtext()))
-                .child(line.parts.join(" · "))
-                .tooltip(move |_, cx| {
-                    cx.new(|_| crate::menu::SettingsHint {
-                        text: text.clone(),
-                        foreground,
-                        surface,
-                    })
-                    .into()
-                }),
-        )
+        let subtext = self.theme.subtext();
+        let hues = super::Hues::of(&self.theme);
+        let row = div()
+            .id("chat-credit")
+            .debug_selector(|| "chat-credit".into())
+            .px(px(4.))
+            .min_w_0()
+            .flex()
+            .items_center()
+            .text_size(self.chat_small_text())
+            .text_color(rgb(subtext))
+            .child(div().min_w_0().truncate().child(line.parts.join(" · ")))
+            .children(line.pace.map(|(pace_text, tone)| {
+                let color = match tone {
+                    PaceTone::Normal => subtext,
+                    PaceTone::Warning => hues.yellow,
+                    PaceTone::Critical => hues.red,
+                };
+                div()
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .child(" · ")
+                    .child(div().text_color(rgb(color)).child(pace_text))
+            }));
+        Some(row.tooltip(move |_, cx| {
+            cx.new(|_| crate::menu::SettingsHint {
+                text: text.clone(),
+                foreground,
+                surface,
+            })
+            .into()
+        }))
     }
 
     /// A factor beside a model or thinking level choice in its menu.

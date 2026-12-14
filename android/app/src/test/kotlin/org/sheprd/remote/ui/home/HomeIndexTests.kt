@@ -47,6 +47,15 @@ class HomeIndexTests {
     }
 
     @Test
+    fun `recap follows needs you even when folded, or precedes other sections`() {
+        val needs = working.copy(id = "needs_you")
+        val index = HomeIndex(listOf(needs, idle), { true }, leading = 1, recap = true)
+        assertEquals(1, index.itemOf("header:needs_you"))
+        assertEquals(3, index.itemOf("header:idle"))
+        assertEquals(2, HomeIndex(listOf(idle), { false }, 1, true).itemOf("header:idle"))
+    }
+
+    @Test
     fun `it shows from twelve open rows`() {
         assertTrue(HomeIndex(listOf(working, idle), { false }, leading = 0).isUseful)
         assertFalse(HomeIndex(listOf(working, idle), { it.id == "working" }, leading = 0).isUseful)

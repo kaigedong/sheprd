@@ -217,7 +217,7 @@ impl SheprdWindow {
                     .on_click(cx.listener(move |this, _, window, cx| {
                         let store = InteractionStore::global(cx);
                         let now = Instant::now();
-                        let volume = this.config.sound.volume;
+                        let volume = this.sound.cue_volume();
                         let win_id = window.window_handle().window_id();
                         let (workspace_label, workspace_root) =
                             this.workspace_info_for_pane(&pane_owned);

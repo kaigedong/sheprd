@@ -24,6 +24,13 @@ struct ChatCreditTests {
         #expect(suggestion.command == .setOption(id: "model", value: .choice("sonnet")))
         #expect(suggestion.text == "Light task: Sonnet would likely do, at ~0.4× the credit.")
         #expect(suggestion.useLabel == "Use Sonnet")
+        let pace = try #require(credit.pace)
+        #expect(pace.rate == "1.5×")
+        #expect(pace.ratio == 1.5)
+        #expect(pace.window == .weekly)
+        #expect(pace.runsOut == "1d 4h")
+        #expect(pace.resetsIn == "3d 12h")
+        #expect(!pace.exhausted)
     }
 
     /// The demo shows the fixture's numbers.
@@ -48,7 +55,21 @@ struct ChatCreditTests {
     @Test func lineAndSpokenLine() throws {
         let credit = try fixture()
         #expect(credit.line == "1.1%/prompt · 11% this chat · 4.5% last hour")
-        #expect(credit.spokenLine == "About 1.1% of plan credit per prompt, this chat used 11%, the last hour used 4.5%")
+        #expect(credit.pace?.line == "Using 1.5× weekly credit · runs out in 1d 4h")
+        #expect(
+            credit.spokenLine
+                == "About 1.1% of plan credit per prompt, this chat used 11%, the last hour used 4.5%, using 1.5× your weekly credit pace, runs out in 1d 4h, resets in 3d 12h"
+        )
+    }
+
+    @Test func paceWordingForCalmAndExhaustedWindows() {
+        let calm = ChatCredit.Pace(rate: "0.6×", ratio: 0.6, window: .weekly, runsOut: nil, resetsIn: "3d 12h")
+        #expect(calm.line == "Using 0.6× weekly credit · lasts until reset")
+        #expect(calm.spokenLine == "using 0.6× your weekly credit pace, lasts until reset in 3d 12h")
+
+        let spent = ChatCredit.Pace(rate: "2.0×", ratio: 2.0, window: .monthly, runsOut: nil, resetsIn: "4d 2h", exhausted: true)
+        #expect(spent.line == "Monthly credit spent · resets in 4d 2h")
+        #expect(spent.spokenLine == "Monthly credit is spent, resets in 4d 2h")
     }
 
     @Test func deepSuggestionWording() {

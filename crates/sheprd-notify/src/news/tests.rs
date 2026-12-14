@@ -281,3 +281,16 @@ fn banners_wait_out_their_own_delay_apart_from_the_sound() {
     );
     assert!(heard.take_posts(after(start, 60_000), banner).is_empty());
 }
+
+#[test]
+fn dropping_muted_sounds_keeps_their_banners() {
+    let start = Instant::now();
+    let mut heard = heard_change(start, AgentStatus::Working, AgentStatus::Blocked);
+    let unmuted = after(start, 500);
+    heard.retain_sounds(|at| at >= unmuted);
+    assert!(heard.take_due(start + DELAY, DELAY).is_empty());
+    assert_eq!(
+        names(&heard.take_posts(start + DELAY, DELAY)),
+        [("t1", News::NeedsYou)]
+    );
+}

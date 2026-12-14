@@ -88,9 +88,11 @@ fn a_merge_reply_must_name_the_same_pull_request() {
     let target = target();
     let reply = |state: &str, url: &str| json!({"data": {"mergePullRequest": {"pullRequest": {"state": state, "url": url}}}});
     let done = merged(&reply("MERGED", &target.url), &target).unwrap();
+    assert_eq!(done.merged_urls, std::slice::from_ref(&target.url));
     assert_eq!(done.message, "Merged pull request #8");
     assert_eq!(done.url.as_deref(), Some(target.url.as_str()));
     let queued = merged(&reply("OPEN", &target.url), &target).unwrap();
+    assert!(queued.merged_urls.is_empty());
     assert!(queued.message.contains("not merged yet"));
     assert!(matches!(
         merged(
@@ -279,6 +281,7 @@ fn another_pull_request_drops_the_conversation_but_a_new_head_does_not() {
     let mut actions = tracked();
     actions.comments = Some(Arc::from([]));
     actions.outcome = Some(Outcome {
+        merged_urls: Vec::new(),
         message: "Commented on pull request #8".into(),
         url: None,
     });

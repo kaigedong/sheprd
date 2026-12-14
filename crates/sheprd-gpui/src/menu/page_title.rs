@@ -117,7 +117,6 @@ impl Page {
             Self::Themes => fl!("menu-page-themes"),
             Self::Usage(provider) => fl!("menu-page-usage", provider = provider.name()),
             Self::VersionMismatch => fl!("menu-page-version-mismatch"),
-            Self::WelcomeBack => fl!("menu-page-welcome-back"),
             Self::Workspace => fl!("menu-page-workspace"),
             Self::WorktreeScript => fl!("menu-page-trust-worktree-script"),
         })

@@ -433,6 +433,7 @@ impl Projection {
             return;
         }
         self.transcript.session = Some(SessionInfo {
+            restored_entries: Default::default(),
             can_steer: false,
             continued: None,
             id: limited(id, MAX_ID),

@@ -232,7 +232,7 @@ impl SheprdWindow {
                             error: None,
                         });
                         this.config = config;
-                        this.sound.set_volume(this.config.sound.volume);
+                        this.sound.configure(this.config.sound);
                         this.gui_config_diagnostic.sync_own(this.config.diagnostic().as_deref());
                         crate::settings_window::apply_loaded_theme(&mut this.config, &mut this.theme, theme_revision, cx);
                         this.tick_toasts(

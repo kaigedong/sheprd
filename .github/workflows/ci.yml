@@ -630,9 +630,8 @@ jobs:
       - name: Install and uninstall the Windows installer
         run: python scripts/release/windows-installer.py smoke "dist/Sheprd-$VERSION-$TARGET-setup.exe"
 
-  # sheprd.org and its docs, which Netlify builds at deploy time. Python only,
-  # so a website-only change runs this and skips every native job; a broken
-  # link or page fails here before the deploy does.
+  # Check the docs, publishing contracts and homepage interactions before
+  # deployment. Website-only changes skip the native jobs.
   website:
     if: >-
       needs.commits.outputs.website == 'true' &&
@@ -643,7 +642,7 @@ jobs:
         (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/'))))
     name: Website and docs
     needs: commits
-    # Runs on hosted Ubuntu: Python-only check that needs no target/ cache and
+    # Runs on hosted Ubuntu: this job needs no target/ cache and
     # should not contend with Rust builds on the self-hosted Linux VM pool.
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -663,6 +662,15 @@ jobs:
           "$RUNNER_TEMP/docs-venv/bin/python" website/tools/docs.py --check
       - name: Test the sheprd.org publishing contracts
         run: python3 -m unittest discover -s site/tests -v
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - name: Test the homepage in Chromium
+        run: |
+          npm ci --prefix website/tools --ignore-scripts --no-audit --no-fund
+          website/tools/node_modules/.bin/playwright install --with-deps --only-shell chromium
+          node website/tools/test_homepage.cjs
 
   # Keep the branch-protection context stable while requiring every platform
   # the run selected.

@@ -1,11 +1,13 @@
 # Text shortcuts ordering and pinning
 
+Historical captures from before **+** unified the desktop tools.
+
 Native Linux X11 captures of the GPUI window showing ACP chat text shortcuts
 with pinning and automatic/manual ordering (`Deploy check` pinned with 1 use,
 `Run tests` 7 uses, `Carry on` 4 uses, `Review diff` 2 uses). All messages and
 shortcuts are synthetic fixture data.
 
-- [Composer shortcuts popover](composer-popover.png): the shortcuts button
+- [Composer shortcuts popover](composer-popover.png): the previous shortcuts
   popover over the composer with the pinned shortcut (`Deploy check`) at the
   top followed by unpinned shortcuts ordered most-used first.
 - [Composer slash completions](composer-slash.png): typing `/` in the composer

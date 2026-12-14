@@ -1,5 +1,9 @@
 # Sending from a phone without a connection
 
+The conversation stays readable while the phone reconnects. After 1.5 seconds,
+**Reconnecting** appears above the message field. **Retry** asks the phone to
+try that computer again now. It does not resend a message or restart the agent.
+
 In a writable chat with a known session, use Send as usual. **On this phone**
 holds messages in order for this pairing and pane. Open the group to edit or
 remove one without disturbing the current draft. A picture belongs to its

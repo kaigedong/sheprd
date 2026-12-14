@@ -110,6 +110,7 @@ class HostedReview internal constructor(val target: GitHubPullSummary, root: Jso
             comments.count(),
         )
     }
+    val commitCount = pr.obj("commits").count().takeIf { it > 0 }
     private val contexts = pr.obj("commits").nodes().firstOrNull()?.obj("commit")?.obj("statusCheckRollup")?.obj("contexts")
     val checks = contexts?.nodes().orEmpty().map { check ->
         val url = GitHubTextSanitizer.validHttpsUrl(check.str("detailsUrl").ifEmpty { check.str("targetUrl") })
@@ -192,7 +193,7 @@ class HostedReview internal constructor(val target: GitHubPullSummary, root: Jso
                       }
                     }
                   }
-                  commits(last:1) { nodes { commit { statusCheckRollup {
+                  commits(last:1) { totalCount nodes { commit { statusCheckRollup {
                     contexts(first:80) { totalCount nodes {
                       ... on CheckRun { name status conclusion detailsUrl checkSuite { app { slug } } }
                       ... on StatusContext { context state targetUrl }

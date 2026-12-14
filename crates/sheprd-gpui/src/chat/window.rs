@@ -192,6 +192,7 @@ impl SheprdWindow {
             crate::text_shortcuts::Store::record_uses(cx, &flushed_uses);
         }
         changed |= self.name_generated_core_spaces(cx);
+        changed |= self.poll_chat_audio(shown, cx);
         changed |= self.poll_chat_voice(shown, window, cx);
         self.sync_chat_interactions(window, cx);
         self.poll_chat_components(window, cx);
@@ -279,6 +280,12 @@ impl SheprdWindow {
                         &composer,
                         window,
                         move |this, _, _: &crate::multiline_input::Changed, window, cx| {
+                            if let Some(pane) = this.chats.pane_mut(&pane_id) {
+                                pane.palette.dismissed = false;
+                                if pane.menu.is_none() {
+                                    pane.reset_palette_selection();
+                                }
+                            }
                             this.save_chat_draft(&pane_id, cx);
                             this.shared_draft_typed(&pane_id, cx);
                             this.close_chat_menu_on_typing(&pane_id, window, cx);
@@ -307,23 +314,22 @@ impl SheprdWindow {
                 pane.send = send;
                 changed = true;
             }
-            let found = super::shortcuts::completions(
-                &shortcuts.shortcuts,
-                pane.session.transcript(),
-                &text,
-                resume,
-            );
-            if pane.completion >= found.len() {
-                pane.completion = 0;
-            }
-            // Only a command's name completes the text typed.
+            let found = pane.palette_rows(&shortcuts.shortcuts, resume, cx);
+            let count = found.len();
             let ghost = match found.get(pane.completion) {
-                Some(super::shortcuts::Completion::Command(command)) => command
-                    .name
-                    .strip_prefix(text.get(1..).unwrap_or(""))
-                    .map(str::to_owned),
+                Some(crate::chat::shortcuts::Completion::Command(command))
+                    if pane.menu.is_none()
+                        && pane.session.transcript().status != Status::Working =>
+                {
+                    text.strip_prefix('/')
+                        .and_then(|q| command.name.strip_prefix(q))
+                        .map(str::to_owned)
+                }
                 _ => None,
             };
+            if pane.completion >= count {
+                pane.completion = 0;
+            }
             composer.update(cx, |input, cx| {
                 input.set_completion(ghost, cx);
                 input.set_appearance(font.clone(), theme.clone(), cx);
@@ -711,8 +717,7 @@ impl SheprdWindow {
         if event.keystroke.modifiers.modified() {
             return;
         }
-        let resume = self.can_resume_chat();
-        let Some(pane) = self.chats.pane_mut(pane_id) else {
+        let Some(pane) = self.chats.pane(pane_id) else {
             return;
         };
         // The menu's search field takes its own keys.
@@ -733,52 +738,18 @@ impl SheprdWindow {
             return;
         }
         let text = input.read(cx).text().to_owned();
-        let shortcuts = crate::text_shortcuts::Store::current(cx);
-        let completions = super::shortcuts::completions(
-            &shortcuts.shortcuts,
-            pane.session.transcript(),
-            &text,
-            resume,
-        );
-        let found = completions.len();
-        let chosen = completions
-            .get(pane.completion)
-            .map(super::shortcuts::Completion::chosen);
         let key = event.keystroke.key.as_str();
+        if matches!(key, "up" | "down" | "tab" | "enter" | "escape")
+            && self.chat_palette_key(pane_id, key, false, window, cx)
+        {
+            cx.stop_propagation();
+            window.prevent_default();
+            return;
+        }
+        let Some(pane) = self.chats.pane_mut(pane_id) else {
+            return;
+        };
         match key {
-            "tab" if found > 0 => match chosen {
-                Some(super::shortcuts::Chosen::Shortcut { id, text }) => {
-                    let picked = super::shortcuts::Picked::Slash;
-                    self.use_chat_shortcut(pane_id, &id, &text, picked, window, cx);
-                }
-                Some(super::shortcuts::Chosen::Command(name)) => {
-                    self.complete_chat_command(pane_id, &name, window, cx);
-                }
-                Some(super::shortcuts::Chosen::Suggestions) => {
-                    self.open_chat_suggestions(pane_id, window, cx);
-                }
-                Some(super::shortcuts::Chosen::Resume) => {
-                    self.open_chat_resume(pane_id, window, cx);
-                }
-                None => return,
-            },
-            // The long-form editor's Enter starts a new line.
-            "enter"
-                if chosen == Some(super::shortcuts::Chosen::Suggestions)
-                    && !pane.long_form.open =>
-            {
-                self.open_chat_suggestions(pane_id, window, cx);
-            }
-            "enter" if chosen == Some(super::shortcuts::Chosen::Resume) && !pane.long_form.open => {
-                self.open_chat_resume(pane_id, window, cx);
-            }
-            "up" | "down" if found > 0 => {
-                pane.completion = if key == "up" {
-                    pane.completion.saturating_sub(1)
-                } else {
-                    (pane.completion + 1).min(found - 1)
-                };
-            }
             "up" | "down" if text.is_empty() || pane.history.recalling() => {
                 let recalled = if key == "up" {
                     pane.history.older(pane.session.transcript())
@@ -921,31 +892,6 @@ impl SheprdWindow {
             input.replace_text_in_range(None, text, window, cx);
         });
         self.redraw_terminal(cx);
-        cx.notify();
-    }
-
-    /// Replaces the composer's text with `/name `, ready for its input.
-    pub(super) fn complete_chat_command(
-        &mut self,
-        pane_id: &str,
-        name: &str,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(pane) = self.chats.pane_mut(pane_id) else {
-            return;
-        };
-        pane.completion = 0;
-        let Some(input) = pane.composer.clone() else {
-            return;
-        };
-        let text = format!("/{name} ");
-        input.update(cx, |input, cx| {
-            input.clear(cx);
-            input.replace_text_in_range(None, &text, window, cx);
-        });
-        let focus = input.read(cx).focus.clone();
-        window.focus(&focus, cx);
         cx.notify();
     }
 

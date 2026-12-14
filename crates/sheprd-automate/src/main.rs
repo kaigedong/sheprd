@@ -19,6 +19,7 @@ mod logbook;
 mod notify;
 mod paths;
 mod pr_gate;
+mod pr_land;
 mod pr_watch;
 mod process;
 mod rail_progress;

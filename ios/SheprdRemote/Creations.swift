@@ -285,8 +285,11 @@ extension AppModel {
             unsentIssuePrompts.append(UnsentIssuePrompt(id: id, name: item.name, text: item.request.prompt))
         }
         if item.closed {
-            // Closing progress suppresses navigation and notices, but the chat still owns its draft.
-            if item.issue != nil, item.request.opens != .shell, created.pane != nil {
+            // Hiding progress must not lose a draft or hide a failed permission choice.
+            if item.request.start != nil, item.request.opens != .shell, !recover {
+                settle(created, prompt: item.request.prompt, pictures: item.pictures,
+                       start: item.request.start, device: item.device)
+            } else if item.issue != nil, item.request.opens != .shell, created.pane != nil {
                 settle(created, prompt: item.request.prompt, pictures: item.pictures,
                        start: item.request.start, device: item.device, notify: false)
             }

@@ -1,11 +1,8 @@
-//! The composer's text shortcuts button and its popover: a search field,
-//! the shortcuts as one line each (marked, and truncated to fit), and a way
-//! to the page that edits them. It grows in and fades out through `crate::motion`,
-//! reversing from where it is when toggled midway.
+//! Shared composer palette anchored to the native editor.
 
-use super::super::{
+use crate::chat::{
     chats::{ChatPane, Menu},
-    shortcuts::{Picked, found},
+    shortcuts::{Category, Completion},
 };
 use crate::i18n::fl;
 use crate::{
@@ -16,10 +13,12 @@ use crate::{
 };
 use gpui::{prelude::*, *};
 
+pub(super) const TEXT_SHORTCUT_ICON: &str = "icons/note.svg";
+
 /// How far the popover rises into place as it opens.
 const RISE: f32 = 6.;
-/// The popover's width; narrower panes clip it as they clip the menus.
-const WIDTH: f32 = 360.;
+/// Maximum width in a wide split.
+const WIDTH: f32 = 440.;
 /// A shortcut's mark, a little smaller than its label.
 const MARK: f32 = 12.;
 
@@ -69,21 +68,191 @@ fn stage_hint() -> String {
     }
 }
 
+fn title(category: Category) -> String {
+    match category {
+        Category::Commands => fl!("chat-shortcuts-commands-heading"),
+        Category::Shortcuts => fl!("chat-shortcuts-button"),
+        Category::Skills => fl!("chat-shortcuts-palette-skills"),
+    }
+}
+
 impl SheprdWindow {
-    /// The button beside the composer's + that opens the popover.
-    pub(super) fn render_chat_shortcuts_button(
+    fn palette_actions(&self, chat: &ChatPane, cx: &mut Context<Self>) -> Div {
+        let pane = chat.target.pane_id.clone();
+        let button = |id: &'static str, icon: &'static str, label: String| {
+            div()
+                .id(id)
+                .debug_selector(move || id.into())
+                .flex()
+                .items_center()
+                .min_w_0()
+                .gap(px(6.))
+                .px(px(8.))
+                .py(px(5.))
+                .rounded(px(corners::SMALL))
+                .cursor_pointer()
+                .hover(|row| row.bg(rgb(self.theme.active)))
+                .child(
+                    svg()
+                        .path(icon)
+                        .size(px(13.))
+                        .flex_none()
+                        .text_color(rgb(self.theme.subtext())),
+                )
+                .child(div().truncate().min_w_0().child(label))
+        };
+        div()
+            .flex()
+            .items_center()
+            .gap(px(4.))
+            .flex_none()
+            .child(
+                button(
+                    "chat-attach-files",
+                    "icons/file.svg",
+                    fl!("chat-shortcuts-palette-files"),
+                )
+                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                    cx.stop_propagation();
+                    this.toggle_chat_shortcuts(&pane, window, cx);
+                    this.browse_chat_files(&pane, window, cx);
+                })),
+            )
+            .when(
+                chat.attached()
+                    && self
+                        .chat_automations(&chat.target, crate::chat::view::chat_cwd(chat))
+                        .is_some(),
+                |bar| {
+                    let pane = chat.target.pane_id.clone();
+                    bar.child(
+                        button(
+                            "chat-automations",
+                            "icons/automations.svg",
+                            fl!("chat-automations-button"),
+                        )
+                        .on_click(cx.listener(
+                            move |this, _: &ClickEvent, window, cx| {
+                                cx.stop_propagation();
+                                this.toggle_chat_menu(&pane, Menu::Automations, window, cx);
+                            },
+                        )),
+                    )
+                },
+            )
+    }
+
+    fn palette_row(
         &self,
         chat: &ChatPane,
+        row: Completion<'_>,
+        index: usize,
+        number: usize,
+        selected: bool,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let theme = &self.theme;
-        let open = chat.menu == Some(Menu::Shortcuts);
-        let pane_id = chat.target.pane_id.clone();
-        let hint = SharedString::from(fl!("chat-shortcuts-button"));
+        let browser = chat.menu == Some(Menu::Shortcuts);
+        let pane = chat.target.pane_id.clone();
+        let choice = row.choice();
+        let mut staged = 0;
+        let (selector, label, detail) = match row {
+            Completion::Shortcut(s) => {
+                staged = chat
+                    .pending_shortcut_uses
+                    .iter()
+                    .filter(|id| **id == s.id)
+                    .count();
+                let name = if browser {
+                    "chat-shortcut"
+                } else {
+                    "chat-shortcut-completion"
+                };
+                (
+                    format!("{name}-{number}"),
+                    s.label().to_string(),
+                    if s.title.is_empty() {
+                        String::new()
+                    } else {
+                        one_line(&s.text)
+                    },
+                )
+            }
+            Completion::Command(c) => {
+                let (selector, label) = match c.name.strip_prefix("skill:") {
+                    Some(skill) => (format!("chat-skill-{number}"), skill.to_owned()),
+                    None => (format!("chat-completion-{number}"), format!("/{}", c.name)),
+                };
+                let detail = c
+                    .hint
+                    .iter()
+                    .chain([&c.description])
+                    .filter(|s| !s.is_empty())
+                    .map(String::as_str)
+                    .collect::<Vec<_>>()
+                    .join(" · ");
+                (selector, label, detail)
+            }
+            Completion::Resume => (
+                "chat-resume-completion".into(),
+                "/resume".into(),
+                fl!("chat-resume-command"),
+            ),
+            Completion::Suggestions => (
+                "chat-suggestions-completion".into(),
+                "/suggestions".into(),
+                fl!("chat-suggestions-command"),
+            ),
+            Completion::Model(_) => (
+                "chat-model-completion".into(),
+                "/model".into(),
+                fl!("chat-shortcuts-palette-model"),
+            ),
+        };
+        let reason = row.unavailable(chat, cx);
+        let disabled = reason.is_some();
+        let detail = reason.unwrap_or(detail);
+        let mark = match row {
+            Completion::Shortcut(s) => shortcut_mark(
+                if browser {
+                    "chat-shortcut"
+                } else {
+                    "chat-shortcut-completion"
+                },
+                number,
+                s.pinned,
+                theme,
+            )
+            .into_any_element(),
+            _ => svg()
+                .path(if row.category() == Category::Skills {
+                    "icons/sparkles.svg"
+                } else {
+                    "icons/code.svg"
+                })
+                .flex_none()
+                .size(px(MARK))
+                .text_color(rgb(theme.subtext()))
+                .into_any_element(),
+        };
+        let hint = SharedString::from(safe_text(&format!("{label}  {detail}"), 400));
         let (foreground, surface) = (theme.foreground, theme.surface);
-        let ink = if open { foreground } else { theme.subtext() };
-        self.chat_composer_action("chat-shortcuts", "icons/note.svg", ink)
-            .when(open, |button| button.bg(rgb(theme.active)))
+        div()
+            .id(("chat-shortcuts-palette-row", index))
+            .debug_selector(move || selector.clone())
+            .flex_none()
+            .flex()
+            .items_center()
+            .gap(px(7.))
+            .min_w_0()
+            .h(self.chat_small_text() + px(15.))
+            .px(px(8.))
+            .rounded(px(corners::SMALL))
+            .when(disabled, |row| row.opacity(0.65))
+            .when(!disabled, |row| {
+                row.cursor_pointer().hover(|row| row.bg(rgb(theme.active)))
+            })
+            .when(selected, |row| row.bg(rgb(theme.active)))
             .tooltip(move |_, cx| {
                 cx.new(|_| crate::menu::SettingsHint {
                     text: hint.clone(),
@@ -92,184 +261,208 @@ impl SheprdWindow {
                 })
                 .into()
             })
-            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+            .child(mark)
+            .child(
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .font_weight(FontWeight::MEDIUM)
+                    .when(row.category() == Category::Commands, |name| {
+                        name.min_w(self.chat_small_text() * 6.)
+                    })
+                    .when(!detail.is_empty(), |name| {
+                        name.max_w(relative(0.48)).flex_none()
+                    })
+                    .child(safe_text(&label, 100)),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .text_size(self.chat_small_text())
+                    .text_color(rgb(theme.subtext()))
+                    .child(safe_text(&detail, 200)),
+            )
+            .when(staged > 0, |row| {
+                row.child(
+                    div()
+                        .debug_selector(move || format!("chat-shortcut-staged-{number}"))
+                        .child(if staged > 1 {
+                            format!("✓ ×{staged}")
+                        } else {
+                            "✓".into()
+                        }),
+                )
+            })
+            .child(
+                div()
+                    .flex_none()
+                    .text_color(rgb(theme.subtext()))
+                    .child(if disabled {
+                        ""
+                    } else if matches!(row, Completion::Shortcut(_) | Completion::Command(_)) {
+                        "↖"
+                    } else {
+                        "›"
+                    }),
+            )
+            .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                 cx.stop_propagation();
-                this.toggle_chat_shortcuts(&pane_id, window, cx);
+                this.pick_palette_choice(
+                    &pane,
+                    &choice,
+                    crate::keymap::secondary(&event.modifiers()),
+                    window,
+                    cx,
+                );
             }))
     }
 
-    /// The popover over the composer while it is open or still closing.
-    pub(super) fn render_chat_shortcuts(
+    pub(super) fn render_chat_palette(
         &self,
         chat: &ChatPane,
+        height: Pixels,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
+        let theme = &self.theme;
         let now = crate::motion::now();
-        // Unit tests see it open or closed at once, as `motion::pop_in` does,
-        // so geometry checks need not wait out the motion.
-        let shown = if cfg!(test) {
-            f32::from(u8::from(chat.shortcuts.is_open()))
+        let browser = chat.menu == Some(Menu::Shortcuts);
+        let list = Store::current(cx);
+        let found = chat.palette_rows(&list.shortcuts, self.can_resume_chat(), cx);
+        let inline = !browser && !found.is_empty();
+        let shown = if inline {
+            1.
+        } else if cfg!(test) {
+            f32::from(u8::from(browser))
         } else {
             chat.shortcuts.shown(now)
         };
-        if shown <= 0. {
+        if shown <= 0. || (!browser && chat.menu.is_some()) {
             return None;
         }
-        let theme = &self.theme;
-        let open = chat.menu == Some(Menu::Shortcuts);
-        let pane_id = chat.target.pane_id.clone();
-        // While another menu is open its own field is drawn there, so a
-        // popover still fading out leaves its place empty.
-        let search = chat
-            .menu_search
-            .as_ref()
-            .filter(|_| chat.menu.is_none() || open)
-            .map(|(search, _)| search.clone());
-        let query = search
-            .as_ref()
-            .map(|search| search.read(cx).text().to_owned())
-            .unwrap_or_default();
-        let list = Store::current(cx);
+        let category = if inline { None } else { chat.palette.category };
         let small = self.chat_small_text();
-        let mut rows: Vec<AnyElement> = Vec::new();
-        rows.push(
-            div()
-                .debug_selector(|| "chat-shortcuts-search".into())
-                .mx(px(4.))
-                .mb(px(4.))
-                .px(px(6.))
-                .h(px(30.))
-                .flex()
-                .items_center()
-                .rounded(px(corners::SMALL))
-                .border_1()
-                .border_color(rgb(theme.active))
-                .bg(rgb(theme.background))
-                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .children(search)
-                .into_any_element(),
-        );
-        let mut any = false;
-        for (index, shortcut) in found(&list.shortcuts, &query).enumerate() {
-            any = true;
-            let pane = pane_id.clone();
-            let id = shortcut.id.clone();
-            let text = shortcut.text.clone();
-            let has_title = !shortcut.title.is_empty();
-            let preview = safe_text(&one_line(&shortcut.text), 200);
-            let staged_count = chat
-                .pending_shortcut_uses
-                .iter()
-                .filter(|used| *used == &shortcut.id)
-                .count();
-            rows.push(
+        let pane = chat.target.pane_id.clone();
+        let search = chat.menu_search.as_ref().map(|(search, _)| search.clone());
+        let header = div()
+            .flex_none()
+            .flex()
+            .flex_col()
+            .gap(px(4.))
+            .mb(px(4.))
+            .when(category.is_none(), |head| {
+                head.child(self.palette_actions(chat, cx))
+            })
+            .child(
                 div()
-                    .id(("chat-shortcut", index))
-                    .debug_selector(move || format!("chat-shortcut-{index}"))
-                    .flex_none()
+                    .debug_selector(|| "chat-shortcuts-search".into())
                     .flex()
                     .items_center()
                     .gap(px(6.))
-                    .min_w_0()
-                    .px(px(8.))
-                    .py(px(4.))
+                    .mx(px(4.))
+                    .px(px(6.))
+                    .h(px(30.))
                     .rounded(px(corners::SMALL))
-                    .cursor_pointer()
-                    .hover(|row| row.bg(rgb(theme.active)))
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .child(shortcut_mark(
-                        "chat-shortcut",
-                        index,
-                        shortcut.pinned,
-                        theme,
-                    ))
-                    .when(has_title, |row| {
-                        row.child(
+                    .border_1()
+                    .border_color(rgb(theme.active))
+                    .bg(rgb(theme.background))
+                    .when(category.is_some(), |bar| {
+                        bar.child(
                             div()
-                                .flex_none()
-                                .max_w(px(150.))
-                                .truncate()
-                                .font_weight(FontWeight::MEDIUM)
-                                .child(safe_text(&shortcut.label(), 80)),
-                        )
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .truncate()
-                                .text_size(small)
-                                .text_color(rgb(theme.subtext()))
-                                .child(preview.clone()),
-                        )
-                    })
-                    .when(!has_title, |row| {
-                        row.child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .truncate()
-                                .font_weight(FontWeight::MEDIUM)
-                                .child(preview),
-                        )
-                    })
-                    .when(staged_count > 0, |row| {
-                        row.child(
-                            div()
-                                .debug_selector(move || format!("chat-shortcut-staged-{index}"))
-                                .flex_none()
+                                .id("chat-shortcuts-palette-back")
+                                .debug_selector(|| "chat-shortcuts-palette-back".into())
                                 .flex()
                                 .items_center()
-                                .gap(px(2.))
-                                .px(px(5.))
-                                .py(px(1.))
-                                .rounded(px(corners::SMALL))
-                                .bg(rgb(theme.active))
-                                .text_size(px(10.))
-                                .text_color(rgb(theme.foreground))
+                                .gap(px(4.))
+                                .flex_none()
+                                .cursor_pointer()
+                                .text_color(rgb(theme.primary()))
                                 .child(
                                     svg()
-                                        .path("icons/check.svg")
-                                        .size(px(9.))
-                                        .text_color(rgb(theme.foreground)),
+                                        .path("icons/chevron-left.svg")
+                                        .size(px(10.))
+                                        .text_color(rgb(theme.primary())),
                                 )
-                                .when(staged_count > 1, |badge| {
-                                    badge.child(format!("×{staged_count}"))
-                                }),
+                                .child(fl!("menus-back"))
+                                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                                    cx.stop_propagation();
+                                    this.browse_chat_category(&pane, None, window, cx);
+                                })),
                         )
                     })
-                    .when(open, |row| {
-                        row.on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
-                            cx.stop_propagation();
-                            if crate::keymap::secondary(&event.modifiers()) {
-                                this.stage_chat_shortcut(
-                                    &pane,
-                                    &id,
-                                    &text,
-                                    Picked::Button,
-                                    window,
-                                    cx,
-                                );
-                            } else {
-                                this.toggle_chat_shortcuts(&pane, window, cx);
-                                this.use_chat_shortcut(
-                                    &pane,
-                                    &id,
-                                    &text,
-                                    Picked::Button,
-                                    window,
-                                    cx,
-                                );
-                            }
-                        }))
-                    })
+                    .child(div().flex_1().min_w_0().children(search)),
+            );
+        let mut rows = Vec::new();
+        let selected = chat.completion.min(found.len().saturating_sub(1));
+        let mut previous = None;
+        let mut number = 0;
+        for (index, row) in found.iter().copied().enumerate() {
+            let group = row.category();
+            if previous != Some(group) {
+                let pane = chat.target.pane_id.clone();
+                let id = match group {
+                    Category::Commands => "chat-all-commands",
+                    Category::Shortcuts => "chat-all-shortcuts",
+                    Category::Skills => "chat-all-skills",
+                };
+                rows.push(
+                    div()
+                        .flex_none()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .px(px(8.))
+                        .py(px(3.))
+                        .when(previous.is_some(), |head| {
+                            head.mt(px(3.)).border_t_1().border_color(rgb(theme.active))
+                        })
+                        .text_size(small)
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(rgb(theme.subtext()))
+                        .child(title(group))
+                        .when(category.is_none(), |head| {
+                            head.child(
+                                div()
+                                    .id(id)
+                                    .debug_selector(move || id.into())
+                                    .text_color(rgb(theme.primary()))
+                                    .cursor_pointer()
+                                    .hover(|link| link.underline())
+                                    .child(fl!("chat-shortcuts-palette-all"))
+                                    .on_click(cx.listener(
+                                        move |this, _: &ClickEvent, window, cx| {
+                                            cx.stop_propagation();
+                                            this.browse_chat_category(
+                                                &pane,
+                                                Some(group),
+                                                window,
+                                                cx,
+                                            );
+                                        },
+                                    )),
+                            )
+                        })
+                        .into_any_element(),
+                );
+                previous = Some(group);
+                number = 0;
+            }
+            rows.push(
+                self.palette_row(chat, row, index, number, index == selected, cx)
                     .into_any_element(),
             );
+            number += 1;
         }
-        if !any {
-            let note = if list.shortcuts.is_empty() {
+        let any = found
+            .iter()
+            .any(|row| row.category() == Category::Shortcuts);
+        let empty = !list.shortcuts.iter().any(|s| !s.is_reserved());
+        if found.is_empty() || (empty && browser && category.is_none()) {
+            let note = if empty && category.is_none_or(|c| c == Category::Shortcuts) {
                 fl!("chat-shortcuts-empty")
             } else {
-                fl!("chat-shortcuts-no-match")
+                fl!("chat-settings-no-match")
             };
             rows.push(
                 div()
@@ -281,65 +474,79 @@ impl SheprdWindow {
                     .into_any_element(),
             );
         }
-        let footer = {
-            let pane = pane_id.clone();
-            let edit = div()
-                .id("chat-shortcuts-edit")
-                .debug_selector(|| "chat-shortcuts-edit".into())
-                .flex_none()
-                .flex()
-                .items_center()
-                .gap(px(6.))
-                .px(px(8.))
-                .py(px(5.))
-                .rounded(px(corners::SMALL))
-                .text_color(rgb(theme.subtext()))
-                .cursor_pointer()
-                .hover(|row| row.bg(rgb(theme.active)))
-                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .child(svg().path("icons/pencil.svg").size(px(11.)))
-                .child(fl!("chat-shortcuts-edit"))
-                .when(open, |row| {
-                    row.on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+        let pane = chat.target.pane_id.clone();
+        let footer = div()
+            .flex_none()
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap(px(8.))
+            .mt(px(4.))
+            .pt(px(4.))
+            .border_t_1()
+            .border_color(rgb(theme.active))
+            .child(
+                div()
+                    .id("chat-shortcuts-edit")
+                    .debug_selector(|| "chat-shortcuts-edit".into())
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .px(px(8.))
+                    .py(px(4.))
+                    .rounded(px(corners::SMALL))
+                    .text_color(rgb(theme.subtext()))
+                    .cursor_pointer()
+                    .hover(|row| row.bg(rgb(theme.active)))
+                    .child(
+                        svg()
+                            .path("icons/pencil.svg")
+                            .size(px(11.))
+                            .text_color(rgb(theme.subtext())),
+                    )
+                    .child(fl!("chat-shortcuts-edit"))
+                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                         cx.stop_propagation();
                         this.edit_chat_shortcuts(&pane, window, cx);
-                    }))
-                });
-            div()
-                .flex_none()
-                .flex()
-                .items_center()
-                .justify_between()
-                .gap(px(8.))
-                .mt(px(4.))
-                .pt(px(4.))
-                .border_t_1()
-                .border_color(rgb(theme.active))
-                .child(edit)
-                .when(any, |bar| {
-                    bar.child(
-                        div()
-                            .debug_selector(|| "chat-shortcuts-stage-hint".into())
-                            .min_w_0()
-                            .truncate()
-                            .pr(px(8.))
-                            .text_size(small)
-                            .text_color(rgb(theme.muted))
-                            .child(stage_hint()),
-                    )
-                })
+                    })),
+            )
+            .when(any, |bar| {
+                bar.child(
+                    div()
+                        .debug_selector(|| "chat-shortcuts-stage-hint".into())
+                        .min_w_0()
+                        .truncate()
+                        .pr(px(8.))
+                        .text_size(small)
+                        .text_color(rgb(theme.muted))
+                        .child(stage_hint()),
+                )
+            });
+        let moving = !inline && !cfg!(test) && chat.shortcuts.moving(now);
+        let max = if chat.shows_home() {
+            height * 0.36
+        } else {
+            height * 0.58
         };
-        let moving = !cfg!(test) && chat.shortcuts.moving(now);
         Some(
             div()
                 .absolute()
-                .bottom(relative(1.))
+                .when(chat.long_form.open, |frame| frame.bottom(px(66.)))
+                .when(!chat.long_form.open, |frame| frame.bottom(relative(1.)))
                 .left(px(12.))
-                .w(px(WIDTH))
+                .right(px(12.))
+                .max_w(px(WIDTH))
                 .child(
                     div()
                         .id("chat-shortcuts-popover")
-                        .debug_selector(|| "chat-shortcuts-popover".into())
+                        .debug_selector(move || {
+                            if inline {
+                                "chat-completions".into()
+                            } else {
+                                "chat-shortcuts-popover".into()
+                            }
+                        })
                         .occlude()
                         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                         .relative()
@@ -348,24 +555,29 @@ impl SheprdWindow {
                         .flex()
                         .flex_col()
                         .p(px(4.))
+                        .max_h(max.min(px(if inline { 300. } else { 420. })))
                         .rounded(px(corners::CONTROL))
                         .border_1()
                         .border_color(rgb(theme.active))
                         .bg(rgb(theme.surface))
                         .shadow_md()
+                        .when(!inline, |card| card.child(header))
                         .child(
                             div()
                                 .id("chat-shortcuts-rows")
+                                .min_h_0()
                                 .flex()
                                 .flex_col()
-                                .max_h(px(300.))
                                 .overflow_y_scroll()
+                                .track_scroll(&chat.palette.scroll)
                                 .children(rows),
                         )
-                        .child(footer),
+                        .when(
+                            !inline && category.is_none_or(|c| c == Category::Shortcuts),
+                            |card| card.child(footer),
+                        ),
                 )
                 .when(moving, |frame| {
-                    // Draws the next frame while it is still moving.
                     frame.child(
                         canvas(
                             |_, window, _| window.request_animation_frame(),

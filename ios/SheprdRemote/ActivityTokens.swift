@@ -21,6 +21,8 @@ import SheprdRemoteCore
 @MainActor
 @Observable
 final class ActivityTokens {
+    static let prReadyKey = "prReadyAlerts"
+
     struct Running: Identifiable, Equatable {
         let id: String
         let attributes: ChatActivityFacts
@@ -402,7 +404,8 @@ final class ActivityTokens {
                 viaPushRelay: viaPushRelay, credential: credential
             )
             let answer = try await session.client.registerAPNs(
-                request.body, singleActivity: request.single, epoch: request.epoch, bearer: session.token
+                request.body, singleActivity: request.single, epoch: request.epoch,
+                prReady: UserDefaults.standard.bool(forKey: Self.prReadyKey), bearer: session.token
             )
             unreached.remove(computer.fingerprint)
             delivery[computer.fingerprint] = switch answer.delivery {

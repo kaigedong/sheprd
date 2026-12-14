@@ -7,6 +7,7 @@ Files reads the current checkout. Library continues to show chat attachments. No
 ## Find, discuss and edit
 
 - Tap a folder and use the breadcrumbs to go up. Search covers the whole checkout. Choose Name for a fragment of a relative path or Content for a literal, case-insensitive search. The visibility menu controls hidden and Git-ignored files separately. Both start off. Folders are derived from eligible paths, so empty folders are omitted.
+- Tap an MP4, M4V, MOV or WebM file to download and play it inside Sheprd. The video must be at most 512 MiB and use a codec the device supports. The paired computer needs a version that supports video downloads.
 - Tap an added or context line in a workspace diff and choose **Open line … in Files**. If its text no longer matches, pick a fresh range. Removed lines remain in the diff. Pull request patches retain their existing behavior.
 - Tap the first and last source lines, or use **Select lines** to enter numbers. **Ask agent** previews the excerpt and lets you choose a chat in this workspace or start a new agent. Sending checks the revision again. Only the question, branch, path, inclusive line numbers and quoted excerpt go into the prompt. Check excerpts for secrets. Matching filenames alone cannot detect all sensitive data.
 - **Edit** opens a native text buffer with Undo, Redo, Tab, cursor movement and keyboard dismissal. Use Save or the hardware keyboard save shortcut. A successful save leaves the change in the worktree. Reopen Changes to inspect it.
@@ -23,6 +24,7 @@ The additive JSON endpoint is `POST /api/v2/workspaces/{workspace}/files`. The e
 | `probe` | None | `checkout` |
 | `list`, `name`, `content` | `path`, `query`, `hidden`, `ignored`, `offset` | `entries` with relative paths, directory flag and optional line and snippet, plus `more` and `partial` |
 | `read` | `path` | `document` with normalized editor text, revision, editable flag, CRLF and BOM flags |
+| `video` | `path` | On success, an `application/octet-stream` attachment from the checked file descriptor, up to 512 MiB. Errors use the normal JSON reply. |
 | `save` | `path`, `revision`, `text`, `crlf`, `bom` | Updated document |
 | `copy` | Source path, new leaf `destination`, draft text and format flags | New document, exclusive creation |
 

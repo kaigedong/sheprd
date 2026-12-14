@@ -45,8 +45,13 @@ pub enum ChatCommand {
     },
     /// The person's text shortcuts, which every chat's composer offers.
     Shortcuts,
+    Commands {
+        pane: Option<String>,
+    },
     /// The agent's previous prompt suggestions in this chat.
-    Suggestions { pane: Option<String> },
+    Suggestions {
+        pane: Option<String>,
+    },
     /// Star or unstar a pane's agent.
     Favorite {
         switch: Switch,
@@ -152,6 +157,11 @@ pub(super) fn chat(args: &mut Args) -> Result<ChatCommand, CliError> {
             });
         }
         Some("shortcuts") => return Ok(ChatCommand::Shortcuts),
+        Some("commands") => {
+            return Ok(ChatCommand::Commands {
+                pane: args.text_option("--pane")?,
+            });
+        }
         Some("suggestions") => {
             return Ok(ChatCommand::Suggestions {
                 pane: args.text_option("--pane")?,

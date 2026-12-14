@@ -3,6 +3,7 @@ use crate::browser::Location;
 use crate::core_terminals::panes::Panes;
 use serde_json::Value;
 
+mod adoption;
 mod diff;
 mod merge;
 mod migration;

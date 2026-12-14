@@ -56,11 +56,10 @@ impl WorktreeSource {
 impl SheprdWindow {
     pub(super) fn draft_branch(&self) -> Option<&str> {
         self.menu
-            .worktree
-            .as_ref()
+            .worktree_source()
             .and_then(|source| source.review.as_ref())
             .map(|review| review.branch.as_str())
-            .or_else(|| self.menu.input.as_ref().map(|input| input.text.as_str()))
+            .or_else(|| self.menu.worktree_input().map(|input| input.text.as_str()))
     }
 
     pub(super) fn submit_worktree_review(&mut self, cx: &mut Context<Self>) {

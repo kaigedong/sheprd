@@ -116,10 +116,23 @@ delay_seconds = 1
 - Custom sounds must be MP3 files of at most 16 MiB. A file that cannot be read or decoded falls back to the built-in sound.
 - `HERDR_DISABLE_SOUND`, when set, turns playback off.
 
-Volume is Sheprd's own, since Herdr's `[ui.sound]` has none. Set it in `config-gpui.local.toml` or **Settings > Notifications > Volume**, from 0 to 100 (default 50):
+In **Settings > Sound**, turn off **Play sounds in Sheprd** to mute automatic agent sounds and chat cues on this computer. Your theme and volume stay saved. Herdr's shared switch under **Notifications** and per-agent rules still apply.
+
+Use **Done** and **Needs you** to preview a theme, even while muted. Click **Select** to use it.
+
+| Theme | What you hear |
+| --- | --- |
+| Classic (default) | Your custom MP3s or the original chimes |
+| Orc Foreman | “Job smashed!” or “Orders, boss?” |
+| Rubber Duck | One squeak for success, two for help |
+| Arcade | An 8-bit victory tune or a rising chirp |
+
+Sheprd saves these choices in `config-gpui.local.toml`. **Volume** runs from 0 to 100 (default 50). Zero silences previews too.
 
 ```toml
 [sound]
+enabled = true
+theme = "orc" # classic, orc, duck, arcade
 volume = 30
 ```
 

@@ -4,6 +4,7 @@
 
 local SHEPRD = "provider:sheprd"
 local meta_row = use "sheprd-meta-row"
+local agent_card = use "sheprd-agent-card"
 
 local function is_random_slug(s: string?): boolean
 	if type(s) ~= "string" or s == "" then return false end
@@ -93,23 +94,17 @@ return mod {
 				local ws = ws_by[`{a.endpoint or "local"}/{a.workspace or ""}`]
 				local title, used_note = smart_agent_title(a, ws)
 				local st_col = (theme.status and theme.status[a.status]) or theme.muted
-				local border = if a.focused then theme.accent elseif is_blocked then (theme.danger or "#dc3545") else theme.active
-				table.insert(tiles, ui.column {
-					grow = true,
-					gap = "small",
-					cursor = "pointer",
+				table.insert(tiles, agent_card {
+					look = "tile",
+					stack = "small",
+					selected = a.focused == true,
+					unread = a.unread == true,
+					status = a.status,
+					theme = theme,
 					msg = { open_agent = { pane = a.pane, endpoint = a.endpoint } },
-					style = {
-						background = if a.focused then theme.active else theme.surface,
-						radius = 12,
-						border = "all",
-						border_color = border,
-						padding = { x = 12, y = 10 },
-					},
 					ui.row {
 						align = "center",
 						gap = "small",
-						ui.row { width = 8, height = 8, shrink = false, style = { radius = 4, background = st_col } },
 						ui.row { grow = true, ui.text { title, weight = "bold", truncate = true } },
 						if ws and ws.pr then ui.text { ws.pr, size = "small", weight = "semibold", style = { color = ws.pr_color or theme.success } } else false,
 					},
@@ -119,7 +114,6 @@ return mod {
 						ui.text { (ws and ws.project_name) or a.project_name or (ws and ws.repo) or "Workspace", size = "small", weight = "semibold", tone = "muted", truncate = true },
 						ui.text { "·", size = "small", tone = "muted" },
 						ui.text { a.state or a.status or "idle", size = "small", weight = "semibold", style = { color = st_col }, truncate = true },
-						if a.unread then ui.row { width = 6, height = 6, shrink = false, style = { radius = 3, background = theme.unread or theme.accent } } else false,
 					},
 					meta_row {
 						ws = ws,

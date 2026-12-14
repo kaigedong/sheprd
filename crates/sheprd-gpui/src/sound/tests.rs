@@ -313,7 +313,7 @@ fn service_nonblocking_queue_bound_reload_and_move_once() {
         settings: Arc::new(Mutex::new(Some(Arc::new(Settings::default())))),
         reload: Default::default(),
         stop: Default::default(),
-        volume: Default::default(),
+        preferences: Default::default(),
     };
     let mut state = live(AgentStatus::Idle);
     let now = Instant::now();
@@ -388,7 +388,7 @@ fn preview_queue_is_bounded_and_uses_service_cancellation() {
         settings: Default::default(),
         reload: Default::default(),
         stop: Default::default(),
-        volume: Default::default(),
+        preferences: Default::default(),
     };
     service.preview();
     service.preview();
@@ -479,4 +479,5 @@ mod mutes;
 mod play;
 mod repeats;
 mod staged_metadata;
+mod themes;
 mod volume;

@@ -231,7 +231,18 @@ fn the_probe_reads_a_linked_checkouts_head_status_and_archive_script() {
     std::fs::remove_file(linked.join("untracked")).unwrap();
     std::fs::write(linked.join("tracked"), "modified\n").unwrap();
     assert!(check().dirty);
-    git(&linked, &["checkout", "--", "tracked"]);
+    git(&linked, &["add", "tracked"]);
+    assert!(check().dirty);
+    git(
+        &linked,
+        &[
+            "restore",
+            "--source=HEAD",
+            "--staged",
+            "--worktree",
+            "tracked",
+        ],
+    );
     std::fs::create_dir(linked.join(".herdr")).unwrap();
     std::fs::write(
         linked.join(".herdr/worktree.toml"),

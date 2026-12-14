@@ -19,7 +19,15 @@ extension DemoData {
             ],
             suggestion: draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                 ? nil
-                : ChatCredit.Suggestion(need: .light, option: "model", choice: "sonnet", name: "Sonnet", factor: "~0.4×")
+                : ChatCredit.Suggestion(need: .light, option: "model", choice: "sonnet", name: "Sonnet", factor: "~0.4×"),
+            pace: ChatCredit.Pace(
+                rate: "1.5×",
+                ratio: 1.5,
+                window: .weekly,
+                runsOut: "1d 4h",
+                resetsIn: "3d 12h",
+                exhausted: false
+            )
         )
     }
 }

@@ -11,6 +11,8 @@ struct BotsView: View {
     @State private var thread: String?
     @State private var editing = false
     @State private var profile = BotProfile()
+    @State private var acpCommandText = ""
+    @State private var providerKeyDraft = ""
     @State private var inviting = false
     @State private var label = ""
     @State private var key = ""
@@ -33,6 +35,7 @@ struct BotsView: View {
 
     private var bot: BotPage.Bot? { selected == nil ? nil : page?.bots.first }
     private var current: BotPage.Chat? { page?.chats.first { $0.id == thread } }
+    private var runtimeLocked: Bool { selected != nil && page?.chats.isEmpty == false }
 
     var body: some View {
         Form {
@@ -49,9 +52,9 @@ struct BotsView: View {
             } else if let page, let bot {
                 Section {
                     Label(bot.profile.name, systemImage: "person.crop.circle").font(.headline)
-                    if !bot.profile.model.isEmpty {
-                        Text("\(bot.profile.model) · \(page.remaining) requests left today").foregroundStyle(.secondary)
-                        Text("Text only · Resets at 00:00 UTC").font(.caption)
+                    if bot.profile.hasTextBackend || !bot.profile.model.isEmpty {
+                        Text("\(bot.profile.backendSummary) · \(page.remaining) requests left today").foregroundStyle(.secondary)
+                        Text(bot.profile.backend == .acp ? "Isolated text only · Resets at 00:00 UTC" : "Text only · Resets at 00:00 UTC").font(.caption)
                     }
                     if device == nil {
                         Text(bot.profile.instructions)
@@ -59,11 +62,16 @@ struct BotsView: View {
                         Text("Expires \(Date(timeIntervalSince1970: page.expires).formatted())").font(.caption)
                         if !page.accepted { Button("Accept invitation") { chat("accept") } }
                     } else {
-                        Button("Edit instructions, skill & memory") { profile = bot.profile; editing = true }
+                        Button("Edit profile, backend & memory") {
+                            profile = bot.profile
+                            acpCommandText = BotCommandTokens.format(bot.profile.acpCommand)
+                            providerKeyDraft = ""
+                            editing = true
+                        }
                     }
                 }
                 if page.accepted {
-                    if !bot.profile.model.isEmpty { conversations(page) }
+                    if bot.profile.hasTextBackend || !bot.profile.model.isEmpty { conversations(page) }
                     if let device {
                         workspace(device, bot.profile)
                         access(page, bot.id)
@@ -77,7 +85,12 @@ struct BotsView: View {
                     ForEach(page.bots) { b in
                         Button(b.profile.name) { perform(BotCommand(op: "read", bot: b.id)) }
                     }
-                    Button("New bot", systemImage: "plus") { profile = BotProfile(); editing = true }
+                    Button("New bot", systemImage: "plus") {
+                        profile = BotProfile()
+                        acpCommandText = ""
+                        providerKeyDraft = ""
+                        editing = true
+                    }
                 }
             }
         }
@@ -104,7 +117,7 @@ struct BotsView: View {
             Button(command.op == "invite" ? "Grant access for seven days" : "Remove access or data",
                    role: command.op == "invite" ? nil : .destructive) { perform(command) }
         } message: { command in
-            Text(command.op == "invite" ? "Verify this key with \(label). Only the name, local model and shared brief will be available. Four requests per day." : "This removes the selected data on the host. Delivered copies cannot be recalled.")
+            Text(command.op == "invite" ? "Verify this key with \(label). Only the name, backend label and shared brief will be available. Four requests per day." : "This removes the selected data on the host. Delivered copies cannot be recalled.")
         }
         .task(id: phase == .active && device == nil ? selected : nil) {
             guard phase == .active, device == nil, let id = selected else { return }
@@ -155,6 +168,78 @@ struct BotsView: View {
             TextField("Private memory", text: $profile.memory, axis: .vertical)
             Text("Clear memory to stop including it in new prompts. Earlier messages remain.").font(.caption)
         }
+        Section("Text chats and sharing backend") {
+            Picker("Backend", selection: $profile.backend) {
+                ForEach(BotBackend.allCases) { Text($0.label).tag($0) }
+            }
+            .disabled(runtimeLocked)
+            if runtimeLocked {
+                Text("Delete existing text conversations before changing backend or model.").font(.caption)
+            }
+            if profile.backend == .acp {
+                if let agents = page?.agents, !agents.isEmpty {
+                    Picker("ACP agent", selection: $profile.agent) {
+                        Text("Custom command").tag("")
+                        ForEach(agents) { a in
+                            Text(a.installed ? a.name : "\(a.name) (not installed)").tag(a.id)
+                        }
+                    }
+                    .disabled(runtimeLocked)
+                    .onChange(of: profile.agent) { _, next in
+                        if profile.backend == .acp && !next.isEmpty { acpCommandText = "" }
+                    }
+                } else {
+                    TextField("ACP agent ID (e.g. claude, codex, gemini)", text: $profile.agent)
+                        .autocorrectionDisabled().textInputAutocapitalization(.never)
+                        .disabled(runtimeLocked)
+                        .onChange(of: profile.agent) { _, next in
+                            if profile.backend == .acp && !next.isEmpty { acpCommandText = "" }
+                        }
+                }
+                TextField("Custom ACP command (optional, e.g. my-acp --acp)", text: $acpCommandText)
+                    .autocorrectionDisabled().textInputAutocapitalization(.never)
+                    .disabled(runtimeLocked)
+                TextField(profile.backend.modelPlaceholder, text: $profile.model)
+                    .autocorrectionDisabled().textInputAutocapitalization(.never)
+                    .disabled(runtimeLocked)
+                Text("Runs in an isolated empty directory with no MCP servers and all tool permissions denied.").font(.caption)
+            } else {
+                TextField(profile.backend.modelPlaceholder, text: $profile.model)
+                    .autocorrectionDisabled().textInputAutocapitalization(.never)
+                    .disabled(runtimeLocked)
+                if profile.backend.usesEndpoint {
+                    TextField(
+                        profile.backend == .ollama ? "Optional Ollama URL (default http://127.0.0.1:11434)" : "Endpoint URL (HTTPS or local HTTP)",
+                        text: $profile.endpoint
+                    )
+                    .autocorrectionDisabled().textInputAutocapitalization(.never)
+                    .disabled(runtimeLocked)
+                }
+                if profile.backend.acceptsKey {
+                    let status = page?.providers.first { $0.backend == profile.backend }
+                    if status?.saved == true {
+                        Text("\(profile.backend.label) API key saved in ~/.config/sheprd on this computer.").font(.caption)
+                    } else if status?.configured == true && profile.backend.requiresKey {
+                        Text("\(profile.backend.label) API key detected from host environment.").font(.caption)
+                    } else if profile.backend.requiresKey {
+                        Text("Save an API key below or set the host environment variable.").font(.caption)
+                    }
+                    SecureField("Provider API key (stored privately on host)", text: $providerKeyDraft)
+                        .autocorrectionDisabled().textInputAutocapitalization(.never)
+                    Button("Save \(profile.backend.label) key") {
+                        perform(BotCommand(op: "set_key", bot: selected, key: providerKeyDraft, provider: profile.backend))
+                    }.disabled(providerKeyDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    if status?.saved == true {
+                        Button("Clear saved \(profile.backend.label) key", role: .destructive) {
+                            perform(BotCommand(op: "set_key", bot: selected, key: "", provider: profile.backend))
+                        }
+                    }
+                }
+                if profile.backend == .ollama {
+                    Text("Leave model blank to use workspace agents only.").font(.caption)
+                }
+            }
+        }
         if let device {
             Section("Workspace defaults") {
                 if let options {
@@ -178,15 +263,12 @@ struct BotsView: View {
                 }
             }
         }
-        Section("Local text chats and sharing") {
-            TextField("Optional Ollama model", text: $profile.model)
-                .autocorrectionDisabled().textInputAutocapitalization(.never)
-                .disabled(page?.chats.isEmpty == false)
-            Text("Leave blank to use installed workspace agents only.").font(.caption)
-        }
         Button("Save bot") {
+            var toSave = profile
+            toSave.endpoint = toSave.backend.usesEndpoint ? toSave.endpoint.trimmingCharacters(in: .whitespacesAndNewlines) : ""
+            toSave.acpCommand = toSave.backend == .acp ? BotCommandTokens.parse(acpCommandText) : []
             perform(BotCommand(op: selected == nil ? "create" : "edit", bot: selected,
-                               revision: page?.revision, profile: profile))
+                               revision: page?.revision, profile: toSave))
         }.disabled(profile.name.isEmpty)
         if let selected {
             Button("Delete bot and all grants", role: .destructive) {
@@ -245,7 +327,7 @@ struct BotsView: View {
                     confirmation = BotCommand(op: "revoke", bot: id, grant: g.id)
                 }
             }
-            if bot?.profile.model.isEmpty == false {
+            if bot?.profile.hasTextBackend == true {
                 DisclosureGroup("Invite a trusted device", isExpanded: $inviting) {
                     TextField("Person", text: $label)
                     TextField("Their verified public key", text: $key, axis: .vertical)
@@ -310,6 +392,7 @@ struct BotsView: View {
         accessPaused = false
         selected = nil; thread = nil; page = nil; options = nil; folder = ""
         taskText = ""; draft = ""; label = ""; brief = ""; key = ""; inviting = false; problem = nil
+        acpCommandText = ""; providerKeyDraft = ""
     }
 
     private func chat(_ op: String) {
@@ -342,8 +425,12 @@ struct BotsView: View {
                 if cmd.op == "delete" { clear() }
                 accessPaused = false
                 page = updated
-                selected = ["list", "delete"].contains(cmd.op) ? nil : updated.bots.first?.id
-                editing = false
+                if cmd.op != "set_key" {
+                    selected = ["list", "delete"].contains(cmd.op) ? nil : updated.bots.first?.id
+                    editing = false
+                } else {
+                    providerKeyDraft = ""
+                }
                 if cmd.op == "edit" || cmd.op == "create" {
                     folder = profile.folder
                     agent = profile.agent

@@ -5,7 +5,7 @@
 //! it; this app only carries the file over SSH.
 
 use super::{Error, Fleet, Machine, Standing, agent};
-use crate::{remote::supervisor::Client, teleport::Host};
+use crate::{i18n::fl, remote::supervisor::Client, teleport::Host};
 use gpui::{App, BackgroundExecutor};
 use sheprd_client::ConnectTarget;
 use sheprd_relay_agent::access::Access;
@@ -63,18 +63,28 @@ pub(super) fn known_keys(target: &str) -> Result<Vec<String>, Error> {
     sheprd_client::known_host_keys(target).map_err(Error::Trust)
 }
 
+/// What [`share_one`] leaves on a host: its id in the fleet, and whether
+/// the account has a systemd-homed home, whose agent stops at logout.
+pub(super) struct Shared {
+    /// The shared host's id.
+    pub(super) host: String,
+    /// Whether the account has a systemd-homed home.
+    pub(super) homed: bool,
+}
+
 /// Shares `machine`, which runs no Sheprd daemon, as a plain host, leaving
 /// out the computer members in `deny`: installs or updates its agent on
 /// this computer's relays, checks the host key it reports against this
 /// computer's known hosts, has the daemon add it, and hands it its first
-/// access file. Returns the shared host's id on success.
+/// access file. Returns what was shared on success: its id, and whether
+/// the account has a systemd-homed home.
 pub(super) async fn share_one(
     client: &Client,
     executor: &BackgroundExecutor,
     machine: &Machine,
     view: &View,
     deny: Vec<String>,
-) -> Result<String, Error> {
+) -> Result<Shared, Error> {
     // Before anything runs on the machine.
     let target = strict_target(&machine.target)?;
     let relays = relays(view);
@@ -115,7 +125,10 @@ pub(super) async fn share_one(
     )
     .await?;
     keep(client, executor, machine, &host, &report).await?;
-    Ok(host)
+    Ok(Shared {
+        host,
+        homed: report.homed,
+    })
 }
 
 /// Shares `machine`, which runs no Sheprd daemon, as a plain host, leaving
@@ -123,7 +136,8 @@ pub(super) async fn share_one(
 /// being told the agent is installed): installs or updates its agent on
 /// this computer's relays, checks the host key it reports against this
 /// computer's known hosts, has the daemon add it, and hands it its first
-/// access file.
+/// access file. The fleet's notice records a systemd-homed account, whose
+/// agent stops at logout; `done` carries the failure alone.
 pub(crate) fn share(
     cx: &mut App,
     id: String,
@@ -142,15 +156,22 @@ pub(crate) fn share(
     let executor = cx.background_executor().clone();
     cx.spawn(async move |cx| {
         let outcome = share_one(&client, &executor, &machine, &view, deny).await;
+        let notice = match &outcome {
+            Ok(Shared { homed, .. }) => {
+                homed.then(|| homed_notice(std::slice::from_ref(&machine.label)))
+            }
+            Err(_) => None,
+        };
         cx.update(|cx| {
             Fleet::set_acting(cx, &id, false);
-            if let Ok(host) = &outcome {
+            if let Ok(Shared { host, .. }) = &outcome {
                 let host = host.clone();
                 Fleet::set_link(cx, &id, |link| {
                     link.standing = Standing::Agent;
                     link.host = Some(host);
                 });
             }
+            Fleet::set_notice(cx, notice);
             Fleet::refresh(cx);
             done(outcome.err().as_ref().map(shown), cx);
         });
@@ -195,10 +216,11 @@ async fn removed_lists(client: &Client) -> Result<Vec<String>, Error> {
 /// Shares each plain SSH machine in `machines` in turn, as [`share`] does one
 /// (with no member denied), which a person here approved as one change. A
 /// failure does not stop the others; `done` gets the first, naming its machine
-/// when there were several. Machines matching the fleet's removed hosts or
-/// removed members are skipped and settled to [`Standing::Removed`] so one-click
-/// bulk sharing never re-admits a removed host; fails closed if the removed
-/// lists cannot be read.
+/// when there were several. The fleet's notice records every machine whose
+/// account has a systemd-homed home. Machines matching the fleet's removed
+/// hosts or removed members are skipped and settled to [`Standing::Removed`]
+/// so one-click bulk sharing never re-admits a removed host; fails closed if
+/// the removed lists cannot be read.
 pub(crate) fn share_all(
     cx: &mut App,
     machines: Vec<(String, Machine)>,
@@ -243,6 +265,7 @@ pub(crate) fn share_all(
             }
         };
         let mut failure = None;
+        let mut homed: Vec<String> = Vec::new();
         let record_failure = |failure: &mut Option<String>, label: &str, error: &Error| {
             tracing::debug!(%error, "Could not share a plain host with the fleet");
             let message = shown(error);
@@ -298,10 +321,12 @@ pub(crate) fn share_all(
             let outcome = share_one(&client, &executor, &machine, &view, Vec::new()).await;
             if let Err(error) = &outcome {
                 record_failure(&mut failure, &machine.label, error);
+            } else if matches!(outcome, Ok(Shared { homed: true, .. })) {
+                homed.push(machine.label.clone());
             }
             cx.update(|cx| {
                 Fleet::set_acting(cx, &id, false);
-                if let Ok(host) = &outcome {
+                if let Ok(Shared { host, .. }) = &outcome {
                     let host = host.clone();
                     Fleet::set_link(cx, &id, |link| {
                         link.standing = Standing::Agent;
@@ -311,6 +336,7 @@ pub(crate) fn share_all(
             });
         }
         cx.update(|cx| {
+            Fleet::set_notice(cx, (!homed.is_empty()).then(|| homed_notice(&homed)));
             Fleet::refresh(cx);
             done(failure, cx);
         });
@@ -325,8 +351,29 @@ pub(crate) fn shown(error: &Error) -> String {
     match error {
         Error::AgentBuild(error) => error.localize(),
         Error::Build(error) => error.localize(),
+        // A host script's failure keeps its stderr tail as a diagnostic;
+        // a share that failed for a reason the host spelled out says so.
+        Error::Run(source) => format!("{error}: {source}"),
         other => other.to_string(),
     }
+}
+
+/// What a person reads after sharing plain hosts whose accounts have
+/// systemd-homed homes: the homes stay locked until their owners log in,
+/// so linger is left off and the agents run only while those people are
+/// logged in (systemd/systemd#34151). Each host name is sanitized and
+/// bounded where it enters, so the assembled notice is safe to show whole:
+/// no list length loses a name or the words that end it.
+pub(super) fn homed_notice(hosts: &[String]) -> String {
+    let names: Vec<String> = hosts
+        .iter()
+        .map(|host| crate::notifications::safe_text(host, 64))
+        .collect();
+    fl!(
+        "settings-fleet-homed-notice-detail",
+        count = names.len(),
+        hosts = names.join(", ")
+    )
 }
 
 /// What a plain-host sync decided for a machine.

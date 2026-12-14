@@ -29,14 +29,18 @@ fn ids(nodes: &[Node]) -> Vec<String> {
         .collect()
 }
 
-fn body(module: &mut Mod, state: &State, now: SystemTime) -> Vec<Node> {
+fn section(module: &mut Mod, state: &State, now: SystemTime) -> Vec<Node> {
     let Some(Node::Column(root)) = module.view(state, now).unwrap() else {
         panic!("expected root column");
     };
     let Node::Column(section) = &root.children[0] else {
         panic!("expected the Review issues section");
     };
-    let Node::Column(body) = &section.children[1] else {
+    section.children.clone()
+}
+
+fn body(module: &mut Mod, state: &State, now: SystemTime) -> Vec<Node> {
+    let Node::Column(body) = &section(module, state, now)[1] else {
         panic!("expected the section body");
     };
     body.children.clone()
@@ -59,7 +63,7 @@ fn resolved_findings_fold_under_the_open_ones() {
     let sources = crate::mods::chat_rail::bundled_sources().unwrap();
     let now = SystemTime::now();
     let mut module = Mod::load(&sources, crate::mods::chat_rail::rail_limits(), now).unwrap();
-    let state = State {
+    let mut state = State {
         chat: Some(Chat {
             pane: "w1:p2".into(),
             reviews: Some(ChatReviews {
@@ -108,4 +112,28 @@ fn resolved_findings_fold_under_the_open_ones() {
         action("chat-rail-review-resolved-0"),
         Some(Action::OpenUrl("https://github.com/a/b/pull/17".into()))
     );
+
+    let has_fix_all = |nodes: &[Node]| {
+        let Node::Row(header) = &nodes[0] else {
+            panic!("expected review header");
+        };
+        header.children.iter().any(|node| {
+            matches!(
+                node, Node::Button(button) if button.action == Action::ChatDraftAllReviews
+            )
+        })
+    };
+    let expanded = section(&mut module, &state, now);
+    click(&mut module, &expanded, "chat-rail-section-7", now);
+    let collapsed = section(&mut module, &state, now);
+    assert_eq!(collapsed.len(), 1);
+    assert!(has_fix_all(&collapsed));
+
+    let reviews = state.chat.as_mut().unwrap().reviews.as_mut().unwrap();
+    reviews.incomplete = true;
+    assert!(!has_fix_all(&section(&mut module, &state, now)));
+    let reviews = state.chat.as_mut().unwrap().reviews.as_mut().unwrap();
+    reviews.incomplete = false;
+    reviews.findings.clear();
+    assert!(!has_fix_all(&section(&mut module, &state, now)));
 }

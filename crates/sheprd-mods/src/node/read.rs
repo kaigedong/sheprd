@@ -397,7 +397,7 @@ impl Props {
     }
 
     /// At most one of `command`, `msg`, `inspect`, `stop`, `open_url`,
-    /// `draft_review`, `refresh_reviews`, or `trigger_review` (or their
+    /// `draft_review`, `draft_all_reviews`, `refresh_reviews`, or `trigger_review` (or their
     /// names from before review services, `*_greptile`).
     fn optional_action(&mut self) -> Found<Option<Action>> {
         let command = self.text("command", MAX_LABEL)?;
@@ -410,6 +410,7 @@ impl Props {
             None
         };
         let draft_review = self.text("draft_review", MAX_TEXT)?;
+        let draft_all_reviews = self.bool("draft_all_reviews")?;
         let refresh_reviews = self.bool("refresh_reviews")?;
         let trigger_review = self.bool("trigger_review")?;
         let draft_greptile = self.text("draft_greptile", MAX_TEXT)?;
@@ -462,6 +463,9 @@ impl Props {
                 }
                 pick(key, Action::ChatDraftReview(finding_id))?;
             }
+        }
+        if draft_all_reviews == Some(true) {
+            pick("draft_all_reviews", Action::ChatDraftAllReviews)?;
         }
         for (key, refresh) in [
             ("refresh_reviews", refresh_reviews),

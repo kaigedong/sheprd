@@ -6,6 +6,8 @@ import SwiftUI
 /// Buttons, search and filters, the composer's parts, and the next step.
 struct CatalogControls: View {
     @State private var range: ClosedRange<Int>? = 7...10
+    @State private var browsing = false
+    @State private var tab = ComposerChoice.Tab.commands
     @State private var query = ""
     @State private var filters: Set<String> = ["Unread"]
     @State private var view = "Pull requests"
@@ -16,6 +18,12 @@ struct CatalogControls: View {
 
     var body: some View {
         CatalogPageScroll {
+            CatalogSection(title: "MorningBulb", note: "On return and after opening the recap.") {
+                HStack {
+                    MorningBulb(seen: false, count: 2, animate: true, markAnimated: {}, open: {})
+                    MorningBulb(seen: true, count: 2, animate: false, markAnimated: {}, open: {})
+                }
+            }
             CatalogSection(title: "Context tray", note: "Inspect an excerpt or preview the whole message.") {
                 ContextTray(items: [DraftContext(device: "sample", workspace: "demo", destinationEpoch: "example",
                                                 kind: .file, label: "tides.ts", origin: "Studio", first: 7, last: 10)]) { _ in }
@@ -44,6 +52,9 @@ struct CatalogControls: View {
                     IconCircleButton(systemImage: "arrow.up", label: "Send", prominent: true) {}
                     IconCircleButton(systemImage: "stop.fill", label: "Stop", prominent: true, tint: Home.AgentStatus.blocked.color) {}
                 }
+            }
+            CatalogSection(title: "MergeMethodPicker", note: "Selection and confirmation are separate.") {
+                MergeMethodPicker(methods: PullRequestMergeMethod.allCases, last: .squash, count: 4, base: "main") { _ in }
             }
             CatalogSection(title: "GitHub Projects", note: "An issue opens its conversation. Draft items have no repository.") {
                 ProjectItemLabel(title: "Remember the offline map", metadata: "luma/atlas #42 · Open · @sky · mobile")
@@ -98,6 +109,13 @@ struct CatalogControls: View {
                     ChangedFile(path: "retry.test.ts", status: .added, added: 12, removed: 0, shown: .text)
                 ], total: 2)) { _ in 1 }
             }
+            Button("Browse composer actions") { browsing = true }
+                .sheet(isPresented: $browsing) {
+                    ComposerPalette(agent: "Codex", choices: ComposerChoice.choices(
+                        commands: [SlashCommand(name: "skill:pdf", description: "Read PDFs")],
+                        shortcuts: [.proceed], session: true, model: true),
+                        full: false, paste: true, context: true, busy: false, tab: $tab) { _ in browsing = false }
+                }
             CatalogSection(title: "Composer", note: "One capsule: attach, the field, then mic and talk, send, or stop as the draft and the agent allow.") {
                 HStack(alignment: .bottom, spacing: 2) {
                     IconCircleButton(systemImage: "plus", label: "Attach", inline: true) {}

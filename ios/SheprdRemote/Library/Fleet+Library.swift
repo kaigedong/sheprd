@@ -113,18 +113,29 @@ extension Fleet {
         }
     }
 
-    /// The chat `entry` was sent in, while it is still open on its computer.
-    func libraryRoute(_ entry: LibraryEntry) -> Route? {
-        guard let pane = entry.item.pane else { return nil }
-        if let owner = libraryOwner(entry) {
-            return AgentControl.route(for: .chat(pane: pane), on: owner, fleet: self)
+    func libraryRoute(_ entry: LibraryEntry) -> LibraryDestination? {
+        let owner = libraryOwner(entry)
+        let chats = chatItems.filter { item in
+            if let owner { return item.computer.device == owner }
+            return !entry.others.contains(item.computer.device)
         }
-        // Panes are numbered alike on every computer, so without knowing
-        // which it was, only the same chat by title will do.
-        let chats = chatItems.filter {
-            $0.chat.pane == pane && $0.chat.title == entry.item.chat && !entry.others.contains($0.computer.device)
+        let source = entry.item
+        if let index = source.chatIndex(in: chats.map(\.chat), ownerKnown: owner != nil) {
+            let item = chats[index]
+            return LibraryDestination(route: .chat(item.key, title: item.chat.title), entry: source.entry)
         }
-        guard chats.count == 1, let item = chats.first else { return nil }
-        return .chat(item.key, title: item.chat.title)
+
+        // Preserve terminal conversations, but never reopen a rejected chat
+        // through the more permissive pane-only route.
+        guard let owner, let pane = source.pane,
+              !chats.contains(where: { ScreenLink.pane($0.chat.pane, isNamed: pane) }),
+              let route = AgentControl.route(for: .chat(pane: pane), on: owner, fleet: self)
+        else { return nil }
+        return LibraryDestination(route: route, entry: source.entry)
     }
+}
+
+struct LibraryDestination {
+    let route: Route
+    let entry: EntryId?
 }

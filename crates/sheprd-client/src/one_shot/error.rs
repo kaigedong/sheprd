@@ -4,6 +4,8 @@
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     // keep-sorted start
+    #[error("Claude request failed (HTTP {0})")]
+    Api(u16),
     #[error("Claude was stopped")]
     Cancelled,
     #[error("Claude answered nothing")]

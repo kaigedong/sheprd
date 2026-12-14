@@ -1,6 +1,7 @@
 package org.sheprd.remote.net
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
@@ -17,7 +18,6 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import okhttp3.WebSocket
-import okhttp3.WebSocketListener
 import java.io.IOException
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -45,7 +45,9 @@ import org.sheprd.model.Home
 import org.sheprd.model.ChatInbox
 import org.sheprd.model.InstallLink
 import org.sheprd.model.LabelEdit
+import org.sheprd.model.ChatVideoRequest
 import org.sheprd.model.LibraryCursor
+import org.sheprd.model.LibraryItem
 import org.sheprd.model.LibraryListing
 import org.sheprd.model.LibraryPurged
 import org.sheprd.model.LibraryQuery
@@ -89,9 +91,11 @@ class UnauthorizedDeviceException : Exception("This device was unpaired or revok
 class RemoteClient(
     val origin: String,
     val fingerprint: Fingerprint,
+    events: okhttp3.EventListener = okhttp3.EventListener.NONE,
 ) {
     private val isLoopback = origin.startsWith("https://127.0.0.1:")
     private val client: OkHttpClient = PinnedTrustManager.buildClient(fingerprint, isLoopbackRelay = isLoopback)
+        .newBuilder().eventListener(events).build()
 
     internal suspend fun botChallenge(): BotChallenge = send("POST", "/api/v2/bots/challenge")
 
@@ -137,7 +141,7 @@ class RemoteClient(
      * as text, the lists inflated from the daemon's binary frames. A daemon
      * that predates compression ignores the query and sends text.
      */
-    fun openLiveSocket(bearer: String, listener: WebSocketListener): WebSocket {
+    internal fun openLiveSocket(bearer: String, listener: LiveSocketListener): WebSocket {
         val wsUrl = origin.replaceFirst("https://", "wss://") + "/api/v2/live?compress=deflate"
         val wsClient = client.newBuilder().readTimeout(0, TimeUnit.SECONDS).build()
         val req = Request.Builder()
@@ -315,6 +319,16 @@ class RemoteClient(
             LibraryListing.decode(executeRaw("GET", "/api/v2/library?${query.parameters(before, limit)}", null, bearer, 20))
         }
 
+    suspend fun chatVideo(request: ChatVideoRequest, bearer: String): LibraryItem? = withContext(Dispatchers.IO) {
+        val body = SheprdJson.encodeToString(ChatVideoRequest.serializer(), request)
+        try {
+            val text = executeRaw("POST", "/api/v2/library/video", body, bearer, 20)
+            LibraryItem.decode(SheprdJson.parseToJsonElement(text))
+        } catch (e: RemoteStatusException) {
+            if (e.statusCode == 404) null else throw e
+        }
+    }
+
     /** A Library item's JPEG preview, or null when the computer has none. */
     suspend fun libraryThumb(id: String, bearer: String): ByteArray? = withContext(Dispatchers.IO) {
         val req = Request.Builder()
@@ -347,11 +361,23 @@ class RemoteClient(
         return send("POST", "/api/v2/library/purge", bodyJson = body, bearer = bearer, timeoutSec = 60)
     }
 
+    suspend fun downloadWorkspaceVideo(
+        workspace: String,
+        query: org.sheprd.model.FileQuery,
+        destFile: File,
+        bearer: String,
+        onProgress: (Long, Long) -> Unit,
+    ): File = download(
+        "/api/v2/workspaces/${seg(workspace)}/files", destFile, bearer, onProgress,
+        SheprdJson.encodeToString(org.sheprd.model.FileQuery.serializer(), query),
+    )
+
     private suspend fun download(
         path: String,
         destFile: File,
         bearer: String,
         onProgress: (downloadedBytes: Long, totalBytes: Long) -> Unit,
+        videoQuery: String? = null,
     ): File =
         withContext(Dispatchers.IO) {
             destFile.parentFile?.mkdirs()
@@ -359,12 +385,23 @@ class RemoteClient(
             val req = Request.Builder()
                 .url(origin + path)
                 .header("Authorization", "Bearer $bearer")
+                .apply { if (videoQuery != null) post(videoQuery.toRequestBody("application/json".toMediaType())) }
                 .build()
             try {
                 client.newBuilder().readTimeout(60, TimeUnit.SECONDS).build().newCall(req).execute().use { res ->
                     if (!res.isSuccessful) throw RemoteStatusException(res.code, "Could not download file (HTTP ${res.code})")
                     val body = res.body ?: error("Empty response body")
                     val total = body.contentLength()
+                    if (videoQuery != null && body.contentType()?.toString() != "application/octet-stream") {
+                        val answer = res.peekBody(8192).string()
+                        val error = runCatching { SheprdJson.decodeFromString(org.sheprd.model.FileAnswer.serializer(), answer).error }.getOrNull()
+                        throw IOException(when (error) {
+                            "large" -> "Video preview is limited to 512 MiB."
+                            "moved" -> "Workspace changed. Reopen Files."
+                            "busy" -> "Computer busy. Try again."
+                            else -> "Couldn’t download video. Check that the computer is up to date."
+                        })
+                    }
                     onProgress(0L, total)
                     body.byteStream().use { input ->
                         partFile.outputStream().use { output ->
@@ -372,6 +409,7 @@ class RemoteClient(
                             var copied = 0L
                             var lastReported = 0L
                             while (true) {
+                                ensureActive()
                                 val read = input.read(buffer)
                                 if (read < 0) break
                                 output.write(buffer, 0, read)

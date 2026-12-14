@@ -14,6 +14,7 @@ struct AskAccessory: View {
     /// The agent asked last, whose mark leads the bar.
     var agent: String?
     var enabled = true
+    var showsRecap = false
     var ask: () -> Void
     var create: () -> Void
     @Environment(\.tabViewBottomAccessoryPlacement) private var placement
@@ -44,6 +45,7 @@ struct AskAccessory: View {
             }
             .accessibilityLabel("Ask anything")
             .accessibilityIdentifier("ask")
+            if showsRecap { MorningButton(ask: ask) }
             Divider().padding(.vertical, Tokens.Space.l)
             Button(action: create) {
                 Image(systemName: Self.createSymbol).font(.body.weight(.semibold))

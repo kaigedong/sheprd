@@ -1,4 +1,4 @@
-use crate::push::plain::{plain, verdict_first};
+use crate::push::plain::{plain, verdict};
 
 #[test]
 fn size_marks_and_code_marks_leave_their_text() {
@@ -34,8 +34,8 @@ fn size_marks_in_code_stay_text_and_never_lead() {
     assert_eq!(plain("Use `:big[FAIL]` here"), "Use :big[FAIL] here");
     assert_eq!(plain("```\n:huge[x]\n```"), ":huge[x]");
     assert_eq!(
-        verdict_first("I checked. Use `:big[FAIL]` in the fixture. :big[All tests pass.]"),
-        "All tests pass. I checked. Use :big[FAIL] in the fixture."
+        verdict("I checked. Use `:big[FAIL]` in the fixture. :big[All tests pass.]"),
+        "All tests pass."
     );
 }
 
@@ -46,14 +46,10 @@ fn a_verdict_after_a_list_without_periods_still_leads() {
         .collect::<Vec<_>>()
         .join("\n");
     let reply = format!("{items}\n\n:big[All tests pass.] Ready to merge.");
-    assert!(
-        verdict_first(&reply).starts_with("All tests pass. updated module number 1 "),
-        "{}",
-        verdict_first(&reply)
-    );
+    assert_eq!(verdict(&reply), "All tests pass.");
     // A heading ends its sentence as a period would.
     assert_eq!(
-        verdict_first("# Result\n\nDetails first :big[Green] then more"),
-        "Details first Green then more Result"
+        verdict("# Result\n\nDetails first :big[Green] then more"),
+        "Details first Green then more"
     );
 }

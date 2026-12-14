@@ -28,6 +28,15 @@ use std::{
 
 type Build = Rc<dyn Fn() -> AnyElement>;
 
+/// A slot as the layer draws it: bounds, clip, fade, hover area and mark.
+type Drawable = (
+    Bounds<Pixels>,
+    ContentMask<Pixels>,
+    f32,
+    Option<HitboxId>,
+    Build,
+);
+
 /// The most frames a second a repeating mark asks for. A window can show
 /// many at once, and a turning or pulsing mark reads as smooth at this rate.
 pub(crate) const MAX_FPS: f32 = 30.;
@@ -48,6 +57,10 @@ struct Slot {
 #[derive(Default)]
 pub(crate) struct Marks {
     hosts: RefCell<Vec<EntityId>>,
+    /// Hosts drawn since the layer last drew; only their slots show. A host
+    /// kept alive off screen, such as a region Moonframe no longer places,
+    /// keeps its slots.
+    drawn: RefCell<Vec<EntityId>>,
     slots: RefCell<Vec<Slot>>,
     /// What each host draws over its own rows, which no mark shows through.
     covers: RefCell<Vec<(EntityId, Bounds<Pixels>)>>,
@@ -72,6 +85,30 @@ impl Marks {
     pub(crate) fn begin_frame(&self, root: EntityId) {
         self.open.set(true);
         self.forget(root);
+        self.note_drawn(root);
+    }
+
+    /// Notes that `host` draws in this frame, its paint reused or not.
+    pub(crate) fn note_drawn(&self, host: EntityId) {
+        let mut drawn = self.drawn.borrow_mut();
+        if !drawn.contains(&host) {
+            drawn.push(host);
+        }
+    }
+
+    /// The slots of the hosts drawn since the layer last drew, each with its
+    /// uncovered clip. The next call needs those hosts drawn again.
+    fn take_drawable(&self) -> Vec<Drawable> {
+        let drawn = self.drawn.take();
+        self.slots
+            .borrow()
+            .iter()
+            .filter(|slot| drawn.contains(&slot.host))
+            .map(|slot| {
+                let mask = self.uncovered(slot.host, slot.mask);
+                (slot.bounds, mask, slot.fade, slot.hider, slot.build.clone())
+            })
+            .collect()
     }
 
     /// Lets `host`, a cached view drawn beside the root rather than inside
@@ -223,16 +260,7 @@ impl Element for LayerElement {
         cx: &mut App,
     ) {
         self.marks.open.set(false);
-        let slots: Vec<_> = self
-            .marks
-            .slots
-            .borrow()
-            .iter()
-            .map(|slot| {
-                let mask = self.marks.uncovered(slot.host, slot.mask);
-                (slot.bounds, mask, slot.fade, slot.hider, slot.build.clone())
-            })
-            .collect();
+        let slots = self.marks.take_drawable();
         self.drawn = slots
             .into_iter()
             .enumerate()
@@ -539,10 +567,40 @@ impl Element for Layered {
 mod tests {
     #![allow(clippy::expect_used)]
 
-    use super::Marks;
+    use super::{Marks, Slot};
     use crate::sidebar::layout_tests::{fixture_window, run_frames};
-    use gpui::{Bounds, ContentMask, EntityId, point, px, size};
-    use std::time::Duration;
+    use gpui::{Bounds, ContentMask, EntityId, IntoElement as _, point, px, size};
+    use std::{rc::Rc, time::Duration};
+
+    fn slot(host: EntityId, top: f32) -> Slot {
+        Slot {
+            host,
+            bounds: Bounds::new(point(px(0.), px(top)), size(px(12.), px(12.))),
+            mask: ContentMask {
+                bounds: Bounds::new(point(px(0.), px(0.)), size(px(200.), px(300.))),
+            },
+            fade: 1.,
+            hider: None,
+            build: Rc::new(|| gpui::Empty.into_any_element()),
+        }
+    }
+
+    /// A host kept alive but no longer drawn, such as a region Moonframe
+    /// stopped placing, leaves no mark: the layer draws only the slots of
+    /// hosts drawn since it last drew.
+    #[test]
+    fn the_layer_skips_slots_of_hosts_not_drawn_since_it_last_drew() {
+        let (shown, gone) = (EntityId::from(1_u64), EntityId::from(2_u64));
+        let marks = Marks::default();
+        marks.slots.borrow_mut().push(slot(shown, 10.));
+        marks.slots.borrow_mut().push(slot(gone, 40.));
+        marks.note_drawn(shown);
+        let drawable = marks.take_drawable();
+        assert_eq!(drawable.len(), 1);
+        assert_eq!(drawable[0].0.origin.y, px(10.));
+        assert!(marks.take_drawable().is_empty());
+        assert_eq!(marks.len(), 2, "slots stay until their host renders again");
+    }
 
     /// A header pinned across the list hides the marks under it: their clip
     /// starts below it. A narrower cover, or another host's, clips nothing.

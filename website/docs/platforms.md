@@ -15,7 +15,7 @@ Most of Sheprd works the same on macOS, Linux and Windows. This page lists the r
 | macOS | macOS 14.2 Sonoma or newer, Apple Silicon or Intel. Signed, notarized universal app. |
 | Linux | x86_64 or ARM64 with glibc 2.39 or newer (Ubuntu 24.04, Debian 13, Fedora 40, current Arch, or later), and a Vulkan driver for your GPU. |
 | Windows | Windows 10 or 11, x86_64 or ARM64. |
-| Phones | Any modern browser for the remote control web app. The native iPhone and iPad app needs iOS 26 and is in TestFlight beta. |
+| Phones | Any modern browser for the remote control web app. Native apps require iOS or iPadOS 26 or later, or Android 10 or later. |
 
 ## Feature matrix
 
@@ -79,4 +79,8 @@ See [Windows](windows.md) for WSL distributions, the installers and the rest of 
 
 ## iPhone and iPad
 
-The native app is a [TestFlight beta](https://sheprd.org/testflight/) for iOS 26. It pairs with Sheprd on your computer; nothing runs on the phone itself. Any phone can also use the remote control web app in its browser. See [Remote control](remote-control.md).
+On iOS or iPadOS 26 or later, install [Sheprd Assistant through the TestFlight beta](https://sheprd.org/testflight/). The [App Store](https://sheprd.org/ios/) version gets updates later. Pair the app with Sheprd on your computer using [Remote control](remote-control.md).
+
+## Android
+
+The [Google Play closed beta](https://sheprd.org/android/) supports phones, tablets and foldables running Android 10 or later. You can also use [the web app](remote-control.md#the-web-app) in your mobile browser.

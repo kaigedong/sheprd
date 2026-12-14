@@ -62,6 +62,12 @@ struct NewWorkspaceSheet: View {
 
     private var landing: NewWorkspaceRequest.Opens { backend == .t3 ? .chat : opens }
 
+    private var chatDefaults: WorkspaceAgentStart? {
+        guard landing == .chat, backend != .t3, let device,
+              let choice = options?.agents.first(where: { $0.id == agent }) else { return nil }
+        return WorkspaceAgentStart(device: device, agent: choice, fallback: model.startChoice(for: choice.name))
+    }
+
     private var terminalAgent: String? {
         guard landing == .shell, let terminal, options?.terminals?.contains(terminal) == true else { return nil }
         return terminal
@@ -129,8 +135,8 @@ struct NewWorkspaceSheet: View {
                 if landing == .chat && backend != .t3 {
                     Section("Agent") {
                         AgentGrid(agents: options?.agents ?? [], selection: $agent)
-                        if let name = options?.agents.first(where: { $0.id == agent })?.name {
-                            StartChoiceRow(agent: name)
+                        if let defaults = chatDefaults {
+                            WorkspaceAgentSettings(defaults: defaults).id(defaults.key)
                         }
                     }
                 }
@@ -460,7 +466,7 @@ struct NewWorkspaceSheet: View {
             branch: picked.branch,
             agent: agent.isEmpty ? "codex" : agent,
             prompt: firstPrompt.trimmingCharacters(in: .whitespacesAndNewlines),
-            start: landing == .chat && backend != .t3 ? model.startChoice(for: chatTitle).start : nil,
+            start: chatDefaults?.start(),
             session: sessionApplies ? session : nil,
             title: trimmed.isEmpty ? picked.title : trimmed,
             source: picked.source,

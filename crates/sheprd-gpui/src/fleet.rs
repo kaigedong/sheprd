@@ -240,6 +240,11 @@ pub(crate) struct Fleet {
     /// `error`, which the next good read clears, until a pairing's fleet
     /// step succeeds.
     pairing_error: Option<String>,
+    /// The last plain-host share's notice: set when the share left linger
+    /// off because the account has a systemd-homed home, whose agent stops
+    /// at logout — the only notice today; the next plain-host share
+    /// replaces or clears it.
+    notice: Option<String>,
     windows: HashMap<EntityId, Reached>,
     links: HashMap<String, Link>,
     /// Machines an invitation or share runs for.
@@ -316,6 +321,19 @@ impl Fleet {
     pub(crate) fn error(cx: &App) -> Option<String> {
         let fleet = cx.try_global::<Self>()?;
         fleet.error.clone().or_else(|| fleet.pairing_error.clone())
+    }
+
+    /// The last plain-host share's notice to show, if any: a share that
+    /// left linger off for a systemd-homed account, whose agent stops at
+    /// logout.
+    pub(crate) fn notice(cx: &App) -> Option<String> {
+        cx.try_global::<Self>()?.notice.clone()
+    }
+
+    /// Records the last plain-host share's notice, `None` clearing it.
+    pub(crate) fn set_notice(cx: &mut App, notice: Option<String>) {
+        cx.update_global::<Self, _>(|fleet, _| fleet.notice = notice);
+        cx.refresh_windows();
     }
 
     /// Every machine a window reaches now, by id.

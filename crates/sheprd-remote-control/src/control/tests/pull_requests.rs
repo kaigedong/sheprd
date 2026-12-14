@@ -21,6 +21,7 @@ fn snapshot() -> PullRequests {
         }],
         unopened: Vec::new(),
         uncommitted: Vec::new(),
+        recap_seen: None,
         absent: Vec::new(),
     }
 }

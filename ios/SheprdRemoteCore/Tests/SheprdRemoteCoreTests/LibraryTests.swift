@@ -39,6 +39,10 @@ struct LibraryTests {
         #expect(item.id == "b0000000-0000-4000-8000-000000000001")
         #expect(item.address == "sheprd.org/relays")
         #expect(item.shared == 3)
+        #expect(item.session == "s")
+        #expect(item.entry == 4)
+        let saved = try JSONEncoder().encode(item)
+        #expect(try JSONDecoder().decode(LibrarySentItem.self, from: saved) == item)
         #expect(listing.counts[.link] == 4)
         // The next page starts after the item left out, not before it.
         #expect(listing.end == LibraryPlace(at: 20, id: "a0000000-0000-4000-8000-000000000002"))
@@ -48,6 +52,65 @@ struct LibraryTests {
         let listing = DemoData.library(LibraryQuery())
         let copy = try JSONDecoder().decode(LibraryListing.self, from: JSONEncoder().encode(listing))
         #expect(copy == listing)
+    }
+
+    @Test func showInChatFollowsTheThreadEvenWithoutTheOriginalPane() throws {
+        let json = #"""
+        {"pane":"new","tab":"tab","title":"Renamed","status":"idle",
+         "summary":{"connected":true,"status":{"state":"idle"},"questions":0,"thread_id":"thread"}}
+        """#
+        let live = try JSONDecoder().decode(Home.ChatRow.self, from: Data(json.utf8))
+        var other = live
+        other.pane = "old"
+        other.summary?.threadID = "unrelated"
+        var photo = Self.item("photo", at: 1)
+        photo.session = "thread"
+        photo.chat = other.title
+        #expect(photo.chatIndex(in: [other, live], ownerKnown: true) == 1)
+        photo.pane = "old"
+        #expect(photo.chatIndex(in: [other, live], ownerKnown: true) == 1)
+        #expect(photo.chatIndex(in: [other], ownerKnown: true) == nil)
+        #expect(photo.chatIndex(in: [live, live], ownerKnown: true) == nil)
+    }
+
+    @Test func olderComputerNeedsAnUnambiguousPromptForAnImportedPhoto() throws {
+        let json = #"""
+        {"pane":"p1","tab":"tab","title":"Renamed","status":"idle",
+         "summary":{"connected":true,"status":{"state":"idle"},"questions":0}}
+        """#
+        var live = try JSONDecoder().decode(Home.ChatRow.self, from: Data(json.utf8))
+        var photo = Self.item("photo", at: 1)
+        photo.chat = String(repeating: "a", count: 200)
+        live.summary?.firstPrompt = String(photo.chat.prefix(79)) + "…"
+        #expect(photo.chatIndex(in: [live], ownerKnown: true) == 0)
+        #expect(photo.chatIndex(in: [live, live], ownerKnown: true) == nil)
+        #expect(photo.chatIndex(in: [live], ownerKnown: false) == nil)
+        photo.pane = "p1"
+        #expect(photo.chatIndex(in: [live], ownerKnown: true) == 0)
+    }
+
+    @Test func restoredPictureUsesTheReplayedEntryEvenWhenSessionArrivesLater() throws {
+        var transcript = Transcript(agent: "codex")
+        #expect(transcript.displayID(forSaved: 31) == 31)
+        let json = #"{"change":"session","session":{"id":"session","restored_entries":{"31":143}}}"#
+        let change = try JSONDecoder().decode(Change.self, from: Data(json.utf8))
+        try transcript.apply(change)
+        #expect(transcript.displayID(forSaved: 31) == 143)
+        #expect(transcript.displayID(forSaved: 200) == 200)
+        let cached = try JSONDecoder().decode(Transcript.self, from: JSONEncoder().encode(transcript))
+        #expect(cached.displayID(forSaved: 31) == 143)
+    }
+
+    @Test func jumpingToAPictureRevealsOnlyTheTurnsBackToItsMessage() {
+        var entries = (1...12).map { Entry(id: EntryId(UInt64($0 * 10)), kind: .user(text: "Prompt", files: 0)) }
+        let picture = ChatImage(data: "", mimeType: "image/png")
+        entries.insert(Entry(id: 31, kind: .image(author: .agent, image: picture)), at: 3)
+        let turns = ChatTurns.split(entries)
+        let shown = TurnFilterState.expandedShownTurns(current: 5, allTurns: turns, jumpingTo: 31)
+        let snapshot = ChatRowCache().snapshot(entries: entries, shownTurns: shown, filter: TurnFilterState())
+        #expect(snapshot.hidden == 2)
+        #expect(snapshot.rows.contains { $0.id == .entry(31) })
+        #expect(TurnFilterState.expandedShownTurns(current: 5, allTurns: turns, jumpingTo: 999) == 5)
     }
 
     // MARK: Items

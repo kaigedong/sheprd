@@ -8,7 +8,7 @@ use crate::{
     fingerprint::WorktreeScripts,
     herdr_core::HerdrCore,
     paths::{Paths, private_dir, private_file},
-    pr_gate,
+    pr_gate, pr_land,
     process::{self, Job},
     runner::Reservation,
     store::Store,
@@ -70,6 +70,10 @@ pub enum Error {
     #[error("pr_check runs only in a pass of a for_each = \"pr\" trigger")]
     NoPullRequest,
     #[error(
+        "pr_land merges only a pull request you picked: run it from that pull request's chat, or with --pr"
+    )]
+    NoPickedPullRequest,
+    #[error(
         "spaces are Herdr 1 workspaces, and this host drives Herdr 2, whose spaces Sheprd keeps"
     )]
     SpacesNeedHerdr,
@@ -108,6 +112,8 @@ pub struct StepContext<'a> {
     pub drive: &'a Drive,
     /// Optional explicit `gh` binary path (from host settings or tests).
     pub gh: Option<&'a Path>,
+    /// Optional explicit `sheprd` binary path (from host settings or tests).
+    pub sheprd: Option<&'a Path>,
     pub run: i64,
     pub script_path: &'a str,
     pub source_hash: &'a str,
@@ -128,6 +134,9 @@ pub struct StepContext<'a> {
     /// The pull request of a `for_each = "pr"` pass, which `pr_check`
     /// reads and refreshes for the tokens of the steps after it.
     pub pr: Option<&'a RefCell<PrValues>>,
+    /// The head commit of the pull request a person started the run for,
+    /// as it was when the pass began; `None` when nobody picked one.
+    pub picked: Option<&'a str>,
     pub now: fn() -> i64,
 }
 
@@ -160,6 +169,7 @@ pub fn execute(
         store: context.store,
         drive: &drive,
         gh: context.gh,
+        sheprd: context.sheprd,
         run: context.run,
         script_path: context.script_path,
         source_hash: context.source_hash,
@@ -171,6 +181,7 @@ pub fn execute(
         reserved: context.reserved,
         reserve_agent: context.reserve_agent,
         pr: context.pr,
+        picked: context.picked,
         now: context.now,
     };
     let until = Until {
@@ -292,6 +303,25 @@ pub fn execute(
             &log,
             *requires,
             wait_seconds.map(Duration::from_secs),
+            until,
+        ),
+        Step::PrLand {
+            method,
+            bypass_queue,
+            rounds,
+            ci,
+            greptile,
+        } => pr_land::execute(
+            context,
+            &log,
+            pr_land::Land {
+                position,
+                method: *method,
+                bypass_queue: *bypass_queue,
+                rounds: *rounds,
+                ci: *ci,
+                greptile: *greptile,
+            },
             until,
         ),
         Step::UsageCheck {

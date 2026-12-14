@@ -172,6 +172,7 @@ fn continuation_history_only_opens_the_current_session_after_a_switch() {
     let mut transcript = Transcript {
         thread: Some(thread),
         session: Some(SessionInfo {
+            restored_entries: Default::default(),
             id: "new".into(),
             can_steer: false,
             continued: None,

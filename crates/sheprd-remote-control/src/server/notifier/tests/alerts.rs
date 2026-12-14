@@ -46,7 +46,10 @@ fn a_device_registered_for_alerts_gets_them_through_the_push_relay() {
     );
     // Neither has a Web Push subscription; only the first is offered
     // notifications, and through the push relay.
-    assert_eq!(alert_devices(&state), vec![alerted]);
+    assert_eq!(
+        alert_devices(&state).into_keys().collect::<Vec<_>>(),
+        vec![alerted]
+    );
 }
 
 #[test]

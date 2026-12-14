@@ -238,20 +238,22 @@ fn scale(scale: f64) -> u8 {
 /// What a failure inside a machine says to the caller.
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 fn refused(error: &agent::Error) -> Response {
+    use sheprd_machine_protocol::Error::Refused;
+
     let code = match error {
         agent::Error::NotRunning(_)
-        | agent::Error::Refused {
+        | agent::Error::Protocol(Refused {
             refusal: agent::Refusal::NotReady,
             ..
-        } => ErrorCode::Busy,
-        agent::Error::Refused {
+        }) => ErrorCode::Busy,
+        agent::Error::Protocol(Refused {
             refusal: agent::Refusal::Unsupported,
             ..
-        } => ErrorCode::Unsupported,
-        agent::Error::Refused {
+        }) => ErrorCode::Unsupported,
+        agent::Error::Protocol(Refused {
             refusal: agent::Refusal::Invalid,
             ..
-        } => ErrorCode::InvalidRequest,
+        }) => ErrorCode::InvalidRequest,
         _ => ErrorCode::Failed,
     };
     Response::error(code, error.localize())

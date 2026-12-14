@@ -46,6 +46,27 @@ fn an_omarchy_desktop_follows_its_theme_until_the_user_picks_one() -> anyhow::Re
     Ok(())
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn omarchy_hides_window_controls_unless_explicitly_enabled() -> anyhow::Result<()> {
+    let home = TempDirectory::new()?;
+    let follow = |overrides: &str| -> anyhow::Result<Config> {
+        let mut config = Config::parse(overrides)?;
+        config.follow_omarchy(overrides, &home.0);
+        Ok(config)
+    };
+    assert!(follow("")?.show_window_controls);
+
+    render(&home.0.join(STATE), "#1a1b26", "#7aa2f7")?;
+    assert!(!follow("")?.show_window_controls);
+    assert!(!follow(r#"theme = "Nord""#)?.show_window_controls);
+    assert!(!follow("show_window_controls = false")?.show_window_controls);
+    let enabled = follow("show_window_controls = true")?;
+    assert!(enabled.show_window_controls);
+    assert_eq!(enabled.theme, NAME);
+    Ok(())
+}
+
 #[test]
 fn older_omarchy_releases_keep_the_theme_under_config() -> anyhow::Result<()> {
     let home = TempDirectory::new()?;

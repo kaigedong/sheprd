@@ -116,6 +116,35 @@ class MacosRunners(unittest.TestCase):
                 self.assertEqual(runs_on("checks", values), HOSTED)
                 self.assertEqual(runs_on("build-macos", values), HOSTED)
 
+    def test_only_trusted_android_builds_use_tart(self):
+        workflow = (ROOT / ".github/workflows/android.yml").read_text()
+        check, rest = workflow.split("\n  device:\n", 1)
+        expression = re.search(r"^    runs-on: (.+)$", check, re.M)[1]
+        for values in (context("push"), context("workflow_dispatch"), context("pull_request"),
+                       context("pull_request", association="MEMBER"),
+                       context("pull_request", association="COLLABORATOR")):
+            self.assertEqual(evaluate(expression, values), json.loads(LABELS))
+        for values in (context("push", labels=""), context("pull_request", fork=True),
+                       context("pull_request", association="NONE"),
+                       context("pull_request", association="CONTRIBUTOR")):
+            self.assertEqual(evaluate(expression, values), "ubuntu-24.04")
+        self.assertIn("clean: ${{ runner.environment != 'self-hosted' }}", check)
+        self.assertIn("run: bash scripts/ci-clean-self-hosted.sh", check)
+        self.assertIn("cache-disabled: ${{ runner.environment == 'self-hosted' }}", check)
+        gradle_calls = re.findall(r"^\s+python3 -I tools/gradle_ci\.py .+$", check, re.M)
+        self.assertEqual(len(gradle_calls), 3)
+        self.assertNotIn("./gradlew", check)
+        for call in gradle_calls:
+            self.assertIn('"${gradle_args[@]}"', call)
+        for runner in re.findall(r"^    runs-on: (.+)$", rest, re.M):
+            self.assertEqual(runner, "ubuntu-24.04")
+        device = rest.split("\n  publish:\n", 1)[0]
+        self.assertIn("needs: check", device)
+        self.assertIn("name: android-emulator-apks", check)
+        self.assertIn("name: android-emulator-apks", device)
+        self.assertNotIn("gradle", device)
+        self.assertIn("needs: [check, device]", rest)
+
     def test_the_relay_agent_builds_follow_the_checks(self):
         values = context("pull_request")
         self.assertEqual(runs_on("relay-agent", values), json.loads(LABELS))

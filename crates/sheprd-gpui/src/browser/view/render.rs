@@ -171,6 +171,10 @@ impl SheprdWindow {
         let id = tab.id;
         let code = tab.place.is_editor();
         let loaded = tab.location.is_some();
+        let attachment = match &tab.location {
+            Some(Location::Local { file }) => file.attachment().map(ToOwned::to_owned),
+            _ => None,
+        };
         let external = match &tab.location {
             Some(Location::Web { url }) => Some(url.clone()),
             _ => None,
@@ -183,9 +187,10 @@ impl SheprdWindow {
             _ => None,
         };
         #[cfg(any(target_os = "macos", windows))]
-        let external_enabled = external.is_some();
+        let external_enabled = attachment.is_some() || external.is_some();
         #[cfg(not(any(target_os = "macos", windows)))]
-        let external_enabled = external.is_some() || external_local.is_some();
+        let external_enabled =
+            attachment.is_some() || external.is_some() || external_local.is_some();
         let (annotate_button, panel) = if crate::browser::embedded() {
             let annotating = self.browser.annotations.armed(id);
             // The panel slides open and closed beside the page: its content
@@ -360,6 +365,10 @@ impl SheprdWindow {
                 external_enabled,
                 cx,
                 move |this, window, cx| {
+                    if let Some(path) = &attachment {
+                        this.open_in_system_app(path.clone(), cx);
+                        return;
+                    }
                     if let Some(url) = &external {
                         cx.open_url(url.as_str());
                         return;

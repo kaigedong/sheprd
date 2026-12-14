@@ -1,2 +1,10 @@
+worktree-prompt-placeholder = 에이전트가 먼저 할 일은 무엇인가요? (선택 사항)
+worktree-prompt-label = 첫 프롬프트
+worktree-prompt-elsewhere = 새 머신은 셸로 열립니다. 프롬프트는 보내지 않습니다.
+worktree-prompt-backend = 에이전트에 프롬프트를 보내려면 Herdr를 고르세요.
+worktree-prompt-no-agent = 여기서 시작할 수 있는 에이전트가 없어 프롬프트를 보내지 않습니다.
+worktree-prompt-shell = 프롬프트를 보내려면 아래에서 에이전트를 고르세요.
+worktree-prompt-create = 만들고 보내기
+worktree-prompt-where = 위치
 worktree-prompt-open = 열고 보내기
 worktree-prompt-choose = 결과를 선택하여 이름을 편집하고 프롬프트를 추가하고 에이전트를 선택하세요.

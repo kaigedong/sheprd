@@ -1,5 +1,28 @@
 # Sheprd feature inventory
 
+## Current homepage
+
+The [published directory](../../website/site/assets/features.js) keeps the
+individual entries. The table below records the sources for the December
+homepage update against `573f20cf5`. **In source** means that the feature
+exists in the checkout and availability may vary by build. **Closed beta**
+is the Android distribution channel. The iPhone and iPad install link
+goes to the [TestFlight beta](https://sheprd.org/testflight/). The
+[App Store](https://sheprd.org/ios/) version gets updates later.
+
+| Area | Coverage and sources |
+| --- | --- |
+| Terminals and worktrees | [Herdr and tmux](../../website/docs/terminals.md), [T3 Code, first prompts and backend selection](../../website/docs/worktrees.md), [session transfer](../../website/docs/teleport.md) |
+| Chats | [Agents, voice, context and resume](../../website/docs/chat.md), [interactive replies, suggestions and actions](../../docs/rich-chat.md), [editor, switching, queue and PR controls](../../crates/sheprd-gpui/src/chat/) |
+| History | [Repository memory, labels and search](../../docs/cli.md), [Library](../../docs/library.md), [Traces](../../docs/traces.md) |
+| Tools and automation | [MCP gateway](../../docs/mcp-gateway.md), [mobile MCP](../../docs/mobile-mcp.md), [commit reviews, issues, PRs and caps](../../docs/automations.md), [CLI, panels and settings](../../docs/cli.md) |
+| Computers | [Pairing and workspaces](../../website/docs/remote-control.md), [relays](../../website/docs/relays.md), [virtual machines, streaming, recording and reviews](../../crates/sheprd-gpui/README.md), [desktop differences](../../website/docs/platforms.md) |
+| Sharing | [Live links and encrypted snapshots](../../docs/cli.md), [read-only session viewer](../../docs/session-sharing/implementation.md), [guest prompts through external tools](../../docs/chat-guests.md) |
+| Mobile | [iOS and iPadOS](../../ios/README.md), [Android](../../android/README.md), [signing](../../crates/sheprd-acp/src/signing.rs), [vault requests](../../docs/cli.md) |
+| Usage and settings | [Tokens, cost, plan credit, hardware history and Replay](../../docs/usage.md), [languages](../../docs/i18n.md), [updates](../../docs/updating.md) |
+
+## Original mockup research
+
 Source-backed inventory for the sheprd.org mockups. Researched read-only at
 commit `8e03793da` (2026-11-02, latest release `v20261102.2`) on 2026-11-03.
 The mockups' feature directory (`assets/features.js`) is a condensed view of

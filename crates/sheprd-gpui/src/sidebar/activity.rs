@@ -440,7 +440,7 @@ impl SheprdWindow {
             .flex_col()
             .h_full()
             .min_h_0()
-            .child(self.panel_title(ActivityPanel::Workspaces, cx))
+            .child(self.panel_title(ActivityPanel::Workspaces, window, cx))
             .child(div().row().flex_1().min_h_0().child(sidebar));
         let width = self
             .sidebar_mode()
@@ -694,7 +694,12 @@ impl SheprdWindow {
     /// The section's name over the sidebar, across its width, ended by the
     /// sidebar toggle. Over the rail, too narrow for the name, the toggle
     /// stands alone.
-    pub(crate) fn panel_title(&self, panel: ActivityPanel, cx: &mut Context<Self>) -> Div {
+    pub(crate) fn panel_title(
+        &self,
+        panel: ActivityPanel,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let expanded = self.sidebar_visible;
         let theme = &self.theme;
         let font = &self.config.sidebar;
@@ -722,6 +727,15 @@ impl SheprdWindow {
                         .child(label(panel).to_uppercase()),
                 )
             })
+            .when(
+                expanded
+                    && panel == ActivityPanel::Workspaces
+                    && self.spaces_actions_in_title(window),
+                |title| {
+                    let look = crate::sidebar::layout::for_config(&self.config, self.fill());
+                    title.children(self.sidebar_heading_buttons(look, cx))
+                },
+            )
             .child(self.sidebar_toggle(cx))
     }
 }

@@ -9,7 +9,7 @@ use super::{
     FanOut, Journal,
     journal::Resume,
     plan::MAX_LANES,
-    state::{Kept, LaneState, Shown, Stage, agent_status, seed, status_text},
+    state::{Kept, LaneState, Shown, Stage, agent_status, status_text},
 };
 use crate::{
     SheprdWindow,
@@ -259,7 +259,7 @@ impl SheprdWindow {
                         .find(|found| found.place.endpoint_id == endpoint)
                         .cloned()
                 };
-                if fan_out.launch(&prompt, seed(), destination) {
+                if fan_out.launch(&prompt, crate::worktree::branch_seed(), destination) {
                     // The prompt is sent; the comparison takes the keyboard.
                     self.menu.input = None;
                 }

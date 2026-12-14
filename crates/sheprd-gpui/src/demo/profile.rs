@@ -2,7 +2,7 @@
 //! environment the demo app runs in, and starting, finding, and stopping
 //! the app that runs in one.
 
-use super::{Error, FLAG};
+use super::Error;
 use sheprd_control_protocol::{
     protocol::{Call, Caller, Request, Response, app::AppOp},
     socket,
@@ -439,7 +439,8 @@ pub(crate) fn launch_with(
         None => profile.clear_phone()?,
     }
     let mut command = sheprd_client::new_command(std::env::current_exe()?);
-    command.arg(FLAG).env_clear();
+    // No arguments: its profile's environment makes it the demo app.
+    command.env_clear();
     for name in KEPT {
         if let Some(value) = std::env::var_os(name) {
             command.env(name, value);

@@ -10,6 +10,7 @@ mod background;
 mod command_output;
 mod launch_policy;
 mod mcp_approval;
+mod slash;
 mod steering;
 mod turn_patch;
 

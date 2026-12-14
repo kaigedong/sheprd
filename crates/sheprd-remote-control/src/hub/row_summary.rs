@@ -1,4 +1,4 @@
-//! A smarter line for a chat's row: Claude, run once on its own, reads the
+//! A smarter line for a chat's row: an agent, run once on its own, reads the
 //! end of the chat's transcript and says where it stands.
 //! The chat's session, history, and context are untouched, as nothing is
 //! sent to it; the summary is the daemon's and lives with the chat's link.
@@ -8,7 +8,7 @@ mod error;
 pub(crate) use error::Error;
 
 use serde::{Deserialize, Serialize};
-use sheprd_chat_protocol::Transcript;
+use sheprd_chat_protocol::{Agent, Transcript};
 use sheprd_client::one_shot;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -69,13 +69,10 @@ impl Drop for Slot {
 }
 
 /// Blocking: the summary of `input`.
-pub(crate) fn run(input: &str) -> Result<String, Error> {
-    // The phone's request does not wait for the summary, so nothing stops it.
-    Ok(one_shot::ask(
-        PROMPT,
-        input,
-        &std::sync::atomic::AtomicBool::new(false),
-    )?)
+pub(crate) fn run(agent: Agent, input: &str) -> Result<String, Error> {
+    let prompt = format!("{PROMPT}\n\n{input}");
+    one_shot::ask_summary(agent, &prompt, &std::sync::atomic::AtomicBool::new(false))
+        .map_err(|failure| Error::unanswered(agent, failure))
 }
 
 #[cfg(test)]

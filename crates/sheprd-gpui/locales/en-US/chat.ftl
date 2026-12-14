@@ -401,6 +401,7 @@ chat-form-not-ready = The agent is not ready to receive this form
 chat-form-busy = Finish your current message before sending this form
 
 chat-file-open = Open
+chat-file-opening = Opening…
 # Selects the attachment in Finder (macOS) or its folder elsewhere.
 chat-file-reveal = Show in Finder
 chat-file-reveal-folder = Show in Folder
@@ -459,3 +460,18 @@ chat-record-saved = Recording saved
 chat-record-failed = Recording failed
 chat-record-reveal = Show file
 chat-record-retry = Retry recording
+
+chat-text-save = Save
+chat-text-saving = Saving…
+chat-text-modified = Unsaved changes
+chat-text-open-error = Couldn’t open the text editor.
+chat-text-conflict = The file changed on disk. Copy your edits before reopening it.
+chat-text-save-error = Couldn’t save the file. { $error }
+chat-text-edit-limit = Edit skipped. Text must fit within 128 KiB and contain no null characters.
+chat-text-close = Discard unsaved changes?
+chat-text-cancel = Keep editing
+chat-text-discard = Discard
+chat-file-outside = Open externally
+chat-audio-play = Play
+chat-audio-pause = Pause
+chat-audio-error = Couldn’t play this audio. Try opening it externally.

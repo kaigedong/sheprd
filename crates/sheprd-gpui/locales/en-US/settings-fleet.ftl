@@ -17,6 +17,21 @@ settings-fleet-reading = Reading the fleet…
 settings-fleet-create = Create a fleet
 settings-fleet-failed = The fleet did not do that
 
+# The title of the notice on the fleet page after sharing a plain host
+# whose account has a systemd-homed home: its relay agent runs only while
+# that person is logged in.
+settings-fleet-homed-notice = The relay agent stops at logout
+
+# The notice's detail after sharing plain hosts: $count is how many
+# machines were shared with such an account and $hosts names them (names
+# users chose, never a message). Their homes stay encrypted until those
+# people log in, so linger is not enabled (systemd/systemd#34151) and the
+# relay agents run only while those people are logged in.
+settings-fleet-homed-notice-detail = { $count ->
+    [one] The account on { $hosts } has a systemd-homed home: it stays encrypted until that person logs in, so linger is not enabled (systemd/systemd#34151) and the relay agent runs only while they are logged in.
+   *[other] The { $count } accounts on { $hosts } have systemd-homed homes: they stay encrypted until those people log in, so linger is not enabled (systemd/systemd#34151) and the relay agents run only while those people are logged in.
+}
+
 settings-fleet-members = Members
 settings-fleet-hosts = Hosts
 settings-fleet-machines = Connected machines

@@ -9,7 +9,7 @@ fn pages_only_navigate_to_web_addresses() {
         "about:blank",
         "herdr-preview://localhost/index.html",
     ] {
-        assert!(navigable(allowed), "{allowed}");
+        assert!(Navigation::Local.allows(allowed), "{allowed}");
     }
     for denied in [
         "file:///etc/passwd",
@@ -18,18 +18,20 @@ fn pages_only_navigate_to_web_addresses() {
         "data:text/html,x",
         "herdr-preview://elsewhere/x",
     ] {
-        assert!(!navigable(denied), "{denied}");
+        assert!(!Navigation::Local.allows(denied), "{denied}");
     }
 }
 
 #[test]
 fn a_chat_page_stays_on_its_local_page() {
-    let chat = Source::Tab(TabId::panel(1));
-    let tab = Source::Tab(TabId::test(1));
-    assert!(!allows_new_window(chat));
-    assert!(allows_new_window(tab));
+    let chat = Navigation::for_tab(TabId::panel(1), false, true);
+    let tab = Navigation::for_tab(TabId::test(1), false, true);
+    let attachment = Navigation::for_tab(TabId::test(1), true, true);
+    assert_eq!(chat, Navigation::Confined);
+    assert_eq!(attachment, chat);
+    assert_eq!(tab, Navigation::Local);
     for allowed in ["about:blank", "herdr-preview://localhost/index.html"] {
-        assert!(navigable_from(chat, allowed), "{allowed}");
+        assert!(chat.allows(allowed), "{allowed}");
     }
     for denied in [
         "https://a.test/?leak=1",
@@ -37,8 +39,9 @@ fn a_chat_page_stays_on_its_local_page() {
         "https://herdr-preview.localhost.evil.com/leak",
         "https://herdr-preview.localhost:8443/leak",
     ] {
-        assert!(!navigable_from(chat, denied), "{denied}");
-        assert!(navigable_from(tab, denied), "{denied}");
+        assert!(!chat.allows(denied), "{denied}");
+        assert!(!attachment.allows(denied), "{denied}");
+        assert!(tab.allows(denied), "{denied}");
     }
 }
 
@@ -126,7 +129,20 @@ fn a_page_built_goes_where_it_was_last_sent() {
     assert_eq!(built, Some(Some(web("https://b.test/"))));
 }
 
-#[cfg(windows)]
+#[test]
+fn explicit_web_navigation_replaces_the_offline_view_even_during_build() {
+    let mut pages = Pages::default();
+    let tab = TabId::test(1);
+    pages.offline.insert(tab);
+    pages.building.insert(tab, build(1));
+    let web = Location::Web {
+        url: WebUrl::try_from("https://a.test/").unwrap(),
+    };
+    pages.load(tab, &web);
+    assert!(!pages.offline.contains(&tab));
+    assert!(!pages.is_building(tab));
+}
+
 fn build(number: u64) -> Build {
     Build {
         number,
@@ -137,14 +153,14 @@ fn build(number: u64) -> Build {
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 #[test]
 fn popup_navigation_allows_web_and_refuses_preview_and_local_schemes() {
-    let popup = Source::Popup(1);
+    let popup = Navigation::Web;
     for allowed in [
         "https://accounts.example/oauth",
         "http://localhost:3000/callback?code=1",
         "about:blank",
         "about:srcdoc",
     ] {
-        assert!(navigable_from(popup, allowed), "{allowed}");
+        assert!(popup.allows(allowed), "{allowed}");
     }
     for denied in [
         "herdr-preview://localhost/index.html",
@@ -154,7 +170,7 @@ fn popup_navigation_allows_web_and_refuses_preview_and_local_schemes() {
         "vscode://file/x",
         "mailto:a@b.test",
     ] {
-        assert!(!navigable_from(popup, denied), "{denied}");
+        assert!(!popup.allows(denied), "{denied}");
     }
 }
 

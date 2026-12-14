@@ -15,6 +15,7 @@
 //! be reached shows its terminal cells as before.
 // i18n: migrated
 
+pub(crate) mod audio;
 mod auto_convert;
 mod background;
 pub(crate) mod brief;

@@ -30,12 +30,18 @@ pub fn stdin_args() -> Vec<OsString> {
         "--ignore-user-config",
         "--ignore-rules",
         "--ephemeral",
+        "--model",
+        "gpt-6-luna",
         "--skip-git-repo-check",
         "--json",
         "-c",
         &profile,
         "-c",
         &default,
+        // Loading AGENTS.md would start a filesystem helper inside the
+        // deny-all profile, failing the session before it sees the prompt.
+        "-c",
+        "project_doc_max_bytes=0",
         "-c",
         "web_search=\"disabled\"",
         "--disable",

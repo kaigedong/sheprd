@@ -9,7 +9,7 @@ use std::{
 use acp::v1 as wire;
 use serde_json::{Value, json};
 
-use super::{approval, background, background::Background, items, settings::Settings};
+use crate::codex::{approval, background, background::Background, items, settings::Settings};
 use crate::{
     harness::{Out, Translator, out, steer},
     project::{STOP_METHOD, Tag},
@@ -17,12 +17,14 @@ use crate::{
 };
 
 mod commands;
+mod slash;
 
 /// What a request to Codex is waiting for.
 #[derive(Debug)]
 enum Pending {
     Initialize,
     Models,
+    Skills,
     /// `thread/start` or `thread/resume`, answering `session/new` or `load`.
     Thread(wire::RequestId),
     /// `turn/start`, answering nothing itself: the turn ends the prompt.
@@ -51,6 +53,8 @@ pub(super) struct Bridge {
     asks: HashMap<i64, approval::Ask>,
     background: Background,
     commands: commands::Commands,
+    cwd: String,
+    skills: HashSet<String>,
     /// Codex's `model/list`, kept until the thread opens.
     models: Option<Value>,
     next_id: i64,
@@ -198,6 +202,7 @@ impl Bridge {
         if self.models.is_none() {
             outs.push(self.call("model/list", json!({}), Pending::Models));
         }
+        self.cwd.clone_from(&opening.cwd);
         let (method, params) = match &opening.resume {
             Some(thread) => (
                 "thread/resume",
@@ -228,7 +233,7 @@ impl Bridge {
                 Err(out::failure("A turn is already running.")),
             )];
         }
-        let Ok(request) = serde_json::from_value::<wire::PromptRequest>(params.clone()) else {
+        let Ok(mut request) = serde_json::from_value::<wire::PromptRequest>(params.clone()) else {
             return vec![out::reply(id, Err(wire::Error::invalid_params()))];
         };
         self.prompt = Some(id);
@@ -236,6 +241,9 @@ impl Bridge {
         self.interrupting = false;
         self.tokens = None;
         self.patch = None;
+        if let Some(out) = self.slash(&mut request.prompt) {
+            return vec![out];
+        }
         let input: Vec<Value> = request.prompt.iter().filter_map(input).collect();
         let mut turn = self.settings.turn();
         turn.insert("threadId".to_owned(), json!(thread));
@@ -342,8 +350,8 @@ impl Bridge {
                 self.models = Some(result.unwrap_or(Value::Null));
                 self.opened
                     .take()
-                    .map(|(acp, thread)| self.thread_opened(acp, &thread))
                     .into_iter()
+                    .flat_map(|(acp, thread)| self.thread_opened(acp, &thread))
                     .collect()
             }
             Pending::Thread(acp) => match result {
@@ -351,9 +359,10 @@ impl Bridge {
                     self.opened = Some((acp, thread));
                     Vec::new()
                 }
-                Ok(thread) => vec![self.thread_opened(acp, &thread)],
+                Ok(thread) => self.thread_opened(acp, &thread),
                 Err(message) => vec![out::reply(acp, Err(out::failure(message)))],
             },
+            Pending::Skills => vec![self.palette(&result.unwrap_or(Value::Null))],
             Pending::Turn => match result {
                 Ok(started) => self.turn_started(started.pointer("/turn/id")),
                 Err(message) => {
@@ -389,7 +398,7 @@ impl Bridge {
         }
     }
 
-    fn thread_opened(&mut self, acp: wire::RequestId, thread: &Value) -> Out {
+    fn thread_opened(&mut self, acp: wire::RequestId, thread: &Value) -> Vec<Out> {
         let id = thread
             .pointer("/thread/id")
             .and_then(Value::as_str)
@@ -409,21 +418,25 @@ impl Bridge {
             {
                 self.fork = None;
             } else {
-                return out::reply(
+                return vec![out::reply(
                     acp,
                     Err(out::failure(
                         "Codex did not confirm the selected response. The fork cannot be used.",
                     )),
-                );
+                )];
             }
         }
         self.thread = Some(id.to_owned());
         self.commands.clear();
         self.settings = Settings::new(self.models.as_ref().unwrap_or(&Value::Null), thread);
-        out::reply(
-            acp,
-            out::opened(id, Some(self.settings.modes()), &self.settings.options()),
-        )
+        vec![
+            out::reply(
+                acp,
+                out::opened(id, Some(self.settings.modes()), &self.settings.options()),
+            ),
+            self.palette(&Value::Null),
+            self.list_skills(),
+        ]
     }
 
     fn turn_started(&mut self, turn: Option<&Value>) -> Vec<Out> {
@@ -459,6 +472,12 @@ impl Bridge {
     }
 
     fn notification(&mut self, method: &str, params: &Value) -> Vec<Out> {
+        if method == "skills/changed"
+            && self.thread.is_some()
+            && !self.pending.values().any(|p| matches!(p, Pending::Skills))
+        {
+            return vec![self.list_skills()];
+        }
         if method == "account/updated" {
             // A new login cannot inherit consent for the previous account.
             self.reset_ms = None;

@@ -203,6 +203,20 @@ impl Session {
             .any(|pending| matches!(pending.command, Command::Prompt { .. }))
     }
 
+    /// A prompt can be in flight before either daemon reports work, and a
+    /// shell or monitor can outlive the turn that started it.
+    pub(crate) fn blocks_cleanup(&self) -> bool {
+        let transcript = self.transcript();
+        self.sending_prompt()
+            || !transcript.queued.is_empty()
+            || transcript.turn.is_some()
+            || !matches!(
+                transcript.standing(),
+                sheprd_chat_protocol::Standing::Idle | sheprd_chat_protocol::Standing::Exited
+            )
+            || transcript.still_running() > 0
+    }
+
     pub(crate) fn transcript(&self) -> &Transcript {
         &self.transcript
     }

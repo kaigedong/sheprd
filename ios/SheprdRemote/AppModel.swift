@@ -81,7 +81,6 @@ enum Route: Codable, Hashable {
 @Observable
 final class AppModel {
     let installVerification = InstallVerification()
-    var responseJump: (PaneKey, EntryId)?
     private(set) var computers: [Computer] = [] {
         didSet {
             tokens.computers = computers
@@ -336,6 +335,7 @@ final class AppModel {
     let tagFilter = TagFilterStore()
     let asking = AskAgent()
     let quick = QuickAsk()
+    let morning = MorningReturn()
     let agentScopeStore = AgentScopeStore()
     let shortcuts = ShortcutStore()
     /// Agents on paired computers driving the app, where each is allowed.

@@ -1,4 +1,4 @@
-use super::*;
+use crate::web::tests::*;
 
 #[tokio::test]
 async fn the_shell_is_served_with_a_strict_policy() {
@@ -148,5 +148,29 @@ async fn the_home_screen_icon_needs_no_second_fetch() {
         let (status, headers, _) = send(&state, get(path)).await;
         assert_eq!(status, StatusCode::OK, "{path}");
         assert_eq!(headers[header::CONTENT_TYPE], "image/png", "{path}");
+    }
+}
+
+#[tokio::test]
+async fn chat_history_requires_a_session_epoch_and_numeric_boundary() {
+    let dir = tempfile::tempdir().expect("private state");
+    let state = state(dir.path());
+    let path = format!(
+        "/api/v2/chat/missing/history?epoch={}",
+        uuid::Uuid::new_v4()
+    );
+    let valid = format!("{path}&before=42");
+    assert_eq!(send(&state, get(&valid)).await.0, StatusCode::UNAUTHORIZED);
+    let (_, token) = signed_in(&state, 1);
+    for (url, expected) in [
+        (path.clone(), StatusCode::BAD_REQUEST),
+        (format!("{path}&before=-1"), StatusCode::BAD_REQUEST),
+        (valid, StatusCode::NOT_FOUND),
+    ] {
+        let request = HttpRequest::get(url)
+            .header(header::AUTHORIZATION, format!("Bearer {token}"))
+            .body(Body::empty())
+            .expect("request");
+        assert_eq!(send(&state, request).await.0, expected);
     }
 }

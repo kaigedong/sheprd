@@ -12,30 +12,24 @@ pub(super) fn plain(markdown: &str) -> String {
     Sized::new(markdown).text
 }
 
-/// [`plain`], led by the sentence the agent set larger: a `:big[…]`,
-/// `:huge[…]` or `:giant[…]` span marks the outcome, which a short excerpt
-/// should not cut off. The rest follows in its order.
-pub(super) fn verdict_first(markdown: &str) -> String {
+/// The outcome the agent emphasized, otherwise the first sentence.
+/// Keep the headline to one thought even when the reply is a long list.
+pub(super) fn verdict(markdown: &str) -> String {
     let sized = Sized::new(markdown);
-    let text = &sized.text;
-    let Some(span) = sized.larger.clone() else {
-        return sized.text;
-    };
-    let sentence = sized.sentence(span);
-    if sentence.start == 0 {
-        return sized.text;
+    let span = sized.larger.clone().unwrap_or(0..0);
+    let line = sized.text[sized.sentence(span)].trim();
+    if line
+        .trim_end_matches(['.', '!'])
+        .eq_ignore_ascii_case("done")
+    {
+        return sized
+            .text
+            .strip_prefix(line)
+            .map(str::trim)
+            .unwrap_or_default()
+            .to_owned();
     }
-    let parts = [
-        &text[sentence.clone()],
-        &text[..sentence.start],
-        &text[sentence.end..],
-    ];
-    parts
-        .iter()
-        .map(|part| part.trim())
-        .filter(|part| !part.is_empty())
-        .collect::<Vec<_>>()
-        .join(" ")
+    line.to_owned()
 }
 
 /// The plain line of a reply, with where its first larger span and its

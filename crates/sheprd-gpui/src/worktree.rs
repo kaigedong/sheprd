@@ -1,8 +1,9 @@
-//! Client-side previews of the daemon's worktree naming, so the new worktree
-//! dialog can propose the branch and show the checkout it is about to ask for,
-//! as the terminal client does. The daemon still derives the authoritative
-//! branch and path; nothing here decides them. A branch proposed from the
-//! workspace's name is sent like any typed branch.
+//! Branch proposals and checkout previews for the new worktree dialog.
+//! The client sends a proposal like any typed branch. The daemon derives
+//! the checkout path.
+
+mod proposal;
+pub(crate) use proposal::{branch_seed, generated_branch_slug, proposed_branch};
 
 /// Namespace the daemon gives every branch it generates for a new checkout.
 const PREFIX: &str = "worktree";
@@ -35,31 +36,6 @@ pub(super) fn validate_branch(branch: &str) -> crate::Result<()> {
         return Err(crate::Error::InvalidBranchName);
     }
     Ok(())
-}
-
-/// The branch the daemon would generate for `seed`. Pure, so the proposal is
-/// reproducible in tests; callers supply the clock.
-pub(super) fn generated_branch_slug(seed: u64) -> String {
-    const ADJECTIVES: [&str; 8] = [
-        "brave", "calm", "clear", "green", "lucky", "quiet", "rapid", "silver",
-    ];
-    const NOUNS: [&str; 8] = [
-        "river", "cloud", "field", "forest", "harbor", "meadow", "stone", "valley",
-    ];
-    let adjective = ADJECTIVES[(seed as usize) % ADJECTIVES.len()];
-    let noun = NOUNS[((seed / ADJECTIVES.len() as u64) as usize) % NOUNS.len()];
-    let suffix = seed & 0xffff;
-    format!("{PREFIX}/{adjective}-{noun}-{suffix:04x}")
-}
-
-/// A branch proposal seeded from the current clock, as the daemon seeds its own.
-pub(super) fn proposed_branch() -> String {
-    generated_branch_slug(
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|elapsed| elapsed.as_micros().min(u128::from(u64::MAX)) as u64)
-            .unwrap_or(0),
-    )
 }
 
 /// The daemon's slug of `text`, cut to `limit` bytes: lowercase ASCII letters
@@ -191,19 +167,6 @@ mod tests {
         ] {
             assert!(validate_branch(branch).is_ok(), "{branch:?}");
         }
-    }
-
-    #[test]
-    fn generated_branches_are_namespaced_and_reproducible() {
-        assert_eq!(generated_branch_slug(0), "worktree/brave-river-0000");
-        assert_eq!(generated_branch_slug(9), "worktree/calm-cloud-0009");
-        assert_eq!(
-            generated_branch_slug(u64::MAX),
-            "worktree/silver-valley-ffff"
-        );
-        let proposed = proposed_branch();
-        assert!(proposed.starts_with("worktree/"), "{proposed}");
-        assert_eq!(proposed.split('-').count(), 3, "{proposed}");
     }
 
     #[test]

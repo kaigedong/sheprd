@@ -13,7 +13,7 @@ use bindings::{BINDING_TTL, PaneBinding, PaneMachines};
 pub(crate) use cadence::{Cadence, StreamMode};
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
-use crate::machine::remote::frame::Frame;
+use crate::machine::{agent, remote::frame::Frame};
 use crate::{
     browser::{Location, Store},
     control::protocol::{
@@ -730,7 +730,9 @@ pub(crate) fn capture(
                 result
             });
         }
-        let task = crate::machine::agent::frame(&parsed_name, width, quality, since, cx);
+        use sheprd_machine_protocol::Error::Refused;
+
+        let task = agent::frame(&parsed_name, width, quality, since, cx);
         cx.spawn(async move |cx: &mut AsyncApp| {
             let result = match task.await {
                 Ok(Frame {
@@ -747,15 +749,15 @@ pub(crate) fn capture(
                         jpeg,
                     })
                 }
-                Err(crate::machine::agent::Error::NotRunning(_)) => Err(FrameFailure::NotRunning),
-                Err(crate::machine::agent::Error::Refused {
-                    refusal: crate::machine::agent::Refusal::NotReady,
+                Err(agent::Error::NotRunning(_)) => Err(FrameFailure::NotRunning),
+                Err(agent::Error::Protocol(Refused {
+                    refusal: agent::Refusal::NotReady,
                     ..
-                }) => Err(FrameFailure::NotReady),
-                Err(crate::machine::agent::Error::Refused {
-                    refusal: crate::machine::agent::Refusal::Unsupported,
+                })) => Err(FrameFailure::NotReady),
+                Err(agent::Error::Protocol(Refused {
+                    refusal: agent::Refusal::Unsupported,
                     ..
-                }) => Err(FrameFailure::Unsupported),
+                })) => Err(FrameFailure::Unsupported),
                 Err(_) => Err(FrameFailure::Unavailable),
             };
             if let Ok(ref captured) = result {

@@ -123,10 +123,14 @@ fn custom_color_keeps_two_attention_beats_and_a_quieter_idle_breath() {
 }
 
 /// The off switch darkens the perimeter whatever the focused agent is doing;
-/// the default configuration keeps the light on.
+/// the light is off until the person turns it on.
 #[test]
 fn the_light_draws_only_while_enabled_and_the_status_says_something() {
-    let on = EdgeLight::default();
+    assert!(!EdgeLight::default().enabled);
+    let on = EdgeLight {
+        enabled: true,
+        ..EdgeLight::default()
+    };
     for status in [
         AgentStatus::Working,
         AgentStatus::Blocked,
@@ -155,7 +159,10 @@ fn the_light_draws_only_while_enabled_and_the_status_says_something() {
 #[test]
 fn no_cue_draws_while_the_switch_is_off() {
     use sheprd_control_protocol::protocol::modal::CueKind;
-    let on = EdgeLight::default();
+    let on = EdgeLight {
+        enabled: true,
+        ..EdgeLight::default()
+    };
     let off = EdgeLight {
         enabled: false,
         ..on

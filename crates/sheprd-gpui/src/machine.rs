@@ -67,24 +67,21 @@ pub(crate) fn install_config(config: &crate::config::MachineConfig, cx: &mut gpu
     .detach();
 }
 
-/// Gracefully shuts down running virtual machines before quitting the app.
-///
-/// On Linux, intercepts quit before `cx.quit()` so KVM guests receive a full
-/// ACPI shutdown grace period instead of being cut short by GPUI's ~200 ms
-/// `on_app_quit` timeout. On macOS, AppKit's `applicationShouldTerminate:`
-/// already holds termination, so this delegates directly to `cx.quit()`.
+/// An action can originate in the editor itself. Wait for its window to
+/// become available before checking drafts, then begin platform shutdown.
 pub(crate) fn request_quit(cx: &mut gpui::App) {
-    #[cfg(target_os = "linux")]
-    {
+    cx.defer(|cx| {
+        if crate::window::hold_editor_quit(cx) {
+            return;
+        }
+        #[cfg(target_os = "linux")]
         quit::request_quit(cx);
-    }
-    #[cfg(not(target_os = "linux"))]
-    {
+        #[cfg(not(target_os = "linux"))]
         cx.quit();
-    }
+    });
 }
 #[cfg(target_os = "macos")]
-pub(crate) use vm::{release, view};
+pub(crate) use vm::{install_quit, release, view};
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 pub(crate) use {
     settings::{Display, Limits, Patch, Settings},

@@ -74,7 +74,7 @@ fn explicit_document_targets_reuse_path_and_line_rules_without_unsafe_schemes() 
 #[gpui::test]
 fn local_rich_document_link_opens_only_on_click_and_keeps_original_copy(cx: &mut TestAppContext) {
     let directory = tempfile::tempdir().unwrap();
-    let path = directory.path().join("notes.md");
+    let path = directory.path().join("notes.docx");
     std::fs::write(&path, "# Synthetic notes\n").unwrap();
     let source = document_link("Changes and verification details", &path);
     let (view, _peer, cx) = overlay::open(cx, ConnectTarget::Local);

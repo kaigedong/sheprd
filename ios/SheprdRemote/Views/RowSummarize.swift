@@ -2,7 +2,7 @@ import SheprdRemoteCore
 import SwiftUI
 
 extension View {
-    /// Summarize at the row's leading edge: Claude, run once on
+    /// Summarize at the row's leading edge: an agent, run once on
     /// its own, says where the chat stands, and its row shows that. Read or
     /// Unread comes first, where a full swipe reaches it as in Mail, then
     /// the row's star, if any.

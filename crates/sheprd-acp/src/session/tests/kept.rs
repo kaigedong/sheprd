@@ -404,6 +404,23 @@ fn a_crashed_turn_is_recovered_from_history_without_overwriting_saved_ids() {
     // IDs in the agent log are unrelated to IDs allocated by the chat.
     history.entries = vec![user_entry(1, "saved"), user_entry(2, "not flushed")];
     let mut resumed = kept_with(dir.path(), id, Some("s1"), Some(history.clone()));
+    let transcript = &resumed.session.transcript;
+    let saved = before
+        .entries
+        .iter()
+        .find(|entry| matches!(entry.kind, EntryKind::User { .. }))
+        .unwrap();
+    let display = transcript
+        .entries
+        .iter()
+        .find(|entry| entry.kind == saved.kind)
+        .unwrap()
+        .id;
+    assert_ne!(saved.id, display);
+    let session = transcript.session.as_ref().unwrap();
+    assert_eq!(session.restored_entries.get(&saved.id), Some(&display));
+    let json = serde_json::to_value(session).unwrap();
+    assert_eq!(json["restored_entries"][saved.id.0.to_string()], display.0);
     resumed.input(Input::Shutdown);
     let recovered = contents(dir.path(), &id);
     for entry in &before.entries {

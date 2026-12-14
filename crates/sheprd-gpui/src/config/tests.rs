@@ -68,6 +68,7 @@ mod sidebar_scope;
 mod sidebar_search;
 mod sidebar_settings;
 mod sidebar_style;
+mod sound_theme;
 mod sound_volume;
 mod ssh_hosts;
 mod status_bar;

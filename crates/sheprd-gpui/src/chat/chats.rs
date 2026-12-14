@@ -70,6 +70,7 @@ pub(crate) struct ChatPane {
     pub(crate) code: super::code_choices::CodeChoices,
     /// Which slash-command completion is selected.
     pub(crate) completion: usize,
+    pub(in crate::chat) palette: crate::chat::shortcuts::Palette,
     /// The agent message whose `::next` suggestions the person put away.
     pub(crate) next_dismissed: Option<EntryId>,
     pub(crate) composer: Option<Entity<MultilineInput>>,
@@ -156,10 +157,10 @@ pub(crate) struct ChatPane {
     /// Whether the transcript changed while the chat was off screen, so its
     /// list and prepared text catch up once it shows.
     view_stale: bool,
-    /// How much of the text shortcuts' popover shows, as it opens and
+    /// How much of the composer palette shows, as it opens and
     /// closes with [`Menu::Shortcuts`].
     pub(crate) shortcuts: crate::motion::Toggle,
-    /// Shortcut IDs staged while the shortcuts popover stays open, recorded
+    /// Shortcut IDs staged while the palette stays open, recorded
     /// once it closes so MostUsed ordering does not jump rows mid-selection.
     pub(crate) pending_shortcut_uses: Vec<String>,
     /// Whether the steps running now show in full under the working row.
@@ -274,6 +275,7 @@ impl ChatPane {
             cache_saved_change: (0, 0),
             code: Default::default(),
             completion: 0,
+            palette: Default::default(),
             next_dismissed: None,
             composer: None,
             long_form: Default::default(),
@@ -616,6 +618,8 @@ enum SelectedRoute {
 #[derive(Default)]
 pub(crate) struct Chats {
     pub(super) home: super::home::Cache,
+    pub(crate) audio: Option<crate::chat::audio::Playback>,
+    pub(crate) opening_file: Option<crate::window::FileLink>,
     /// Visual workers running, including those of panes since hidden or gone.
     pub(crate) active_visual_jobs: usize,
     /// The agents installed on each host new chats may start on.

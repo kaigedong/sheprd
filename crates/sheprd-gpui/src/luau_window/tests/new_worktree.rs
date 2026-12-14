@@ -3,7 +3,7 @@
 //! `app.sheprd_new_worktree`, and the edits it sends back.
 use crate::embed::NewWorktreeEdit;
 use crate::luau_window::{Action, Data, action};
-use moonframe::moonframe_core::{Node, Pressed, Roots, Workspace};
+use moonframe::moonframe_core::{Node, Pressed, Request, Roots, WindowRequest, Workspace};
 
 fn data(value: &serde_json::Value) -> Data {
     match value {
@@ -80,6 +80,93 @@ fn state() -> serde_json::Value {
     })
 }
 
+fn windows(workspace: &mut Workspace) -> Vec<WindowRequest> {
+    workspace
+        .take_requests()
+        .into_iter()
+        .filter_map(|(_, request)| match request {
+            Request::Window(window) => Some(window),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn one_window_per_session_closes_with_its_form() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("moonframe/app");
+    let mut workspace = Workspace::open(Roots::new([root]), true);
+    let mut form = state();
+    for session in [7, 8] {
+        form["session"] = session.into();
+        workspace.set_host("sheprd_new_worktree", data(&form));
+        workspace.flush();
+        assert!(
+            matches!(windows(&mut workspace).as_slice(), [WindowRequest::Open {name, ..}] if name == "new_worktree")
+        );
+        form["listing"] = "issues".into();
+        workspace.set_host("sheprd_new_worktree", data(&form));
+        workspace.flush();
+        assert!(windows(&mut workspace).is_empty());
+        form["raise"] = session.into();
+        workspace.set_host("sheprd_new_worktree", data(&form));
+        workspace.flush();
+        assert!(
+            matches!(windows(&mut workspace).as_slice(), [WindowRequest::Open {name, ..}] if name == "new_worktree")
+        );
+        workspace.take_outbox();
+        for closed in [session - 1, session] {
+            workspace.send(
+                "new_worktree",
+                "new_worktree",
+                Data::map([("closed", Data::Integer(closed))]),
+            );
+            let edits = workspace
+                .take_outbox()
+                .into_iter()
+                .filter_map(|(_, _, message)| action(&message))
+                .collect::<Vec<_>>();
+            assert_eq!(
+                edits,
+                (closed == session)
+                    .then_some(Action::NewWorktree(NewWorktreeEdit::Cancel))
+                    .into_iter()
+                    .collect::<Vec<_>>()
+            );
+        }
+        workspace.set_host("sheprd_new_worktree", Data::Nil);
+        workspace.flush();
+        assert_eq!(
+            windows(&mut workspace),
+            [WindowRequest::Close("new_worktree".into())]
+        );
+    }
+}
+
+#[test]
+fn footer_actions_are_large_and_a_disabled_submit_cannot_send() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("moonframe/app");
+    let mut workspace = Workspace::open(Roots::new([root]), true);
+    let mut form = state();
+    for armed in [true, false] {
+        form["armed"] = armed.into();
+        workspace.set_host("sheprd_new_worktree", data(&form));
+        workspace.flush();
+        let Some(Node::Stack(window)) = workspace.slot("new_worktree").unwrap().view() else {
+            panic!("missing window");
+        };
+        let Some(Node::Stack(footer)) = window.children.last() else {
+            panic!("missing footer");
+        };
+        let [_, Node::Stack(cancel), Node::Stack(submit)] = footer.children.as_slice() else {
+            panic!("missing footer actions");
+        };
+        assert_eq!(cancel.frame.height, Some(40.));
+        assert_eq!(submit.frame.height, Some(40.));
+        assert!(cancel.action.is_some());
+        assert_eq!(submit.action.is_some(), armed);
+    }
+}
+
 /// The stock layout's dialog draws the form from Sheprd's state, in both
 /// columns, with nothing for a closed dialog.
 #[test]
@@ -93,10 +180,10 @@ fn the_mod_draws_the_form_from_sheprds_state() -> anyhow::Result<()> {
         .unwrap_or_else(|| panic!("missing the new_worktree mod"));
     assert!(slot.error().is_none(), "{:?}", slot.error());
     let view = slot.view().unwrap_or_else(|| panic!("missing its view"));
-    let Node::Overlay(dialog) = view else {
+    let Node::Stack(dialog) = view else {
         panic!("expected the worktree dialog");
     };
-    assert_eq!(dialog.to.as_deref(), Some("provider:sheprd"));
+
     for (cmd, ctrl, shift) in [
         (true, false, false),
         (false, true, false),
@@ -110,9 +197,7 @@ fn the_mod_draws_the_form_from_sheprds_state() -> anyhow::Result<()> {
             shift,
             alt: false,
         };
-        let message = dialog
-            .keys
-            .message(dialog.dismiss.as_ref(), &key, cmd, true);
+        let message = dialog.keys.message(None, &key, cmd, true);
         assert_eq!(
             message.and_then(action),
             (!shift).then_some(Action::NewWorktree(NewWorktreeEdit::Submit))
@@ -147,7 +232,7 @@ fn the_mod_draws_the_form_from_sheprds_state() -> anyhow::Result<()> {
 }
 
 #[test]
-fn all_tabs_keep_one_overlay_and_only_listings_mount_the_native_picker() {
+fn all_tabs_keep_one_window_and_only_listings_mount_the_native_picker() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("moonframe/app");
     let mut workspace = Workspace::open(Roots::new([root]), true);
     let mut dialog = state();
@@ -161,16 +246,11 @@ fn all_tabs_keep_one_overlay_and_only_listings_mount_the_native_picker() {
         workspace.flush();
         let slot = workspace.slot("new_worktree").unwrap();
         assert!(slot.error().is_none(), "{:?}", slot.error());
-        let Some(Node::Overlay(sheet)) = slot.view() else {
-            panic!("missing overlay on {key}")
+        let Some(Node::Stack(sheet)) = slot.view() else {
+            panic!("missing window on {key}")
         };
-        assert!(sheet.open && sheet.backdrop);
-        assert_eq!((sheet.width, sheet.height), (Some(720.), Some(500.)));
-        let Node::Stack(content) = sheet.content.as_ref() else {
-            panic!("missing dialog")
-        };
-        let [header, body, footer] = content.children.as_slice() else {
-            panic!("unexpected content on {key}: {content:?}")
+        let [_, header, body, footer] = sheet.children.as_slice() else {
+            panic!("unexpected content on {key}: {sheet:?}")
         };
         let header = format!("{header:?}");
         for label in ["New worktree", "existing  8", "branch  500", "PR", "issues"] {
@@ -196,10 +276,10 @@ fn all_tabs_keep_one_overlay_and_only_listings_mount_the_native_picker() {
             workspace.flush();
             let slot = workspace.slot("new_worktree").unwrap();
             assert!(slot.error().is_none(), "{:?}", slot.error());
-            let Some(Node::Overlay(sheet)) = slot.view() else {
+            let Some(Node::Stack(sheet)) = slot.view() else {
                 panic!("missing review on {key}")
             };
-            assert_eq!((sheet.width, sheet.height), (Some(720.), Some(500.)));
+
             let debug = format!("{sheet:?}");
             for text in [
                 "First prompt",

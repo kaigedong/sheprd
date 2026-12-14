@@ -10,6 +10,7 @@ mod copies;
 mod messages;
 mod replication;
 mod threads;
+mod video_cards;
 
 fn host(name: &str) -> Host {
     Host {

@@ -94,6 +94,11 @@ pub enum Refusal {
     StepOutsideTrigger(&'static str),
     #[error("{0}() can be called only in a trigger declared with for_each = \"pr\"")]
     StepOutsidePr(&'static str),
+    /// It merges what a person picked, so nothing but a person may start it.
+    #[error(
+        "{0}() merges a pull request, so it can be called only in a sheprd.manual or sheprd.action trigger that takes one pull request at a time (accepts = \"pr\"), never on a schedule"
+    )]
+    StepNeedsPickedPr(&'static str),
     /// Stops a run: a step failed and the script did not ask for its result.
     #[error("step {} failed", .0 + 1)]
     StepFailed(usize),

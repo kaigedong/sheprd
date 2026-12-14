@@ -72,6 +72,7 @@ fn seed(view: &Entity<SheprdWindow>, seed: Seed<'_>, cx: &mut VisualTestContext)
 
 fn session(cwd: &str) -> SessionInfo {
     SessionInfo {
+        restored_entries: Default::default(),
         can_steer: false,
         continued: None,
         cwd: Some(cwd.into()),

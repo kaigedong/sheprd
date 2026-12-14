@@ -6,7 +6,7 @@ pub(crate) mod listen;
 #[cfg(test)]
 mod live_tests;
 pub(crate) mod reply;
-mod stream;
+pub(crate) mod stream;
 mod system;
 pub(crate) mod transcribe;
 mod wav;

@@ -1,7 +1,7 @@
-//! Native captures of the Welcome back card and the suggestions list with
+//! Native captures of the return hint and the suggestions list with
 //! made-up suggestions; never reads or saves a person's own.
-use super::{Action, Kind, Suggestion, usage};
 use crate::SheprdWindow;
+use crate::suggestions::{Action, Kind, Suggestion, usage};
 use anyhow::Result;
 use gpui::{AnyWindowHandle, AsyncApp, WindowHandle, px, size};
 use std::time::{Duration, SystemTime};
@@ -22,7 +22,7 @@ pub(crate) fn start(handle: WindowHandle<SheprdWindow>, cx: &mut gpui::App) {
 
 fn samples(now: SystemTime) -> Vec<Suggestion> {
     vec![
-        super::view::away(
+        crate::suggestions::view::away(
             Duration::from_secs(9 * 3600),
             crate::i18n::fl!("suggestions-away-prompt"),
             now,
@@ -53,16 +53,13 @@ async fn run(handle: WindowHandle<SheprdWindow>, cx: &mut AsyncApp) -> Result<()
             view.config.theme = theme.into();
             view.theme = view.config.theme(light)?;
             window.resize(size(px(1280.), px(800.)));
-            view.open_welcome_back(Some(Duration::from_secs(9 * 3600)), window, cx);
+            view.suggestions.returned = Some(crate::motion::now());
+            cx.notify();
             Ok(())
         })??;
-        capture(handle, if light { "card-light" } else { "card-dark" }, cx).await?;
+        capture(handle, if light { "bulb-light" } else { "bulb-dark" }, cx).await?;
     }
-    handle.update(cx, |view, window, cx| {
-        view.dismiss_menu(window, cx);
-        view.suggestions.popover = true;
-        cx.notify();
-    })?;
+    handle.update(cx, |view, _, cx| view.open_suggestions(cx))?;
     capture(handle, "list", cx).await
 }
 

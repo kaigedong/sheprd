@@ -545,12 +545,13 @@ impl SheprdWindow {
                                     .into_iter()
                                     .map(|content| self.chat_column(content)),
                             )
-                            .children(
-                                self.render_chat_completions(chat, cx)
-                                    .map(|content| self.chat_column(content)),
-                            )
                             .when(chat.input() != ChatInput::Terminal, |view| {
-                                let composer = self.render_chat_composer(chat, docking, cx);
+                                let composer = self.render_chat_composer(
+                                    chat,
+                                    docking,
+                                    bounds.size.height,
+                                    cx,
+                                );
                                 view.pb(self.backend_label_height())
                                     .child(self.chat_column_filling(composer, long_form))
                                     .when(home, |view| view.child(self.chat_home_footer(chat, cx)))

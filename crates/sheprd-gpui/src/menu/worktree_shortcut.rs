@@ -157,27 +157,66 @@ impl SheprdWindow {
         };
         self.open_workspace_dialog_for(id, action, Point::default(), window, cx);
         if action == WorkspaceAction::NewWorktree {
-            self.select_worktree_tab(super::worktree_source::Tab::Existing, window, cx);
+            self.show_existing_worktrees(window, cx);
         }
     }
 
-    /// Asks to remove the focused `workspace`'s checkout because pull request
-    /// `number` was merged, with the dialog its menu row opens, so the
-    /// archive script and every refusal are handled as when asked directly.
+    /// Only a checked, focused merge opens the ordinary delete dialog automatically.
     pub(crate) fn ask_merged_removal(
         &mut self,
-        workspace: &str,
-        number: u64,
+        candidate: &crate::merged_cleanup::Candidate,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.open_workspace_menu(workspace, Point::default(), window, cx);
+        self.open_workspace_menu(&candidate.workspace, Point::default(), window, cx);
         if self.menu.page != Some(Page::Workspace) {
             return;
         }
         self.open_workspace_dialog(WorkspaceAction::DeleteWorktree, window, cx);
         if let Some(deletion) = &mut self.menu.deletion {
-            deletion.merged = Some(number);
+            // An earlier manual refusal must never arm a suggested deletion.
+            deletion.force = false;
+            deletion.merged = Some(crate::merged_cleanup::Suggestion::new(candidate));
         }
+    }
+
+    /// Recheck on a window tick and on confirmation. A manual dialog or a
+    /// removal already underway keeps its usual feedback and controls.
+    pub(super) fn dismiss_stale_suggestion(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(deletion) = self.menu.deletion.as_ref() else {
+            return false;
+        };
+        let Some(suggestion) = &deletion.merged else {
+            return false;
+        };
+        if self.removal.as_ref().is_some_and(super::Removal::waiting)
+            || (deletion.pending.is_some()
+                && self
+                    .menu
+                    .target
+                    .as_ref()
+                    .is_some_and(|target| target.keeper() == sheprd_session::Keeper::App))
+        {
+            return false;
+        }
+        if !deletion.force
+            && self.menu_target_current()
+            && self
+                .check_merged_activity(&suggestion.candidate, cx)
+                .is_ok()
+            && let Some(suggestion) = self.menu.deletion.as_mut().and_then(|d| d.merged.as_mut())
+            && suggestion.still_clean(
+                &self.endpoints[self.selected_endpoint].connection.target,
+                cx,
+            )
+        {
+            return false;
+        }
+        self.dismiss_menu(window, cx);
+        true
     }
 }

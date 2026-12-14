@@ -171,7 +171,7 @@ fn count_pointer_and_popovers(node: &Node) -> (usize, usize) {
     }
 }
 
-fn slot_texts(workspace: &Workspace, name: &str) -> Vec<String> {
+pub(super) fn slot_texts(workspace: &Workspace, name: &str) -> Vec<String> {
     let slot = workspace
         .slot(name)
         .unwrap_or_else(|| panic!("missing {name} slot"));

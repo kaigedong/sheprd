@@ -135,6 +135,7 @@ fn herdr1_title_prefers_pane_then_session_then_agent_and_skips_vendor_name() {
     let mut transcript = Transcript::new("Antigravity");
     transcript.status = Status::Working;
     transcript.session = Some(SessionInfo {
+        restored_entries: Default::default(),
         can_steer: false,
         continued: None,
         cwd: None,
@@ -218,6 +219,7 @@ fn core_agent_resolves_session_terminal_tab_and_prompt_titles() {
     let mut transcript = Transcript::new("Antigravity");
     transcript.status = Status::Working;
     transcript.session = Some(SessionInfo {
+        restored_entries: Default::default(),
         can_steer: false,
         continued: None,
         cwd: None,

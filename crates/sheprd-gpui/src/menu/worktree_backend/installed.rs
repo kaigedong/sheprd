@@ -78,14 +78,13 @@ impl Drop for Probe {
 
 impl SheprdWindow {
     fn worktree_probe_target(&self) -> Option<&ConnectTarget> {
-        let index = self.worktree_destination_index(self.worktree_destination().as_ref())?;
+        let index = self.worktree_host_index()?;
         Some(&self.endpoints.get(index)?.connection.target)
     }
 
     pub(super) fn checking_worktree_backends(&self) -> bool {
         self.menu
-            .worktree
-            .as_ref()
+            .worktree_source()
             .and_then(|form| form.backend_probe.as_ref())
             .is_some_and(|probe| {
                 self.worktree_probe_target()
@@ -94,7 +93,7 @@ impl SheprdWindow {
     }
 
     pub(super) fn installed_worktree_backends(&self) -> Option<Installed> {
-        let probe = self.menu.worktree.as_ref()?.backend_probe.as_ref()?;
+        let probe = self.menu.worktree_source()?.backend_probe.as_ref()?;
         (self.worktree_probe_target()? == &probe.target)
             .then_some(probe.found)
             .flatten()
@@ -140,21 +139,23 @@ impl SheprdWindow {
         cx.spawn(async move |this, cx| {
             let found = check.await;
             let _ = this.update(cx, |this, cx| {
-                if let Some(probe) = this
-                    .menu
-                    .worktree
-                    .as_mut()
-                    .and_then(|form| form.backend_probe.as_mut())
-                    && Arc::ptr_eq(&probe.cancelled, &cancelled)
-                {
-                    // A failed check leaves Herdr to the connection state.
-                    probe.found = Some(found.unwrap_or(Installed {
-                        core: None,
-                        t3: false,
-                        tmux: false,
-                    }));
-                    cx.notify();
-                }
+                this.with_worktree(|this| {
+                    if let Some(probe) = this
+                        .menu
+                        .worktree
+                        .as_mut()
+                        .and_then(|form| form.backend_probe.as_mut())
+                        && Arc::ptr_eq(&probe.cancelled, &cancelled)
+                    {
+                        // A failed check leaves Herdr to the connection state.
+                        probe.found = Some(found.unwrap_or(Installed {
+                            core: None,
+                            t3: false,
+                            tmux: false,
+                        }));
+                        cx.notify();
+                    }
+                })
             });
         })
         .detach();

@@ -33,7 +33,11 @@ private struct LinkBrowsing: ViewModifier {
                 }
             })
             .sheet(item: $link) { link in
-                LinkBrowser(url: link.url).presentationSizing(.page)
+                if VideoSource.isStream(link.url) {
+                    SharedFileViewer(source: .web(link.url))
+                } else {
+                    LinkBrowser(url: link.url).presentationSizing(.page)
+                }
             }
     }
 }

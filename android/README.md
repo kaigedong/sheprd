@@ -52,6 +52,7 @@ Use **+** in a chat or type `@` or `#` to collect
 - **Labels.** Tap a label to filter Home to agents with that exact label, ignoring case. This includes labels shared across a worktree. Tap the same label again or the filter’s × to clear it. To edit, long-press an agent and choose **Manage labels**. Add searches labels on the same computer and lets you create a new one. Tap a name to rename it, × to remove it, then Done to save both sections. Each accepts up to eight labels of 24 characters each.
 - **Always-Dark Terminal:** High-FPS ANSI cell renderer with pinch-to-zoom, swipe history scroll, customizable 2-row sticky Ctrl/Alt/Esc/Arrow key bar, pane chips, clipboard paste, photo/file upload, and Sheprd actions (Split, Zoom, Move Agent into Chat, Close).
 - Open [GitHub Projects](../docs/mobile-projects.md) from GitHub → Issues to browse saved views, discuss an issue and create a linked worktree.
+- In **New Workspace → Chat**, pick an agent, then tap the summary below the grid to change **Model**, **Thinking**, or **Mode**. Only settings the agent offers appear. The **Auto-accept** switch stays on the form and is off by default. Turning it on lets the agent run tools without asking. This phone remembers changes immediately for that agent on that computer, including when you close the form. Choose the default in a menu to follow the agent’s own setting again.
 - **New Workspace** remembers **Create in background** on this device (off by default). Turn it on to stay on the current screen while the workspace starts. Tap **Open** on the completion notice to visit it. Older computers keep the form open until creation finishes.
 - **Usage → Machines** shows CPU and memory history as heatmaps, lines or bars. Hardware advice uses daily peaks even when you change the chart range.
 - **Usage → Share on X** draws every design on your phone from the selected usage summary. Tap a thumbnail to copy, save or share it. On You, **Square** exports a PNG and **Replay** exports a six-second portrait MP4. **Copy Cover** copies the final Replay image. Once loaded, the summary stays available in memory if your computers disconnect. Refreshing it requires a connection.
@@ -82,6 +83,30 @@ trims old copies on launch and after use. An open file can exceed the budget
 while being used. Files handed to another app get two minutes to open.
 **Clear Cached Data** also removes chat downloads. It leaves pasted draft
 images, exported cards, pairings, and originals on your computers alone.
+
+## Network diagnostics
+
+Android records cellular and Wi-Fi totals separately for each installed app.
+For a billing-cycle comparison, use Android's app data usage page or
+[ADB network statistics](https://developer.android.com/tools/dumpsys#netstats).
+Count the release and debug packages separately. Foreground service traffic
+can count as foreground even while the display is off.
+
+To identify large transfers, return to Sheprd and run the following over USB.
+Use the most recent row per date and network for each process. Rows are
+cumulative, in bytes.
+
+```sh
+adb -d logcat -d -s SheprdTraffic:I
+```
+
+Each build keeps seven local calendar days of paired-computer HTTP body
+sizes and incoming live messages by category. Compressed Home frames count
+at their compressed size. The log contains no URLs, identifiers or message
+content. Counters flush once a minute while active and on return to the app.
+The default network at counting time is an estimate, especially during a
+handoff. Other services, outgoing socket messages and transport overhead
+are outside these counters.
 
 ## Modules
 

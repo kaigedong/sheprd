@@ -1,4 +1,5 @@
 import AVKit
+import Combine
 import QuickLook
 import SheprdRemoteCore
 import SwiftUI
@@ -25,8 +26,26 @@ final class PreviewFile: Sendable {
 }
 
 struct SharedFileViewer: View {
-    let file: SharedFileLink
-    let device: String
+    enum Source: Sendable {
+        case shared(SharedFileLink, String)
+        case workspace(CheckoutFiles, String)
+        case web(URL)
+
+        var title: Text {
+            if case let .shared(file, _) = self, file.isApp { return Text("Install App") }
+            return Text(verbatim: filename)
+        }
+
+        var filename: String {
+            switch self {
+            case let .shared(file, _): file.filename
+            case let .workspace(_, path): (path as NSString).lastPathComponent
+            case let .web(url): url.lastPathComponent
+            }
+        }
+    }
+
+    let source: Source
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @State private var download: PreviewFile?
@@ -36,10 +55,12 @@ struct SharedFileViewer: View {
     var body: some View {
         NavigationStack {
             Group {
-                if file.isApp {
+                if case let .web(url) = source {
+                    MoviePreview(url: url)
+                } else if case let .shared(file, device) = source, file.isApp {
                     AppInstallView(file: file, device: device)
                 } else if let download {
-                    if UTType(filenameExtension: download.url.pathExtension)?.conforms(to: .movie) == true {
+                    if VideoSource.isFile(source.filename) || UTType(filenameExtension: download.url.pathExtension)?.conforms(to: .movie) == true {
                         MoviePreview(url: download.url)
                     } else if FilePreview.canShow(download) {
                         FilePreview(file: download)
@@ -59,24 +80,37 @@ struct SharedFileViewer: View {
                     ProgressView("Downloading file…")
                 }
             }
-            .navigationTitle(file.isApp ? "Install App" : file.filename)
+            .navigationTitle(source.title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }
-                if let download {
+                if case let .web(url) = source {
+                    ToolbarItem(placement: .primaryAction) { ShareLink(item: url) }
+                } else if let download {
                     ToolbarItem(placement: .primaryAction) { ShareLink(item: download.url) }
                 }
             }
         }
         .task(id: attempt) {
-            // An app is installed, not downloaded and previewed.
-            guard !file.isApp else { return }
             problem = nil
             do {
-                let copy = try await model.fleet.call(device) { [file] client, token in
-                    let url = try await client.download(file, bearer: token)
-                    defer { try? FileManager.default.removeItem(at: url) }
-                    return try PreviewFile(temporary: url, filename: file.filename)
+                let copy: PreviewFile
+                switch source {
+                case .web: return
+                case let .shared(file, device):
+                    guard !file.isApp else { return }
+                    copy = try await model.fleet.call(device) { client, token in
+                        let url = try await client.download(file, bearer: token)
+                        defer { try? FileManager.default.removeItem(at: url) }
+                        return try PreviewFile(temporary: url, filename: file.filename)
+                    }
+                case let .workspace(files, path):
+                    let name = source.filename
+                    copy = try await model.fleet.call(files.key.device) { client, token in
+                        let url = try await client.workspaceVideo(files.key.workspace, query: files.query(.video, path), bearer: token)
+                        defer { try? FileManager.default.removeItem(at: url) }
+                        return try PreviewFile(temporary: url, filename: name)
+                    }
                 }
                 try Task.checkCancellation()
                 download = copy
@@ -87,12 +121,52 @@ struct SharedFileViewer: View {
     }
 }
 
-struct MoviePreview: UIViewControllerRepresentable {
+struct MoviePreview: View {
     let url: URL
+    @State private var item: AVPlayerItem?
+    @State private var status = AVPlayerItem.Status.unknown
+    @State private var browser = false
+
+    var body: some View {
+        Group {
+            if status == .failed {
+                ContentUnavailableView {
+                    Label("Couldn’t Play Video", systemImage: "film")
+                } description: {
+                    Text(item?.error?.localizedDescription ?? "This video may use an unsupported format.")
+                } actions: {
+                    if url.isFileURL {
+                        ShareLink(item: url)
+                    } else {
+                        Button("Open in Browser") { browser = true }
+                    }
+                }
+            } else if let item {
+                MovieController(item: item)
+                    .id(ObjectIdentifier(item))
+                    .onReceive(item.publisher(for: \.status).receive(on: RunLoop.main)) { status = $0 }
+                    .overlay {
+                        if status == .unknown { ProgressView("Loading video…").tint(.white).foregroundStyle(.white) }
+                    }
+            } else {
+                ProgressView("Loading video…")
+            }
+        }
+        .sheet(isPresented: $browser) { LinkBrowser(url: url) }
+        .task(id: url) {
+            guard (item?.asset as? AVURLAsset)?.url != url else { return }
+            status = .unknown
+            item = AVPlayerItem(url: url)
+        }
+    }
+}
+
+private struct MovieController: UIViewControllerRepresentable {
+    let item: AVPlayerItem
 
     func makeUIViewController(context: Context) -> AVPlayerViewController {
         let controller = AVPlayerViewController()
-        controller.player = AVPlayer(url: url)
+        controller.player = AVPlayer(playerItem: item)
         controller.player?.play()
         return controller
     }
@@ -101,6 +175,7 @@ struct MoviePreview: UIViewControllerRepresentable {
 
     static func dismantleUIViewController(_ controller: AVPlayerViewController, coordinator: ()) {
         controller.player?.pause()
+        controller.player?.replaceCurrentItem(with: nil)
         controller.player = nil
     }
 }

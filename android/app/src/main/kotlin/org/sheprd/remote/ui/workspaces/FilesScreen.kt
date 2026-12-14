@@ -10,6 +10,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -19,6 +20,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
+import java.io.File
+import java.util.UUID
+import org.sheprd.remote.ui.components.VideoActivity
+import org.sheprd.remote.ui.library.LibraryWords
 import org.sheprd.model.*
 import org.sheprd.remote.data.FileDraftStore
 import org.sheprd.remote.data.FleetController
@@ -104,6 +111,33 @@ internal fun FilesScreen(fleet: FleetController, route: DetailRoute.Files, back:
 
 @Composable
 private fun Browser(fleet: FleetController, route: DetailRoute.Files, store: FileDraftStore, id: String, open: (DetailRoute.Files) -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var download by remember(id) { mutableStateOf<String?>(null) }
+    fun play(path: String) {
+        if (download != null) return
+        download = "Downloading video…"
+        scope.launch {
+            try {
+                val (client, token) = fleet.sessionFor(route.key.device)
+                val cache = fleet.repository.cache
+                val file = File(cache.shared, UUID.randomUUID().toString() + "-video." + path.substringAfterLast('.'))
+                cache.hold(file, handoff = true).use {
+                    client.downloadWorkspaceVideo(route.key.workspace, route.copy(path = path).query("video"), file, token) { read, total ->
+                        download = LibraryWords.progress(read, total)
+                    }
+                    ensureActive()
+                    VideoActivity.open(context, file)
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                fleet.notify(error.message ?: "Couldn’t open video.")
+            } finally {
+                download = null
+            }
+        }
+    }
     var folder by rememberSaveable(id) { mutableStateOf("") }
     var query by rememberSaveable(id) { mutableStateOf("") }
     var content by rememberSaveable(id) { mutableStateOf(false) }
@@ -167,19 +201,25 @@ private fun Browser(fleet: FleetController, route: DetailRoute.Files, store: Fil
             FilterChip(!content, { content = false; offset = 0 }, { Text("Name") })
             FilterChip(content, { content = true; offset = 0 }, { Text("Content") })
         }
+        download?.let {
+            LinearProgressIndicator(Modifier.fillMaxWidth())
+            Text(it, style = MaterialTheme.typography.bodySmall)
+        }
         LazyColumn {
             items(drafts) { path ->
                 TextButton(onClick = { open(route.copy(path = path)) }) { Text("Resume draft · $path") }
             }
             items(entries) { entry ->
+                val video = !entry.directory && VideoSource.isFile(entry.path)
                 ListItem(
                     headlineContent = { Text(if (query.isBlank()) entry.path.substringAfterLast('/') else entry.path) },
-                    leadingContent = { Icon(if (entry.directory) Icons.Default.Folder else Icons.Default.Description, null) },
+                    leadingContent = { Icon(if (entry.directory) Icons.Default.Folder else if (video) Icons.Default.PlayArrow else Icons.Default.Description, null) },
                     supportingContent = entry.snippet?.let { snippet -> {
                         Text("Line " + entry.line + " · " + snippet, fontFamily = FontFamily.Monospace, maxLines = 2)
                     } },
                     modifier = Modifier.clickable {
                         if (entry.directory) visit(entry.path)
+                        else if (video) play(entry.path)
                         else open(route.copy(path = entry.path, line = entry.line))
                     },
                 )

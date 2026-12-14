@@ -113,14 +113,6 @@ final class PinnedTrust: NSObject, URLSessionTaskDelegate, Sendable {
     }
 }
 
-/// A shared app's install link, as the computer opened it on a relay.
-struct InstallLink: Decodable, Sendable {
-    let page: String
-    let install: String
-    let title: String
-    let version: String
-}
-
 enum RemoteError: Error, LocalizedError {
     /// The status, and what to tell the person (`Refusal`).
     case status(Int, String)
@@ -217,13 +209,6 @@ final class RemoteClient: Sendable {
                 : "The computer couldn’t send this file (HTTP \(status)).")
         }
         return temporary
-    }
-
-    /// Opens a shared app's install link (`GET /api/v2/files/{key}/install`)
-    /// on a relay that serves them; `install` is the `itms-services` link
-    /// iOS installs from.
-    func installLink(_ file: SharedFileLink, bearer: String) async throws -> InstallLink {
-        try await send("GET", "/api/v2/files/" + file.id + "/install", bearer: bearer, timeout: 20)
     }
 
     /// Sends a chat command; answers why the chat refused it, if it did.
@@ -756,8 +741,8 @@ final class RemoteClient: Sendable {
                                             body: Body(automatic: automatic), bearer: bearer, timeout: 15)
     }
 
-    /// A short title for the chat `pane` runs, from Claude run once on its
-    /// own; the chat is not renamed. The agent may take up to 90
+    /// A short title for the chat `pane` runs, from a separate session
+    /// of its agent; the chat is not renamed. The agent may take up to 90
     /// seconds, so this waits longer than that for the computer to say why.
     func suggestTitle(pane: String, bearer: String) async throws -> String {
         struct Answer: Decodable { let title: String }
@@ -877,9 +862,10 @@ final class RemoteClient: Sendable {
         )
     }
 
-    func registerAPNs(_ registration: API.APNsRegistration, singleActivity: Bool, epoch: UUID?, bearer: String) async throws -> API.APNsAnswer {
+    func registerAPNs(_ registration: API.APNsRegistration, singleActivity: Bool, epoch: UUID?, prReady: Bool, bearer: String) async throws -> API.APNsAnswer {
         // Older computers ignore the query and continue accepting all the tokens.
         var query = singleActivity ? ["single=true"] : []
+        if prReady { query.append("pr_ready=true") }
         if let epoch { query.append("epoch=" + epoch.uuidString) }
         let path = query.isEmpty ? "/api/apns" : "/api/apns?" + query.joined(separator: "&")
         return try await send("POST", path, body: registration, bearer: bearer)

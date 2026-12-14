@@ -8,7 +8,7 @@ use crate::{
 };
 use gpui::App;
 use sheprd_backend::TerminalId;
-use sheprd_session::{CoreTab, CoreWorkspace, Session, Worktree, panes::Panes};
+use sheprd_session::{CoreTab, CoreWorkspace, Session, panes::Panes};
 use std::sync::Arc;
 
 impl SheprdWindow {
@@ -45,8 +45,6 @@ impl SheprdWindow {
                         })
                         .collect()
                 });
-            folders.sort();
-            folders.dedup();
             // The shown pane's checkout, for the Git and pull request chips.
             if let Some(folder) = self.shown_core_folder()
                 && self
@@ -54,22 +52,10 @@ impl SheprdWindow {
                     .shown
                     .as_ref()
                     .is_some_and(|(tab, _)| self.core_terminals.host_of(*tab) == super::Host::Local)
-                && !folders.contains(&folder)
             {
                 folders.push(folder);
             }
-            // Herdr 1 workspaces the daemon reports no worktree for, such as
-            // one made in a repository with `herdr workspace create`, are
-            // grouped by what Git says of their folders.
-            let unreported = self.unreported_herdr_1_folders(index);
-            folders.extend(unreported.iter().cloned());
-            folders.sort();
-            folders.dedup();
-            checkouts_changed = self
-                .core_terminals
-                .checkouts
-                .poll(folders, std::time::Instant::now());
-            checkouts_changed |= self.keep_herdr_1_folder_checkouts(index, &unreported);
+            checkouts_changed = self.poll_host_checkouts(index, folders);
             let session = cx
                 .try_global::<Store>()
                 .map(|store| self.core_session_of(Some(index), store, &scope, cx))
@@ -111,9 +97,24 @@ impl SheprdWindow {
                 self.start_core_program(purpose, sheprd_backend::Spawn::default(), cx);
             }
         }
-        if let Some(store) = cx.try_global::<Store>() {
-            let scopes = self.remote_core_scopes(store);
-            for scope in scopes {
+        if cx.has_global::<Store>() {
+            for index in 0..self.endpoints.len() {
+                let endpoint = &self.endpoints[index];
+                if !endpoint.connection.target.is_remote() {
+                    continue;
+                }
+                let scope = scope(endpoint);
+                let kept = cx
+                    .global::<Store>()
+                    .kept_workspaces(&scope)
+                    .next()
+                    .is_some()
+                    || self.core_terminals.shown.as_ref().is_some_and(|(tab, _)| {
+                        self.core_terminals.host_of(*tab) == super::Host::Remote(scope.clone())
+                    });
+                if !kept && self.live_at(index).snapshot.is_none() {
+                    continue;
+                }
                 self.keep_core_workspace_folders(&scope, cx);
                 let store = cx.global::<Store>();
                 let shown_folder = self
@@ -131,19 +132,14 @@ impl SheprdWindow {
                             .map(str::to_owned)
                     })
                     .collect();
-                folders.sort();
-                folders.dedup();
-                if let Some(folder) = shown_folder
-                    && !folders.contains(&folder)
-                {
+                if let Some(folder) = shown_folder {
                     folders.push(folder);
                 }
-                if let Some(remote) = self.core_terminals.remote.get_mut(&scope) {
-                    checkouts_changed |= remote.checkouts.poll_on(
-                        folders,
-                        std::time::Instant::now(),
-                        remote.target.clone(),
-                    );
+                if self.endpoints[index].active() {
+                    checkouts_changed |= self.poll_host_checkouts(index, folders);
+                }
+                if !kept {
+                    continue;
                 }
                 let session = self.core_session_of(None, store, &scope, cx);
                 built.push((scope, Arc::new(session)));
@@ -180,43 +176,46 @@ impl SheprdWindow {
         !unchanged || checkouts_changed || orders_changed
     }
 
-    /// The folders of this computer's Herdr 1 workspaces at `index` that the
-    /// daemon reports no worktree for.
-    fn unreported_herdr_1_folders(&self, index: usize) -> Vec<String> {
-        let live = self.live_at(index);
-        let Some(snapshot) = live.snapshot.as_deref() else {
-            return Vec::new();
+    /// One worker batch per host, including hosts with only Herdr 1 spaces.
+    fn poll_host_checkouts(&mut self, index: usize, mut folders: Vec<String>) -> bool {
+        let target = if self.endpoints[index].connection.target.is_remote() {
+            self.endpoints[index].connection.target.clone()
+        } else {
+            sheprd_client::ConnectTarget::Local
         };
-        let mut folders: Vec<String> = crate::session_model::unreported_folders(snapshot)
+        let snapshot = self.live_at(index).snapshot.clone();
+        let probes = snapshot
+            .iter()
+            .flat_map(|s| crate::session_model::checkout_folders(s, target.is_remote()))
             .map(str::to_owned)
-            .collect();
+            .collect::<Vec<_>>();
+        folders.extend(probes.iter().cloned());
         folders.sort();
         folders.dedup();
-        folders
-    }
-
-    /// Hands Git's answers for `folders` to the Herdr 1 session at `index`,
-    /// replacing them only when they changed so its session is not rebuilt
-    /// on every tick. Whether they changed.
-    fn keep_herdr_1_folder_checkouts(&mut self, index: usize, folders: &[String]) -> bool {
-        let found: std::collections::HashMap<String, Worktree> = folders
-            .iter()
+        let checkouts = if target.is_remote() {
+            let scope = scope(&self.endpoints[index]);
+            if !folders.is_empty() {
+                self.core_hub(&super::Host::Remote(scope.clone()));
+            }
+            let Some(remote) = self.core_terminals.remote.get_mut(&scope) else {
+                return false;
+            };
+            &mut remote.checkouts
+        } else {
+            &mut self.core_terminals.checkouts
+        };
+        let changed = checkouts.poll_on(folders, std::time::Instant::now(), target, snapshot);
+        let found = probes
+            .into_iter()
             .filter_map(|cwd| {
-                let checkout = self.core_terminals.checkouts.get(cwd)?;
-                Some((
-                    cwd.clone(),
-                    Worktree {
-                        key: checkout.key.clone(),
-                        label: checkout.label.clone(),
-                        linked: checkout.linked,
-                    },
-                ))
+                let answer = checkouts.group(&cwd)?;
+                Some((cwd, answer))
             })
-            .collect();
+            .collect::<std::collections::HashMap<_, _>>();
         // The endpoint's state is the one each poll carries forward; the
         // window's copy of the selected one follows it.
-        if *self.endpoints[index].live.folder_checkouts == found {
-            return false;
+        if *self.live_at(index).folder_checkouts == found {
+            return changed;
         }
         let found = Arc::new(found);
         if index == self.selected_endpoint {
@@ -224,23 +223,6 @@ impl SheprdWindow {
         }
         self.endpoints[index].live.folder_checkouts = found;
         true
-    }
-
-    /// The saved hosts whose workspaces the app keeps for their herdr-core,
-    /// in the window's order. Their sessions are built whether or not the
-    /// host is shown, so the device tree lists them too.
-    fn remote_core_scopes(&self, store: &Store) -> Vec<Scope> {
-        self.endpoints
-            .iter()
-            .filter(|endpoint| endpoint.connection.target.is_remote())
-            .map(scope)
-            .filter(|scope| {
-                store.kept_workspaces(scope).next().is_some()
-                    || self.core_terminals.shown.as_ref().is_some_and(|(tab, _)| {
-                        self.core_terminals.host_of(*tab) == super::Host::Remote(scope.clone())
-                    })
-            })
-            .collect()
     }
 
     pub(crate) fn live_at(&self, index: usize) -> &crate::state::LiveState {
@@ -275,13 +257,13 @@ impl SheprdWindow {
             if let Some(cwd) = self.core_workspace_cwd(store, scope, &saved.id) {
                 workspace.cwd = cwd;
             }
-            if let Some(checkout) = checkouts.and_then(|checkouts| checkouts.get(workspace.cwd)) {
-                workspace.branch = checkout.branch.as_deref();
-                workspace.worktree = Some(Worktree {
-                    key: checkout.key.clone(),
-                    label: checkout.label.clone(),
-                    linked: checkout.linked,
-                });
+            if let Some(checkouts) = checkouts {
+                if let Some(checkout) = checkouts.get(workspace.cwd) {
+                    workspace.branch = checkout.branch.as_deref();
+                }
+                if let Some(group) = checkouts.group(workspace.cwd) {
+                    workspace.worktree = Some(group.tree);
+                }
             }
             workspace
         });

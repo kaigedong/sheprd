@@ -45,6 +45,7 @@ fn transcript(entries: Vec<Entry>, continued: Option<u64>) -> Transcript {
     Transcript {
         entries,
         session: Some(SessionInfo {
+            restored_entries: Default::default(),
             can_steer: false,
             continued: continued.map(EntryId),
             cwd: None,

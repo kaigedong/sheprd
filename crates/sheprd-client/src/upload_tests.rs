@@ -2,7 +2,13 @@ use super::*;
 use crate::ssh;
 use std::{
     fs,
-    os::unix::fs::{PermissionsExt, symlink},
+    os::{
+        fd::OwnedFd,
+        unix::{
+            fs::{PermissionsExt, symlink},
+            net::UnixStream,
+        },
+    },
     path::Path,
     sync::atomic::AtomicU64,
 };
@@ -181,11 +187,7 @@ fn sparse_larger_than_u32_reports_u64_total_without_loading_it() {
     assert!(temp.staged().is_empty());
 }
 
-// Intermittently times out (UploadTimeout) on CI's macOS runners only; it
-// never failed locally. Run it locally, repeatedly, when touching uploads:
-// cargo test -p sheprd-client --lib short_and_growing -- --ignored
 #[test]
-#[ignore = "flaky on CI macOS runners; run locally with --ignored"]
 fn short_and_growing_sources_are_rejected_and_prior_success_is_removed() {
     for grow in [false, true] {
         let temp = Temp::new();
@@ -217,25 +219,26 @@ fn remote_short_receive_trap_removes_file_and_directory() {
     let temp = Temp::new();
     let stop = AtomicBool::new(false);
     let mut last = Instant::now();
-    let (mut stream, mut child) = spawn(temp.remote(&receive_command("partial.iso", 100))).unwrap();
+    let (mut stdin, mut stdout, mut child) =
+        spawn_piped(temp.remote(&receive_command("partial.iso", 100))).unwrap();
     assert_eq!(
-        line(&mut stream, &stop, &mut last).unwrap(),
+        line(&mut stdout, &stop, &mut last).unwrap(),
         "herdr-upload-ready:1"
     );
-    let dir = line(&mut stream, &stop, &mut last).unwrap();
-    write_bytes(&mut stream, b"accept\n", &stop, &mut last, |_| {}).unwrap();
+    let dir = line(&mut stdout, &stop, &mut last).unwrap();
+    write_bytes(&mut stdin, b"accept\n", &stop, &mut last, |_| {}).unwrap();
     assert_eq!(
-        line(&mut stream, &stop, &mut last).unwrap(),
+        line(&mut stdout, &stop, &mut last).unwrap(),
         "herdr-upload-created:1"
     );
     assert_eq!(
-        line(&mut stream, &stop, &mut last).unwrap(),
+        line(&mut stdout, &stop, &mut last).unwrap(),
         format!("{dir}/partial.iso")
     );
-    write_bytes(&mut stream, b"short", &stop, &mut last, |_| {}).unwrap();
-    stream.shutdown(Shutdown::Write).unwrap();
+    write_bytes(&mut stdin, b"short", &stop, &mut last, |_| {}).unwrap();
+    drop(stdin);
     assert!(matches!(
-        finish(&mut stream, &mut child, &stop, last),
+        finish(&mut stdout, &mut child, &stop, last),
         Err(Error::UploadExit { .. })
     ));
     assert!(!Path::new(&dir).exists());
@@ -246,18 +249,19 @@ fn remote_exclusive_create_never_overwrites_an_existing_file() {
     let temp = Temp::new();
     let stop = AtomicBool::new(false);
     let mut last = Instant::now();
-    let (mut stream, mut child) = spawn(temp.remote(&receive_command("existing.iso", 0))).unwrap();
+    let (mut stdin, mut stdout, mut child) =
+        spawn_piped(temp.remote(&receive_command("existing.iso", 0))).unwrap();
     assert_eq!(
-        line(&mut stream, &stop, &mut last).unwrap(),
+        line(&mut stdout, &stop, &mut last).unwrap(),
         "herdr-upload-ready:1"
     );
-    let dir = line(&mut stream, &stop, &mut last).unwrap();
+    let dir = line(&mut stdout, &stop, &mut last).unwrap();
     let destination = Path::new(&dir).join("existing.iso");
     fs::write(&destination, b"do not overwrite").unwrap();
-    write_bytes(&mut stream, b"accept\n", &stop, &mut last, |_| {}).unwrap();
-    stream.shutdown(Shutdown::Write).unwrap();
+    write_bytes(&mut stdin, b"accept\n", &stop, &mut last, |_| {}).unwrap();
+    drop(stdin);
     assert!(matches!(
-        finish(&mut stream, &mut child, &stop, last),
+        finish(&mut stdout, &mut child, &stop, last),
         Err(Error::UploadExit { .. })
     ));
     assert_eq!(fs::read(destination).unwrap(), b"do not overwrite");
@@ -340,16 +344,16 @@ fn remote_trap_owns_created_file_before_acknowledgement() {
     // Fail immediately after the trap acquires the file, before emitting its ACK.
     let script =
         receive_command("file", 10).replace("file=$destination", "file=$destination\nexit 1");
-    let (mut stream, mut child) = spawn(temp.remote(&script)).unwrap();
+    let (mut stdin, mut stdout, mut child) = spawn_piped(temp.remote(&script)).unwrap();
     assert_eq!(
-        line(&mut stream, &stop, &mut last).unwrap(),
+        line(&mut stdout, &stop, &mut last).unwrap(),
         "herdr-upload-ready:1"
     );
-    let dir = line(&mut stream, &stop, &mut last).unwrap();
-    write_bytes(&mut stream, b"accept\n", &stop, &mut last, |_| {}).unwrap();
-    stream.shutdown(Shutdown::Write).unwrap();
+    let dir = line(&mut stdout, &stop, &mut last).unwrap();
+    write_bytes(&mut stdin, b"accept\n", &stop, &mut last, |_| {}).unwrap();
+    drop(stdin);
     assert!(matches!(
-        finish(&mut stream, &mut child, &stop, last),
+        finish(&mut stdout, &mut child, &stop, last),
         Err(Error::UploadExit { .. })
     ));
     assert!(!Path::new(&dir).exists());
@@ -401,8 +405,7 @@ fn cleanup_failure_retains_primary_error_and_never_returns_partial_paths() {
         },
         |s| {
             calls += 1;
-            // Drain the cleanup paths before failing: closing a socket with
-            // unread input produces ECONNRESET on Linux instead of an exit error.
+            // Drain the cleanup paths so the exit status determines the error.
             temp.remote(if calls == 1 {
                 s
             } else {
@@ -540,10 +543,10 @@ fn cancellation_and_idle_deadline_are_polled_on_every_loop() {
     .unwrap();
     assert!(last.elapsed() < Duration::from_secs(1));
     let temp = Temp::new();
-    let (mut stream, mut child) = spawn(temp.remote("exec sleep 60")).unwrap();
+    let (_stdin, mut stdout, mut child) = spawn_piped(temp.remote("exec sleep 60")).unwrap();
     let pid = child.0.id();
     assert!(matches!(
-        finish(&mut stream, &mut child, &stop, Instant::now()),
+        finish(&mut stdout, &mut child, &stop, Instant::now()),
         Err(Error::UploadCancelled)
     ));
     drop(child);

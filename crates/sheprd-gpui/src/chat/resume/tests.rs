@@ -162,6 +162,7 @@ fn a_chat_runs_the_session_its_transcript_names() {
     let mut transcript = Transcript::new("Claude");
     assert!(!runs(&transcript, "abc"));
     transcript.session = Some(SessionInfo {
+        restored_entries: Default::default(),
         can_steer: false,
         continued: None,
         cwd: None,

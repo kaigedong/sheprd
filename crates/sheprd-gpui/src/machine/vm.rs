@@ -117,6 +117,10 @@ pub(super) fn close() {
     CLOSED.set(true);
 }
 
+pub(super) fn reopen() {
+    CLOSED.set(false);
+}
+
 /// Whether machine `name` may start.
 fn startable(name: &Name) -> bool {
     !CLOSED.get() && !with(name, |machine| machine.held)
@@ -213,7 +217,8 @@ pub(super) fn exchange_agent(
                         stream
                             .set_write_timeout(Some(write_timeout))
                             .map_err(agent::Error::Io)?;
-                        agent::exchange_on(&stream, &request, None)
+                        sheprd_machine_protocol::exchange(&stream, &request)
+                            .map_err(agent::Error::from)
                     })
                     .await
             })
@@ -361,6 +366,13 @@ fn fail(name: &Name, error: &Error, cx: &mut App) {
     set_phase(name, Phase::Failed(message), cx);
 }
 
+pub(crate) fn install_quit(cx: &mut App) {
+    APP.with(|app| {
+        app.get_or_init(|| cx.to_async());
+    });
+    quit::install(cx);
+}
+
 /// Starts machine `name` unless it is already on its way, resuming it if it
 /// was saved. A failure shows through [`status`].
 pub(crate) fn start(name: &Name, cx: &mut App) {
@@ -373,10 +385,7 @@ pub(crate) fn start(name: &Name, cx: &mut App) {
     if let Err(error) = check_capacity(name) {
         return fail(name, &error, cx);
     }
-    APP.with(|app| {
-        app.get_or_init(|| cx.to_async());
-    });
-    quit::install(cx);
+    install_quit(cx);
     set_phase(name, Phase::Starting(None), cx);
     let name = name.clone();
     let read = cx.background_executor().spawn({

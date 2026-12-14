@@ -236,6 +236,15 @@ impl SheprdWindow {
                 #[cfg(not(feature = "reviews"))]
                 let _ = finding_id;
             }
+            Action::ChatDraftAllReviews => {
+                #[cfg(feature = "reviews")]
+                if let Some(pane_id) = pane
+                    .map(str::to_owned)
+                    .or_else(|| self.focused_chat_pane_id(window, cx))
+                {
+                    self.draft_all_review_fixes(&pane_id, window, cx);
+                }
+            }
             Action::ChatRefreshReviews => {
                 #[cfg(feature = "reviews")]
                 {

@@ -184,10 +184,11 @@ enum PullRequestDemo {
         let user = { (login: String) in ["__typename": "User", "login": login] }
         return ["data": ["repository": [
             "nameWithOwner": "sheprd-labs/sheprd", "viewerPermission": "ADMIN", "viewerDefaultMergeMethod": "SQUASH",
-            "mergeCommitAllowed": true, "squashMergeAllowed": true, "rebaseMergeAllowed": false,
+            "mergeCommitAllowed": true, "squashMergeAllowed": true, "rebaseMergeAllowed": opensMerge,
             "pullRequest": [
             "id": "PR_kwDOdemo1342", "number": 1342, "title": title, "url": "https://github.com/sheprd-labs/sheprd/pull/1342", "state": "OPEN",
             "isDraft": false, "reviewDecision": "CHANGES_REQUESTED", "body": body, "createdAt": ago(5 * 3600),
+            "commits": ["totalCount": 4],
             "viewerCanReact": true,
             "reactionGroups": [
                 ["content": "THUMBS_UP", "viewerHasReacted": true, "reactors": ["totalCount": 2]],

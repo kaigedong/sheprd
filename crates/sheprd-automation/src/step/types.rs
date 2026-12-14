@@ -139,6 +139,43 @@ impl fmt::Display for PrCheck {
     }
 }
 
+/// How `pr_land` merges.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MergeMethod {
+    // keep-sorted start
+    #[default]
+    Merge,
+    Rebase,
+    Squash,
+    // keep-sorted end
+}
+
+impl MergeMethod {
+    pub fn parse(text: &str) -> Option<Self> {
+        match text {
+            "merge" => Some(Self::Merge),
+            "rebase" => Some(Self::Rebase),
+            "squash" => Some(Self::Squash),
+            _ => None,
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Merge => "merge",
+            Self::Rebase => "rebase",
+            Self::Squash => "squash",
+        }
+    }
+}
+
+impl fmt::Display for MergeMethod {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.name())
+    }
+}
+
 /// Cross-run deduplication scope for `pr_agents` and `issue_agents`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]

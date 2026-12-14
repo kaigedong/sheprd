@@ -469,3 +469,30 @@ fn dialog_result_moves_out_once_without_losing_pending_registration() {
         Some((id, None)) if id == "list"
     ));
 }
+
+#[test]
+fn standalone_dialog_rejection_and_main_reply_are_each_delivered_once() {
+    let connection = bridge();
+    {
+        let mut state = connection.inbox.lock().unwrap();
+        DialogSlot::Main.register(&mut state, "main".into());
+        DialogSlot::Worktree.register(&mut state, "draft".into());
+        state.apply(ClientEvent::CommandRejected {
+            request_id: Some("draft".into()),
+            reason: sheprd_client::Error::CommandBoot,
+        });
+        state.apply(ClientEvent::Response {
+            request_id: "main".into(),
+            response: serde_json::json!({"result": {}}),
+        });
+        state.dirty = true;
+    }
+    let update = connection.take_update().unwrap();
+    assert!(matches!(update.worktree_response, Some((_, Some(Err(_))))));
+    assert!(matches!(update.dialog_response, Some((_, Some(Ok(_))))));
+    assert!(update.error.is_none());
+    connection.inbox.lock().unwrap().dirty = true;
+    let next = connection.take_update().unwrap();
+    assert!(matches!(next.worktree_response, Some((_, None))));
+    assert!(matches!(next.dialog_response, Some((_, None))));
+}

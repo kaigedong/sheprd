@@ -19,6 +19,33 @@ use std::sync::{
 pub(crate) type ApiStreamFactory =
     Arc<dyn Fn() -> std::io::Result<sheprd_client::Stream> + Send + Sync>;
 
+/// Each window can have one outstanding dialog request per connection.
+#[derive(Clone, Copy)]
+pub(crate) enum DialogSlot {
+    Main,
+    Worktree,
+}
+
+impl DialogSlot {
+    pub(crate) fn register(self, live: &mut LiveState, id: String) {
+        let response = match self {
+            Self::Main => &mut live.dialog_response,
+            Self::Worktree => &mut live.worktree_response,
+        };
+        *response = Some((id, None));
+    }
+
+    pub(crate) fn reply(
+        self,
+        live: &LiveState,
+    ) -> Option<&(String, Option<crate::state::DialogResponse>)> {
+        match self {
+            Self::Main => live.dialog_response.as_ref(),
+            Self::Worktree => live.worktree_response.as_ref(),
+        }
+    }
+}
+
 pub(crate) struct ConnectionBridge {
     #[cfg(test)]
     pub(crate) api_stream: Option<ApiStreamFactory>,
@@ -370,10 +397,14 @@ impl ConnectionBridge {
             return None;
         }
         state.dirty = false;
-        // Deliver the single response once rather than cloning a potentially large
+        // Deliver each dialog response once rather than cloning a potentially large
         // checkout list into every subsequent surface update.
         let response = state
             .dialog_response
+            .as_mut()
+            .and_then(|(_, result)| result.take());
+        let worktree = state
+            .worktree_response
             .as_mut()
             .and_then(|(_, result)| result.take());
         let notifications = std::mem::take(&mut state.notifications);
@@ -404,6 +435,9 @@ impl ConnectionBridge {
         update.bells = bells;
         if let Some((_, result)) = &mut update.dialog_response {
             *result = response;
+        }
+        if let Some((_, result)) = &mut update.worktree_response {
+            *result = worktree;
         }
         Some(update)
     }
@@ -437,6 +471,16 @@ impl ConnectionBridge {
         method: Method,
         params: serde_json::Value,
     ) -> crate::Result<String> {
+        self.request_in_dialog(DialogSlot::Main, boot_id, method, params)
+    }
+
+    pub(crate) fn request_in_dialog(
+        &self,
+        slot: DialogSlot,
+        boot_id: &str,
+        method: Method,
+        params: serde_json::Value,
+    ) -> crate::Result<String> {
         // Register while holding the mailbox so even an immediate rejection is retained.
         let mut state = self
             .inbox
@@ -447,7 +491,7 @@ impl ConnectionBridge {
             .as_ref()
             .ok_or(crate::Error::NotConnected)?
             .request(boot_id, method, params)?;
-        state.dialog_response = Some((id.clone(), None));
+        slot.register(&mut state, id.clone());
         Ok(id)
     }
 

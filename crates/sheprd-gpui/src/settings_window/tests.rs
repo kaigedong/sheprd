@@ -19,6 +19,7 @@ mod en_xa;
 mod fleet;
 mod fleet_cards;
 mod fleet_needs_remote;
+mod fleet_notice;
 mod fleet_plain;
 mod fleet_removal;
 mod fleet_unsaved;

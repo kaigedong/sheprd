@@ -1,5 +1,8 @@
 use crate::core_terminals::checkouts::*;
 
+#[cfg(unix)]
+mod renamed;
+
 #[test]
 fn folders_are_asked_once_then_again_when_stale() {
     let mut checkouts = Checkouts::default();
@@ -16,6 +19,7 @@ fn folders_are_asked_once_then_again_when_stale() {
     // A finished batch lands on the next poll.
     let (send, receive) = mpsc::sync_channel(1);
     send.send(Answers {
+        recovered: Default::default(),
         folders: vec![Answer {
             cwd: folder.clone(),
             identity: Lookup::Ready(None),
@@ -56,6 +60,7 @@ fn home_answers_are_cached_per_host_and_survive_a_failed_lookup() {
     fn receive(checkouts: &mut Checkouts, home: Option<&str>) -> bool {
         let (send, receiver) = mpsc::sync_channel(1);
         send.send(Answers {
+            recovered: Default::default(),
             folders: Vec::new(),
             home: home.map(str::to_owned),
         })
@@ -83,6 +88,7 @@ fn one_answer_keeps_home_identity_and_upstream_counts_together() {
     for counts in [Some((3, 2)), None] {
         let (send, receive) = mpsc::sync_channel(1);
         send.send(Answers {
+            recovered: Default::default(),
             home: Some("/home/alice".into()),
             folders: vec![Answer {
                 cwd: folder.clone(),
@@ -124,6 +130,7 @@ fn failures_keep_checkout_names_but_confirmed_plain_folders_clear_them() {
         for (identity, remains) in [(Lookup::Unavailable, true), (Lookup::Ready(None), false)] {
             let (send, receive) = mpsc::sync_channel(1);
             send.send(Answers {
+                recovered: Default::default(),
                 home: None,
                 folders: vec![Answer {
                     cwd: cwd.into(),

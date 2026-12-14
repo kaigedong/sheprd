@@ -21,17 +21,13 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material.icons.outlined.PhotoLibrary
-import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -52,7 +48,6 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
@@ -63,7 +58,6 @@ import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import org.sheprd.model.TextShortcut
 import org.sheprd.remote.ui.design.ComposerAction
 import org.sheprd.remote.ui.design.ComposerBar
 import org.sheprd.remote.ui.design.ComposerButton
@@ -100,9 +94,7 @@ internal fun ChatComposer(
     action: ComposerAction,
     canSend: Boolean,
     onAttach: () -> Unit,
-    onPaste: () -> Unit,
-    shortcuts: List<TextShortcut>,
-    onUseShortcut: (TextShortcut) -> Unit,
+    onPaste: (() -> Unit)? = null,
     onRemoveImage: (Uri) -> Unit,
     onAction: () -> Unit,
     focusRequester: FocusRequester,
@@ -122,36 +114,29 @@ internal fun ChatComposer(
         onSelection = { if (context != null) context.field = it },
         pictures = if (images.isEmpty() && !pasting) null else ({ PictureStrip(images, pasting, onRemoveImage) }),
     ) {
-        AttachButton(images.size >= MAX_CHAT_PICTURES, pasting, shortcuts, onAttach, onPaste, onUseShortcut, context)
+        if (onPaste == null) {
+            ComposerButton(Icons.Rounded.Add, "Add photos, context, commands, shortcuts or skills", onClick = onAttach)
+        } else {
+            FirstPromptAttach(images.size >= MAX_CHAT_PICTURES, pasting, onAttach, onPaste)
+        }
     }
 }
 
-/**
- * The + button: straight to the photo picker, or, once there is a copied photo
- * or a text shortcut to offer, a menu of the photos and then the shortcuts, as on iOS.
- */
+/** Before a chat exists only the library and clipboard are available. */
 @Composable
-private fun AttachButton(
-    picturesFull: Boolean,
-    pasting: Boolean,
-    shortcuts: List<TextShortcut>,
-    onAttach: () -> Unit,
-    onPaste: () -> Unit,
-    onUseShortcut: (TextShortcut) -> Unit,
-    picker: DraftPicker?,
-) {
+private fun FirstPromptAttach(picturesFull: Boolean, pasting: Boolean, onAttach: () -> Unit, onPaste: () -> Unit) {
     var open by remember { mutableStateOf(false) }
     var canPaste by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val takesPictures = !picturesFull && !pasting
     Box {
-        ComposerButton(Icons.Rounded.Add, if (picker == null) "Add a photo or shortcut" else "Add a photo, context or shortcut", onClick = {
+        ComposerButton(Icons.Rounded.Add, "Add a photo", onClick = {
             if (open) {
                 open = false
             } else {
                 // Checked on each tap: the clipboard may change while another app is open.
                 canPaste = ClipboardPictures.available(context)
-                if (picker == null && shortcuts.isEmpty() && !canPaste && takesPictures) onAttach() else open = true
+                if (!canPaste && takesPictures) onAttach() else open = true
             }
         })
         AttachMenu(open, onDismiss = { open = false }) {
@@ -175,39 +160,6 @@ private fun AttachButton(
                     onAttach()
                 },
             )
-            if (picker != null) {
-                HorizontalDivider()
-                org.sheprd.model.DraftContext.Kind.entries.forEach { kind ->
-                    DropdownMenuItem(text = { Text(kind.title) }, onClick = {
-                        open = false
-                        picker.page = ContextPage(kind = kind)
-                    })
-                }
-            }
-            if (shortcuts.isEmpty()) return@AttachMenu
-            HorizontalDivider()
-            Text(
-                "Shortcuts",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-            )
-            shortcuts.forEach { shortcut ->
-                DropdownMenuItem(
-                    text = { Text(shortcut.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                    leadingIcon = {
-                        Icon(
-                            if (shortcut.pinned) Icons.Outlined.PushPin else Icons.Outlined.ChatBubbleOutline,
-                            contentDescription = null,
-                        )
-                    },
-                    onClick = {
-                        open = false
-                        onUseShortcut(shortcut)
-                    },
-                    modifier = Modifier.widthIn(max = 280.dp),
-                )
-            }
         }
     }
 }

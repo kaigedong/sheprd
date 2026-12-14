@@ -33,11 +33,11 @@ fn rich_notice_metadata_never_becomes_a_push_excerpt_or_live_question() {
                 let notification = notification.unwrap();
                 assert_eq!(notification.kind, Kind::Error);
                 assert_eq!(
-                    notification.body,
+                    notification.title,
                     if privacy == Privacy::Excerpt {
                         "Summary"
                     } else {
-                        ""
+                        "example"
                     }
                 );
             } else {

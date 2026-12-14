@@ -77,10 +77,12 @@ impl SheprdWindow {
                 !held.contains(&info.id)
                     && !self.core_terminals.adopted.contains(&info.id)
                     && !retired.contains_key(&info.id)
-                    // A tab of the core's shared document holds it, whoever
-                    // put it there, and it shows here once that tab is read;
-                    // until the document is read, any tab may.
-                    && (info.id.is_tmux() || !super::spaces::Shared::may_hold(cx, &Host::Local, &info.id))
+                    && (info.id.is_tmux()
+                        || !crate::core_terminals::spaces::Shared::blocks_adoption(
+                            cx,
+                            &Host::Local,
+                            &info.id,
+                        ))
             })
             .filter_map(|info| {
                 // A phone's new workspace: kept in its folder, once a tab

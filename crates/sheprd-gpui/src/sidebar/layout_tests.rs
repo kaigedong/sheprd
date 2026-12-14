@@ -677,6 +677,31 @@ pub(crate) fn full_draw(window: &mut Window, cx: &mut App) -> ArenaClearNeeded {
     window.draw(cx)
 }
 
+/// Center the target where the scroll range allows. Menu and search heights
+/// vary by desktop, so scrolling to either end can leave it outside the list.
+#[cfg(test)]
+pub(in crate::sidebar) fn reveal_in_spaces(
+    view: &Entity<SheprdWindow>,
+    cx: &mut gpui::VisualTestContext,
+    selector: &'static str,
+) -> Bounds<Pixels> {
+    let list = cx.debug_bounds("spaces-scroll").unwrap();
+    let target = cx.debug_bounds(selector).unwrap();
+    let scroll = view.read_with(cx, |view, _| view.sidebar_scroll[0].clone());
+    let offset = scroll.offset().y + list.center().y - target.center().y;
+    scroll.set_offset(point(px(0.), offset));
+    // The pinned header uses the previous frame's measurements.
+    for _ in 0..2 {
+        cx.update(|window, cx| full_draw(window, cx).clear(cx));
+    }
+    let visible = cx.debug_bounds(selector).unwrap();
+    assert!(
+        visible.top() >= list.top() && visible.bottom() <= list.bottom(),
+        "{selector} outside the list: {visible:?} in {list:?}"
+    );
+    visible
+}
+
 /// Send both halves of Enter. GPUI activates a focused button on release,
 /// whereas simulate_keystrokes sends only the key-down event.
 #[cfg(test)]

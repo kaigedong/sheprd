@@ -94,7 +94,15 @@ impl SheprdWindow {
         } else {
             rgb(theme.muted)
         };
-        let summary = reviews.summary_label();
+        // Leave room for the action and badge as the rail narrows or text grows.
+        let compact = !incomplete
+            && !findings.is_empty()
+            && self.chat_rail_width.width(self.viewport_width) < 48. + 15. * f32::from(small);
+        let (title, summary) = if compact {
+            (fl!("reviews-rail-compact"), findings.len().to_string())
+        } else {
+            (fl!("reviews-rail-issues"), reviews.summary_label())
+        };
 
         let rows = findings
             .iter()
@@ -133,6 +141,26 @@ impl SheprdWindow {
             0.
         };
         let folds = usize::from(!reviews.resolved.is_empty()) as f32 + resolved_rows;
+        let fix_all = (!incomplete && !findings.is_empty()).then(|| {
+            let pane = pane_id.clone();
+            let label = fl!("reviews-rail-fix-all");
+            div()
+                .id("chat-rail-review-fix-all")
+                .debug_selector(|| "chat-rail-review-fix-all".into())
+                .role(Role::Button)
+                .aria_label(label.clone())
+                .flex_none()
+                .px(px(3.))
+                .text_color(rgb(theme.primary()))
+                .cursor_pointer()
+                .hover(|el| el.underline())
+                .child(label)
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                    cx.stop_propagation();
+                    this.draft_all_review_fixes(&pane, window, cx);
+                }))
+        });
         let full = (chat_section_rows(findings.len().max(1)) + folds) * (LINE + 14.) + 32.;
 
         let footer_text = reviews.footer_label(primary_pr);
@@ -235,11 +263,12 @@ impl SheprdWindow {
             RailSection::Reviews,
             Heading {
                 badge_color,
+                action: fix_all,
                 below_header: None,
                 full,
                 step: None,
                 summary,
-                title: fl!("reviews-rail-issues"),
+                title,
             },
             body,
             cx,

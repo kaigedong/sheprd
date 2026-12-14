@@ -1,10 +1,8 @@
-//! What a rename dialog's subject holds that an agent can read or be asked:
-//! the chats in its panes, and its other terminals, gathered on the UI
-//! thread from what the window already keeps.
+//! Gather only the target's chats and terminals, in focus order.
 
-use super::{
+use crate::naming::{
     Field,
-    work::{Reach, Reading, Role, Terminal},
+    work::{Reach, Reading, Terminal},
 };
 use crate::{SheprdWindow, browser::TabId};
 use sheprd_chat_protocol::{Agent, excerpt};
@@ -14,116 +12,47 @@ const MAX_CHATS: usize = 4;
 /// Terminals read at most.
 const MAX_TERMINALS: usize = 6;
 
-/// A chat in the subject.
-#[derive(Debug)]
-struct Chat {
-    /// The window's key for it (`Chats::pane`).
-    key: String,
-    agent: String,
-    excerpt: String,
-    /// Whether it takes prompts: a chat observing a terminal agent is a
-    /// read-only view of it, and that agent is asked in its terminal.
-    askable: bool,
-}
-
-/// How the window keeps a pane's chat, if it keeps one.
-enum Kept {
-    None,
-    /// A chat the app runs, which takes prompts.
-    Chat,
-    /// A read-only view of a terminal agent's own session.
-    Observed,
-}
-
-/// What a subject holds, most relevant first: the focused pane's.
 #[derive(Debug, Default)]
 pub(super) struct Sources {
-    chats: Vec<Chat>,
-    terminals: Vec<Terminal>,
-}
-
-/// The agent [`super::Way::Agent`] asks.
-#[derive(Debug)]
-pub(super) enum Asked {
-    Chat { key: String, agent: String },
-    Terminal(Terminal),
+    pub(super) reading: Reading,
+    first_agent: Option<String>,
 }
 
 impl Sources {
-    /// What the agent asked is called, when the subject has one: its first
-    /// chat, else its first terminal agent.
-    pub(super) fn asked_agent(&self) -> Option<&str> {
-        self.chats
-            .iter()
-            .find(|chat| chat.askable)
-            .map(|chat| chat.agent.as_str())
-            .or_else(|| {
-                self.terminals
-                    .iter()
-                    .filter(|terminal| terminal.askable())
-                    .find_map(|terminal| terminal.agent.as_deref())
-            })
-    }
-
-    /// The agent [`super::Way::Alone`] runs: the kind of the first chat, else
-    /// of the first terminal agent.
-    pub(super) fn alone(&self) -> Agent {
-        super::work::alone(
-            (self.chats.iter().map(|chat| chat.agent.as_str())).chain(
-                self.terminals
-                    .iter()
-                    .filter_map(|terminal| terminal.agent.as_deref()),
-            ),
-        )
-    }
-
-    pub(super) fn into_asked(self) -> Option<Asked> {
-        if let Some(chat) = self.chats.into_iter().find(|chat| chat.askable) {
-            return Some(Asked::Chat {
-                key: chat.key,
-                agent: chat.agent,
-            });
-        }
-        self.terminals
-            .into_iter()
-            .find(Terminal::askable)
-            .map(Asked::Terminal)
-    }
-
-    pub(super) fn into_reading(self) -> Reading {
-        Reading {
-            chats: self
-                .chats
-                .into_iter()
-                .map(|chat| (chat.agent, chat.excerpt))
-                .collect(),
-            terminals: self.terminals,
+    pub(super) fn agent(&self) -> Option<Agent> {
+        match self.first_agent.as_deref() {
+            Some(name) => sheprd_client::one_shot::naming_agent(name),
+            None => Some(Agent::Claude),
         }
     }
 
-    /// Adds the chat the window keeps under `key`, and says how it keeps it.
-    /// A chat is asked only where `types`: not through a watch-only mirror.
-    fn add_chat(&mut self, window: &SheprdWindow, key: &str, types: bool) -> Kept {
+    fn note_agent(&mut self, name: &str) {
+        if self.first_agent.is_none() && !name.is_empty() {
+            self.first_agent = Some(name.to_owned());
+        }
+    }
+
+    /// An observed terminal already contributes its chat transcript.
+    fn add_chat(&mut self, window: &SheprdWindow, key: &str) -> bool {
         let Some(pane) = window.chats.pane(key) else {
-            return Kept::None;
+            return false;
         };
-        let observed = pane.target.existing.is_some();
-        let askable = !observed && types;
-        if self.chats.len() < MAX_CHATS {
+        if self.reading.chats.len() < MAX_CHATS {
             let transcript = pane.session.transcript();
-            self.chats.push(Chat {
-                key: key.to_owned(),
-                agent: transcript.agent.clone(),
-                excerpt: excerpt::transcript(transcript),
-                askable,
-            });
+            self.note_agent(&transcript.agent);
+            self.reading
+                .chats
+                .push((transcript.agent.clone(), excerpt::transcript(transcript)));
         }
-        if observed { Kept::Observed } else { Kept::Chat }
+        true
     }
 
     fn add_terminal(&mut self, terminal: Terminal) {
-        if self.terminals.len() < MAX_TERMINALS {
-            self.terminals.push(terminal);
+        if self.reading.terminals.len() < MAX_TERMINALS {
+            if let Some(agent) = &terminal.agent {
+                self.note_agent(agent);
+            }
+            self.reading.terminals.push(terminal);
         }
     }
 }
@@ -131,7 +60,7 @@ impl Sources {
 impl SheprdWindow {
     /// What the open rename dialog for `field` names holds, if it is still
     /// open on something this window shows.
-    pub(super) fn naming_sources(&self, field: Field) -> Option<Sources> {
+    pub(super) fn naming_sources(&self, field: Field, cx: &gpui::App) -> Option<Sources> {
         match field {
             Field::Tab => {
                 let panes = self.tab_menu_panes()?;
@@ -142,7 +71,10 @@ impl SheprdWindow {
                 let workspace = target.id();
                 if target.keeper() == sheprd_session::Keeper::App {
                     let scope = crate::browser::scope(self.endpoints.get(self.selected_endpoint)?);
-                    let tabs = self.core_terminals.workspace_tabs(&scope, workspace);
+                    let mut tabs = self.core_terminals.workspace_tabs(&scope, workspace);
+                    if let Some((active, _)) = self.shown_core_pane(cx) {
+                        tabs.sort_by_key(|tab| *tab != active);
+                    }
                     return Some(self.core_naming_sources(&tabs));
                 }
                 self.herdr_naming_sources(|pane| pane.workspace_id == workspace)
@@ -172,12 +104,9 @@ impl SheprdWindow {
         panes.sort_by_key(|pane| !pane.focused);
         let mut sources = Sources::default();
         for pane in panes {
-            let role = match sources.add_chat(self, &pane.pane_id, true) {
-                Kept::Chat => continue,
-                // Its transcript is read; its agent is asked in the pane.
-                Kept::Observed => Role::Ask,
-                Kept::None => Role::ReadAndAsk,
-            };
+            if sources.add_chat(self, &pane.pane_id) {
+                continue;
+            }
             let Some(host) = &host else {
                 continue;
             };
@@ -192,7 +121,6 @@ impl SheprdWindow {
                     host: host.clone(),
                     pane: pane.pane_id.clone(),
                 },
-                role,
             });
         }
         Some(sources)
@@ -205,17 +133,13 @@ impl SheprdWindow {
         for &tab in tabs {
             let host = core.host_of(tab);
             let backend = core.host_backend(&host);
-            // A watch-only mirror never types into the terminal it shows.
-            let types = core.types_into(tab);
-            for terminal in core.tab_terminals(tab) {
+            let mut terminals = core.tab_terminals(tab);
+            terminals.sort_by_key(|terminal| Some(*terminal) != core.active_terminal(tab));
+            for terminal in terminals {
                 let key = crate::chat::core_pane::key_on(&host, terminal);
-                let role = match (sources.add_chat(self, &key, types), types) {
-                    (Kept::Chat, _) => continue,
-                    (Kept::Observed, true) => Role::Ask,
-                    (Kept::Observed, false) => continue,
-                    (Kept::None, true) => Role::ReadAndAsk,
-                    (Kept::None, false) => Role::Read,
-                };
+                if sources.add_chat(self, &key) {
+                    continue;
+                }
                 let Some(backend) = backend else {
                     continue;
                 };
@@ -227,9 +151,7 @@ impl SheprdWindow {
                     reach: Reach::Core {
                         backend: backend.clone(),
                         terminal: terminal.clone(),
-                        reported,
                     },
-                    role,
                 });
             }
         }
@@ -244,24 +166,21 @@ pub(super) fn display_name(name: &str) -> String {
         .map_or_else(|_| name.to_owned(), |agent| agent.display_name().to_owned())
 }
 
-// Its tests reach a host through the `herdr` CLI, which only POSIX clients
-// script.
-#[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
-impl Sources {
-    /// Sources holding `chats`, each named and askable or not, and
-    /// `terminals`.
-    pub(super) fn for_test(chats: &[(&str, bool)], terminals: Vec<Terminal>) -> Self {
-        Self {
-            chats: chats
-                .iter()
-                .map(|&(agent, askable)| Chat {
-                    key: agent.to_lowercase(),
-                    agent: agent.to_owned(),
-                    excerpt: String::new(),
-                    askable,
-                })
-                .collect(),
-            terminals,
-        }
+#[cfg(test)]
+mod tests {
+    use crate::naming::sources::Sources;
+    use sheprd_chat_protocol::Agent;
+
+    #[test]
+    fn the_first_agent_in_focus_order_owns_the_request() {
+        let mut sources = Sources::default();
+        sources.note_agent("codex");
+        sources.note_agent("Claude");
+        assert_eq!(sources.agent(), Some(Agent::Codex));
+
+        let mut custom = Sources::default();
+        custom.note_agent("custom");
+        custom.note_agent("Codex");
+        assert_eq!(custom.agent(), None);
     }
 }

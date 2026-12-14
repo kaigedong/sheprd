@@ -179,15 +179,7 @@ pub(crate) async fn get_chat(
     _device: Device,
     Path(pane): Path<String>,
 ) -> Result<Json<ChatSnapshot>, ApiError> {
-    let link = match state.hub.layout().chat(&pane) {
-        Some(_) => state.hub.chat(&pane).ok_or(ApiError::NotFound)?,
-        None if state.hub.observable(&pane) => state
-            .hub
-            .observe(&pane)
-            .await
-            .map_err(|_| ApiError::NotFound)?,
-        None => return Err(ApiError::NotFound),
-    };
+    let link = chat_link(&state, &pane).await?;
     let (transcript, cursor) = link.base();
     Ok(Json(ChatSnapshot {
         pane,
@@ -195,6 +187,37 @@ pub(crate) async fn get_chat(
         connected: link.summary().connected,
         transcript,
     }))
+}
+
+async fn chat_link(
+    state: &Shared,
+    pane: &str,
+) -> Result<std::sync::Arc<crate::hub::Chat>, ApiError> {
+    Ok(match state.hub.layout().chat(pane) {
+        Some(_) => state.hub.chat(pane).ok_or(ApiError::NotFound)?,
+        None if state.hub.observable(pane) => state
+            .hub
+            .observe(pane)
+            .await
+            .map_err(|_| ApiError::NotFound)?,
+        None => return Err(ApiError::NotFound),
+    })
+}
+
+#[derive(serde::Deserialize)]
+pub(crate) struct HistoryQuery {
+    epoch: uuid::Uuid,
+    before: sheprd_chat_protocol::EntryId,
+}
+
+pub(crate) async fn chat_history(
+    State(state): State<Shared>,
+    _device: Device,
+    Path(pane): Path<String>,
+    Query(query): Query<HistoryQuery>,
+) -> Result<Json<sheprd_chat_protocol::thread::HistoryPage>, ApiError> {
+    let link = chat_link(&state, &pane).await?;
+    Ok(Json(link.history(query.epoch, query.before).await?))
 }
 
 /// `GET /api/v2/live`: upgrades to the socket, unless the device holds

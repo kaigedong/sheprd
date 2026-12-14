@@ -293,12 +293,15 @@ impl SettingsWindow {
                 self.forget_code_test_unless(&code_before);
                 self.sync_px0_field(cx);
                 self.sync_chat_env_field(cx);
-                // The saved volume reaches the shared sound worker now, not when
+                // The saved sound configuration reaches the shared sound worker now, not when
                 // a main window's watcher next reloads, which waits for its
                 // samples and holds off while that window's theme picker is open.
-                if let Some(source) = self.source.upgrade() {
-                    source.read(cx).sound.set_volume(self.config.sound.volume);
-                }
+                let sound = self
+                    .source
+                    .upgrade()
+                    .map(|source| source.read(cx).sound.clone())
+                    .unwrap_or_else(|| crate::app::shared_sound(cx));
+                sound.configure(self.config.sound);
             }
             Err(error) => self.error = Some(fl!("settings-error-reload", error = error.localize())),
         }

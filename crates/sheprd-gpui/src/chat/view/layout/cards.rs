@@ -119,15 +119,9 @@ impl ChatLayout for Cards {
             .children(parts.chips)
             .child(parts.draft.px(px(12.)).pt(px(10.)).pb(px(6.)))
             .child(
-                super::composer_foot(
-                    parts.attach,
-                    parts.shortcuts,
-                    parts.settings,
-                    parts.usage,
-                    parts.send,
-                )
-                .px(px(8.))
-                .pb(px(8.)),
+                super::composer_foot(parts.attach, parts.settings, parts.usage, parts.send)
+                    .px(px(8.))
+                    .pb(px(8.)),
             )
     }
 }

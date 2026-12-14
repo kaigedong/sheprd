@@ -1,5 +1,5 @@
 settings-text-shortcuts-section = 단축 문구
-settings-text-shortcuts-lead = 자주 보내는 프롬프트입니다. 고정한 항목은 항상 맨 위에 유지되며, 나머지는 많이 쓴 순 또는 직접 정렬로 배치할 수 있습니다. 채팅에서 /를 입력하거나 + 옆의 단축 문구 버튼을 쓰세요. 메시지 칸이 비어 있으면 바로 보내고, 쓰고 있는 글이 있으면 그 뒤에 덧붙입니다. 컴퓨터마다 모든 기기용으로 보관하므로, 휴대폰과 연결된 모든 컴퓨터가 목록 하나를 함께 씁니다.
+settings-text-shortcuts-lead = 자주 보내는 프롬프트입니다. 고정한 항목은 항상 맨 위에 유지되며, 나머지는 많이 쓴 순 또는 직접 정렬로 배치할 수 있습니다. 채팅에서 /를 입력하거나 +를 눌러 초안에 단축 문구를 추가하세요. 보내기 전에 편집할 수 있습니다. 컴퓨터마다 모든 기기용으로 보관하므로, 휴대폰과 연결된 모든 컴퓨터가 목록 하나를 함께 씁니다.
 settings-text-shortcuts-add = 단축 문구 추가
 settings-text-shortcuts-add-description = 에이전트에게 계속하라고 하는 말처럼 자주 보내는 글입니다.
 settings-text-shortcuts-add-button = 추가

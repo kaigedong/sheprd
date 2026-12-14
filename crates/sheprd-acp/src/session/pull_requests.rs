@@ -12,7 +12,8 @@ use std::{collections::VecDeque, path::PathBuf};
 use acp::v1 as wire;
 use serde_json::Value;
 use sheprd_chat_protocol::{
-    Change, EntryKind, MAX_PULL_REQUESTS, PullRequest, PullRequestAction, Rejection,
+    Change, EntryKind, MAX_PULL_REQUESTS, PullRequest, PullRequestAction, RailAction,
+    RailComponent, RailPanel, Rejection,
 };
 
 use super::{Session, Update};
@@ -157,6 +158,33 @@ impl<R: FnMut(Update)> Session<R> {
             return Err(Rejection::TooManyPullRequests);
         }
         self.emit(Change::PullRequest { pull_request: pull });
+        Ok(())
+    }
+
+    /// Phone clients open the native PR view from the transcript's list.
+    /// Offering a merge there does not mean the agent edited or merged it.
+    pub(super) fn list_merge_targets(&mut self, panel: &RailPanel) -> Result<(), Rejection> {
+        let mut targets = Vec::new();
+        for component in &panel.body {
+            let RailComponent::Actions { buttons } = component else {
+                continue;
+            };
+            for button in buttons {
+                if let RailAction::MergePullRequest { url } = &button.action
+                    && let Some(pull) = PullRequest::parse(url)
+                    && self.transcript.pull_request(&pull).is_none()
+                    && !targets.iter().any(|known| pull.is(known))
+                {
+                    targets.push(pull);
+                }
+            }
+        }
+        if self.transcript.pull_requests.len() + targets.len() > MAX_PULL_REQUESTS {
+            return Err(Rejection::TooManyPullRequests);
+        }
+        for pull_request in targets {
+            self.emit(Change::PullRequest { pull_request });
+        }
         Ok(())
     }
 

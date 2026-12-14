@@ -421,6 +421,7 @@ the legacy `herdr.*` table continue to load as an alias for `sheprd.*`.
 | `notify("text")` | Post a notification |
 | `pr_agents { when, prompt, limit?, idle_only?, once_per?, wait? }` | Check open GitHub PRs that have an opened agent tab and prompt matching idle agents (`greptile_below_5`, `ci_failed`, `changes_requested`, `conflicts`, or `any`) |
 | `pr_check("ci_passed", { wait?, check?, timeout? })` | In a `for_each = "pr"` trigger, check the pass's pull request: `no_conflicts`, `ci_passed`, `greptile_5` or `approved`. With `wait = "30m"` it asks GitHub again every 30 seconds while the answer is pending (checks running, mergeability unknown, no Greptile review of the commit yet); pending at the end counts as failed. It refreshes `{failed_checks}` and `{greptile_score}` for the steps after it |
+| `pr_land { method?, bypass_queue?, rounds?, ci?, greptile? }` | In a `sheprd.manual` or `sheprd.action` trigger with `for_each = "pr"`, take the PR a person picked until it is merged, prompting its agent only with what there is to fix (below) |
 | `chat_task { cwd, branch, workspace, harness, prompt, chat?, watch? }` | Pin one open checkout and optionally an exact native chat. The phone supplies the opaque chat fingerprint and the optional JSON PR watch selection. See [Watch for changes](#watch-for-changes). |
 | `prompt_agent { target, prompt, idle_only?, wait? }` | Send a prompt to an already-opened agent pane, herdr-core terminal, or native chat |
 | `pull("main")` | Fast-forward a branch in the main checkout; fails if it is dirty or has diverged |
@@ -432,6 +433,59 @@ the legacy `herdr.*` table continue to load as an alias for `sheprd.*`.
 | `worktree { name, base? }` | Create a worktree |
 
 `pr_agents` expands `{pr_number}`, `{pr_title}`, `{pr_url}`, `{pr_branch}`, `{pr_head_sha}`, `{failed_checks}`, and `{greptile_score}` per matched PR, and deduplicates across runs by `once_per = "commit" | "review" | "none"`. `issue_agents` expands `{issue_number}`, `{issue_title}`, `{issue_body}`, `{issue_url}`, and `{issue_labels}` per selected issue, ranks by `sort = "importance" | "newest" | "oldest" | "most_commented"`, and chains multiple turns when `prompts = { ... }` (or `follow_ups`) is given. Both enforce `agents_per_run`, host `max_agents`, and daily token caps.
+
+### Approving a pull request (`pr_land`)
+
+`pr_land` takes a pull request you approve until it is merged. Running it is
+the approval. Pick a pull request from **+ → Automations → This chat's PR**
+in its chat or with `run-now --pr N`. A
+script that calls it on a schedule, from `sheprd.on_pr`, or without
+`for_each = "pr"` does not load, and a run started for **All open PRs** merges
+nothing. Install the built-in `approve-and-merge` sample to use it:
+
+```lua
+sheprd.manual({ name = "approve-and-merge", title = "Approve & merge", for_each = "pr" }, function()
+  local landed = pr_land { method = "merge", bypass_queue = false, rounds = 6, check = false }
+  notify("PR " .. landed.log_tail)
+end)
+```
+
+| Option | Default | Does |
+| --- | --- | --- |
+| `method` | `"merge"` | `"merge"`, `"squash"` or `"rebase"` |
+| `bypass_queue` | `false` | Merge as an admin, past the merge queue and branch rules (`gh pr merge --admin`). GitHub then refuses nothing, so the checks below are the only ones. `false` waits for the queue to merge it |
+| `rounds` | `6` | The most times it prompts the PR's agent (0 to 16); `agents_per_run` caps it too |
+| `ci` | `true` | Every check of the commit must have run and passed, not only the required ones |
+| `greptile` | `true` | Greptile must give that commit 5/5, and its security review, where there is one, must not advise against merging |
+
+It costs no tokens while it waits. Reading GitHub every 30 seconds, it:
+
+- runs cancelled jobs, and jobs that failed on their network or runner, again,
+  once per commit;
+- asks Greptile for a review when none of the commit comes by itself within 10
+  minutes (3 once CI is done), through `sheprd pr greptile` and your sign-in;
+- resolves the bot conversations the agent pushed a fix for or replied to;
+- merges once two reads in a row, with nothing pending between them, find
+  everything passed, and only the commit it
+  read (`--match-head-commit`).
+
+The agent gets a turn only when there is something to fix. Except for
+conflicts, which keep CI from starting, it waits until every check and review
+is in, then sends one prompt with all of it: the part of each failed log that
+says what went wrong, and the open findings. When the agent pushes nothing, the
+failed jobs run again or Greptile is asked again, once.
+
+It stops and leaves the pull request to you when a person's conversation is
+open, a person replied on a bot's finding, or a reviewer requested changes; when
+the pull request gets a commit other than the one the agent's own checkout made
+in a turn it asked for; when it is a draft, when no check runs, when the agent pushed no
+fix, or after `rounds` prompts. Its line (`log_tail`) says which. A panel in the
+right sidebar of the pull request's chats shows what it waits for and how it
+ended. Running it again is safe: it starts from where the pull request stands.
+
+The agent's tokens, cached input included, count toward `tokens_per_day` and
+the host's `max_tokens_per_day` (10,000,000 unless `config.toml` says more), so
+a long fix may need a higher one.
 
 ### Plan usage
 
@@ -585,7 +639,7 @@ Every command takes `--json`; errors are then `{"ok": false, "message": ...}`.
   "worktree"`) or `sheprd chat rail add --worktree`.
 - Each ACP chat right sidebar also includes an **Automations** section
   showing runs attached to that tab/agent (such as runs started from the
-  composer's automations button or targeted at that pane, with live step
+  composer’s **+** > **Automations** menu or targeted at that pane, with live step
   progress and Stop/Dismiss controls) alongside upcoming scheduled
   automations that apply to the worktree or agent (sorted soonest first with
   countdowns like `in 5 min` and a quick Run button).
@@ -620,6 +674,7 @@ max_agents = 3                # agents automations may run at once
 max_tokens_per_day = 10000000 # every script together
 # terminals = "herdr-core"    # "herdr", "herdr-core" or "tmux" (below)
 # herdr = "/path/to/herdr"    # when not on PATH
+# sheprd = "/path/to/sheprd"  # asks for Greptile reviews in pr_land; when not on PATH
 # herdr_session = "work"      # a Herdr session other than the default
 # herdr_core = "/path/to/herdr-core" # started when no core runs, if not on PATH
 # gh = "/path/to/gh"          # GitHub CLI for pr_agents/issue_agents, if not on PATH

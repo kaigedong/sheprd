@@ -65,7 +65,10 @@ async fn after_the_phone_turns_the_push_relay_off_nothing_goes_through_it() {
         }),
     )
     .await;
-    assert_eq!(alert_devices(&state), vec![device.clone()]);
+    assert_eq!(
+        alert_devices(&state).into_keys().collect::<Vec<_>>(),
+        vec![device.clone()]
+    );
 
     // The phone turned its push relay off. Its revocation at the push
     // relay failed, so the handles still work there; this computer is all

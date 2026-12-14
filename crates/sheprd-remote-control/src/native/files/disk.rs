@@ -1,6 +1,6 @@
 //! All untrusted paths are resolved one component at a time, relative to
 //! open directories. No absolute-path second open after checking metadata.
-use super::{Action, EDIT, Error, Request, Result, allowed, digest};
+use crate::native::files::{Action, EDIT, Error, READ, Request, Result, allowed, digest};
 use rustix::{
     fs::{self, AtFlags, Mode, OFlags, RenameFlags},
     io::Errno,
@@ -99,6 +99,20 @@ pub(super) fn visible(root: &File, path: &str, file: bool) -> bool {
         .is_ok()
 }
 
+/// Return the descriptor we checked. Never reopen the name after validation.
+pub(super) fn video(root: &File, path: &str) -> Result<(File, u64)> {
+    let (dir, name) = parent(root, path)?;
+    if !sheprd_library::mime_of(Path::new(name)).starts_with("video/") {
+        return Err(Error::Denied);
+    }
+    let file = child(&dir, name, false)?;
+    let size = file.metadata()?.len();
+    if size > 512 * 1024 * 1024 {
+        return Err(Error::Large);
+    }
+    Ok((file, size))
+}
+
 pub(super) fn read(root: &File, path: &str, limit: usize) -> Result<Document> {
     let (dir, name) = parent(root, path)?;
     load(&child(&dir, name, false)?, path, limit)
@@ -110,7 +124,7 @@ pub(super) fn searchable(root: &File, path: &str, remaining: &mut usize) -> Resu
     let (dir, name) = parent(root, path)?;
     let f = child(&dir, name, false)?;
     let size = usize::try_from(f.metadata()?.len()).map_err(|_| Error::Large)?;
-    if size > super::READ {
+    if size > READ {
         return Err(Error::Large);
     }
     if size > *remaining {
@@ -228,7 +242,7 @@ pub(super) fn write(
     let bytes = encoded(req)?;
     let baseline = || {
         let f = child(&dir, name, false)?;
-        let doc = load(&f, &req.path, super::READ)?;
+        let doc = load(&f, &req.path, READ)?;
         if req.revision != doc.revision {
             return Err(Error::Conflict);
         }
@@ -280,8 +294,7 @@ pub(super) fn write(
             // file is still present. Never unlink an unknown version.
             swap().map_err(access)?;
             cleanup = false;
-            let displaced =
-                child(&dir, &temp, false).and_then(|f| load(&f, &req.path, super::READ));
+            let displaced = child(&dir, &temp, false).and_then(|f| load(&f, &req.path, READ));
             if !displaced.is_ok_and(|doc| doc.revision == req.revision) {
                 if child(&dir, target, false)?.metadata()?.ino() == expected {
                     swap()?;
@@ -291,7 +304,7 @@ pub(super) fn write(
             cleanup = true;
         }
         dir.sync_all()?;
-        let result = read(root, &path, super::READ)?;
+        let result = read(root, &path, READ)?;
         if result.text != req.text
             || result.crlf != (req.crlf && req.text.contains('\n'))
             || result.bom != req.bom

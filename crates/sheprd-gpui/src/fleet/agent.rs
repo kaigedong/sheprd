@@ -16,7 +16,7 @@ pub(crate) mod build;
 use super::Error;
 use crate::{host_build, remote::relay_token::ListenToken, teleport::Host};
 use sheprd_client::{ScriptLimits, shell_quote};
-use sheprd_relay_agent::status::{RelayState, Report};
+use sheprd_relay_agent::status::{HOMED, RelayState, Report};
 use sheprd_remote_control::control::fleet::{HostId, HostIntro, HostKind, SelfRecord, Verified};
 use std::{sync::atomic::AtomicBool, time::Duration};
 
@@ -206,8 +206,38 @@ Darwin)
     '' '[Install]' 'WantedBy=default.target' > "$dir/{UNIT}.part"
   mv -f "$dir/{UNIT}.part" "$dir/{UNIT}"
   # Without lingering a user unit stops at logout; allowed for oneself on
-  # most systems, and harmless where it is not.
-  loginctl enable-linger "$(id -un)" >/dev/null 2>&1 || true
+  # most systems, and harmless where it is not. A systemd-homed user is the
+  # exception: their encrypted home stays locked until a password unlocks
+  # it, so a lingering user manager starts without a home and finds none
+  # of its units (systemd/systemd#34151). Leave such a user unlingered,
+  # turning off a linger already enabled: the running manager outlives it,
+  # so the steps below still reach it. The marker records it for the
+  # agent's status, so the app can tell the person the agent stops at
+  # logout. Any of three signals answers it: userdbctl asks homed itself
+  # whose record it provides; the record file and pam_systemd_home's
+  # session marker stand in where userdbctl is not installed or homed is
+  # not reachable. The record file answers only for root: homed's record
+  # directory is root-only. A linger that cannot be turned off fails the
+  # share with the reason, rather than the install claiming the agent
+  # stops at logout while a lingering manager still boots it without its
+  # home.
+  if {{ command -v userdbctl >/dev/null 2>&1 &&
+    userdbctl --service=io.systemd.Home user "$(id -un)" >/dev/null 2>&1; }} ||
+    [ -e "/var/lib/systemd/home/$(id -un).identity" ] ||
+    [ "${{SYSTEMD_HOME:-}}" = "1" ]; then
+    if [ -e "/var/lib/systemd/linger/$(id -un)" ]; then
+      loginctl disable-linger "$(id -un)" >/dev/null 2>&1 || true
+      if [ -e "/var/lib/systemd/linger/$(id -un)" ]; then
+        echo "sheprd-relay-agent: $(id -un) is a systemd-homed user with linger already enabled, and it could not be turned off; ask an administrator to disable it (systemd/systemd#34151)" >&2
+        exit 7
+      fi
+    fi
+    touch "$state/{HOMED}"
+    echo "sheprd-relay-agent: $(id -un) is a systemd-homed user, so linger is not enabled (systemd/systemd#34151); the relay agent stops when this host is logged out" >&2
+  else
+    loginctl enable-linger "$(id -un)" >/dev/null 2>&1 || true
+    rm -f "$state/{HOMED}"
+  fi
   systemctl --user daemon-reload >&2
   systemctl --user enable {UNIT} >&2
   systemctl --user restart {UNIT} >&2

@@ -9,6 +9,10 @@ extension RemoteClient {
         return try await send("GET", "/api/v2/library?\(items)", bearer: bearer, timeout: 15)
     }
 
+    func chatVideo(_ request: ChatVideoRequest, bearer: String) async throws -> LibrarySentItem {
+        try await send("POST", "/api/v2/library/video", body: request, bearer: bearer, timeout: 15)
+    }
+
     /// An item's JPEG preview.
     func libraryPreview(_ id: String, bearer: String) async throws -> Data {
         let request = try libraryRequest(id, "thumb", bearer: bearer, timeout: 20)

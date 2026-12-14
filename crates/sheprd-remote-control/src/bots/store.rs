@@ -27,10 +27,59 @@ struct Personal {
 pub(super) struct Grant {
     bot: Uuid,
     invite: Invitation,
+    #[serde(default)]
+    backend: Backend,
     model: String,
+    #[serde(default)]
+    endpoint: String,
+    #[serde(default)]
+    agent: String,
+    #[serde(default)]
+    acp_command: Vec<String>,
     name: String,
     pub(super) key: String,
     session: Session,
+}
+
+impl Grant {
+    fn guest_model_label(&self) -> String {
+        if !self.model.is_empty() {
+            return self.model.clone();
+        }
+        if self.backend == Backend::Acp {
+            if !self.acp_command.is_empty() {
+                return "ACP".to_owned();
+            }
+            if let Ok(agent) = self.agent.parse::<sheprd_chat_protocol::Agent>() {
+                return agent.display_name().to_owned();
+            }
+            return "ACP".to_owned();
+        }
+        String::new()
+    }
+
+    fn guest_agent_label(&self) -> String {
+        if self.backend == Backend::Acp && self.acp_command.is_empty() {
+            self.agent.clone()
+        } else {
+            String::new()
+        }
+    }
+
+    fn runtime(&self) -> Runtime {
+        Runtime {
+            name: self.name.clone(),
+            backend: self.backend,
+            model: self.model.clone(),
+            endpoint: self.endpoint.clone(),
+            agent: self.agent.clone(),
+            acp_command: self.acp_command.clone(),
+            instructions: self.invite.brief.clone(),
+            skill: String::new(),
+            memory: String::new(),
+            is_guest: true,
+        }
+    }
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -117,6 +166,33 @@ impl Store {
         })
     }
 
+    fn runtime(&self, scope: Scope, at: u64) -> Result<Runtime> {
+        match scope {
+            Scope::Owner(id) => {
+                let p = &self
+                    .bots
+                    .iter()
+                    .find(|b| b.bot.id == id)
+                    .ok_or(Error::Denied)?
+                    .bot
+                    .profile;
+                Ok(Runtime {
+                    name: p.name.clone(),
+                    backend: p.backend,
+                    model: p.model.clone(),
+                    endpoint: p.endpoint.clone(),
+                    agent: p.agent.clone(),
+                    acp_command: p.acp_command.clone(),
+                    instructions: p.instructions.clone(),
+                    skill: p.skill.clone(),
+                    memory: p.memory.clone(),
+                    is_guest: false,
+                })
+            }
+            Scope::Guest(id) => Ok(self.grant(id, at)?.runtime()),
+        }
+    }
+
     pub(super) fn view(&self, scope: Option<Scope>, at: u64) -> Result<View> {
         let mut v = View::default();
         let (s, cap) = match scope {
@@ -150,7 +226,9 @@ impl Store {
                     id,
                     profile: Profile {
                         name: grant.name.clone(),
-                        model: grant.model.clone(),
+                        backend: grant.backend,
+                        model: grant.guest_model_label(),
+                        agent: grant.guest_agent_label(),
                         instructions: grant.invite.brief.clone(),
                         ..Profile::default()
                     },
@@ -197,8 +275,8 @@ impl Store {
                 if b.session.busy(at) {
                     return Err(Error::Busy);
                 }
-                // A different model must not inherit an existing transcript.
-                if b.bot.profile.model != profile.model && !b.session.chats.is_empty() {
+                // A different backend or model must not inherit an existing transcript.
+                if !b.bot.profile.same_runtime(&profile) && !b.session.chats.is_empty() {
                     return Err(Error::Conflict);
                 }
                 b.bot.profile = profile;
@@ -231,13 +309,17 @@ impl Store {
                 let b = self.personal(bot)?;
                 b.session.verify(revision)?;
                 b.session.revision += 1;
-                if b.bot.profile.model.is_empty() {
+                if !b.bot.profile.has_text_backend() {
                     return Err(Error::Model);
                 }
                 let g = Grant {
                     bot,
                     key: public,
+                    backend: b.bot.profile.backend,
                     model: b.bot.profile.model.clone(),
+                    endpoint: b.bot.profile.endpoint.clone(),
+                    agent: b.bot.profile.agent.clone(),
+                    acp_command: b.bot.profile.acp_command.clone(),
                     name: b.bot.profile.name.clone(),
                     invite: Invitation {
                         id: Uuid::new_v4(),
@@ -280,7 +362,7 @@ impl Store {
             }
             Chat::New { revision } => {
                 if let Scope::Owner(bot) = scope
-                    && self.personal(bot)?.bot.profile.model.is_empty()
+                    && !self.personal(bot)?.bot.profile.has_text_backend()
                 {
                     return Err(Error::Model);
                 }
@@ -326,13 +408,17 @@ impl Store {
         id: Uuid,
         revision: u64,
         at: u64,
-    ) -> Result<(Profile, Vec<Turn>, Lease)> {
+    ) -> Result<(Runtime, Vec<Turn>, Lease)> {
         let view = self.view(Some(scope), at)?;
         if !view.accepted {
             return Err(Error::Denied);
         }
         if view.busy {
             return Err(Error::Busy);
+        }
+        let runtime = self.runtime(scope, at)?;
+        if !runtime.ready() {
+            return Err(Error::Model);
         }
         self.budget.charge(at, 80)?;
         let s = self.session(scope, at)?;
@@ -355,11 +441,7 @@ impl Store {
         };
         s.lease = Some(lease);
         s.revision += 1;
-        Ok((
-            view.bots.into_iter().next().ok_or(Error::Denied)?.profile,
-            history,
-            lease,
-        ))
+        Ok((runtime, history, lease))
     }
 }
 

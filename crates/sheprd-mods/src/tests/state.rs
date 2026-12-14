@@ -252,6 +252,11 @@ fn review_actions_and_effects_take_their_new_names() {
     );
     assert!(matches!(&row.children[0], Node::Button(b) if b.action == Action::ChatTriggerReview));
     assert!(matches!(&row.children[1], Node::Button(b) if b.action == Action::ChatRefreshReviews));
+    assert!(matches!(
+        view("ui.button { label = 'Fix all', draft_all_reviews = true }").unwrap(),
+        Node::Button(b) if b.action == Action::ChatDraftAllReviews
+    ));
+    assert!(view("ui.row { draft_review = 'a', draft_all_reviews = true, ui.text('x') }").is_err());
     // A row takes one action, whatever names it uses.
     assert!(view("ui.row { draft_review = 'a', draft_greptile = 'b', ui.text('x') }").is_err());
 

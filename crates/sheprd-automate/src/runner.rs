@@ -296,11 +296,15 @@ pub fn execute(
                 (false, false, false, false, false, false, true)
             }
         };
+        // What the person picked: steps such as `pr_check` refresh the
+        // pass's values as GitHub changes, which no push may approve.
+        let picked_head = pr.borrow().head_sha.clone();
         let context = StepContext {
             paths,
             store: &store,
             drive,
             gh: settings.gh.as_deref(),
+            sheprd: settings.sheprd.as_deref(),
             run: job.run,
             script_path: &job.path,
             source_hash: &job.source.hash,
@@ -312,6 +316,7 @@ pub fn execute(
             reserved: &reserved,
             reserve_agent: &reserve_agent,
             pr: (trigger.for_each == Some(InputKind::Pr) && !trigger.batch).then_some(&pr),
+            picked: (job.input.is_some() && !job.on_pr && for_pr).then_some(picked_head.as_str()),
             now,
         };
         let agents_before = agents.get();
@@ -376,7 +381,7 @@ pub fn execute(
                 };
                 let kind = call.step.kind().name();
                 let watching = matches!(&call.step, sheprd_automation::Step::ChatTask { task } if task.watch.is_some());
-                if watching || call.step.kind() == Kind::RailPanel {
+                if watching || matches!(call.step.kind(), Kind::RailPanel | Kind::PrLand) {
                     progress.suppress();
                 } else {
                     let total_steps = pass_steps_done.saturating_add(walker.remaining().max(1));

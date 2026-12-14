@@ -103,6 +103,7 @@ final class NotificationService: UNNotificationServiceExtension {
             info[AlertKeys.question] = encoded
         }
         if alert.opensTerminal { info[AlertKeys.terminal] = true }
+        if alert.kind == .prReady { info[AlertKeys.prReady] = true }
         if let pull = alert.pullRequest { info[AlertKeys.pullRequest] = pull.url.absoluteString }
         let steps = alert.nextSteps
         if let next = steps.first { info[AlertKeys.next] = next }

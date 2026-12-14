@@ -135,6 +135,7 @@ impl SheprdWindow {
             RailSection::MainCi,
             Heading {
                 badge_color,
+                action: None,
                 below_header: None,
                 full: (chat_section_rows(count) + 1.) * LINE,
                 step: None,

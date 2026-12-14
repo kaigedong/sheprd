@@ -447,3 +447,33 @@ fn a_run_over_before_it_is_listed_still_has_its_steps_read() {
     assert!(run.finished());
     assert_eq!(strip(&run).outcome, Outcome::Prompted);
 }
+
+#[test]
+fn a_pull_request_left_unmerged_does_not_read_as_passed() {
+    let land = |state, log: &str| {
+        let run = ChatRun::read_for_test(
+            Machine::Local,
+            "approve-and-merge",
+            detail(
+                RunState::Completed,
+                vec![step(
+                    1,
+                    "pr_land",
+                    "#1862 · pr_land: waits for no conflicts, CI, Greptile 5/5",
+                    state,
+                    log,
+                )],
+            ),
+        );
+        strip(&run)
+    };
+    let merged = land(
+        StepState::Succeeded,
+        "#1862: merged at abc, after no agent turn",
+    );
+    assert_eq!(merged.outcome, Outcome::Passed);
+    assert_eq!(merged.checks[0].mark, Mark::Pass);
+    let left = land(StepState::Failed, "#1862: not merged: it is a draft");
+    assert_eq!(left.outcome, Outcome::Failed);
+    assert_eq!(left.checks[0].detail, "#1862: not merged: it is a draft");
+}

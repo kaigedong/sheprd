@@ -14,6 +14,7 @@ pub(in crate::settings_window) mod notifications;
 pub(in crate::settings_window) mod remote_control;
 pub(in crate::settings_window) mod server_deploy;
 mod sidebar;
+mod sound;
 mod status_bar;
 mod suggestions;
 mod tabs;

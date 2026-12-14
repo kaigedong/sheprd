@@ -63,6 +63,7 @@ internal fun PromptTitle(title: String, open: Boolean, onToggle: () -> Unit, mod
     Row(
         modifier = modifier
             .clickable(onClickLabel = if (open) "Hide the prompt" else "Show the prompt", role = Role.Button, onClick = onToggle)
+            .heightIn(min = Tokens.Size.tapTargetAndroid)
             .semantics { stateDescription = if (open) "Expanded" else "Collapsed" }
             .testTag("chat-prompt-title"),
         verticalAlignment = Alignment.CenterVertically,

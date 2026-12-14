@@ -374,7 +374,7 @@ impl<'de> Deserialize<'de> for Certificate {
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "kebab-case")]
 pub enum Privacy {
-    /// "Claude needs an answer in herdr-gpui · main", without message text.
+    /// Workspace and status only, without message text.
     Generic,
     /// Also a short excerpt of the message, and on a Live Activity the
     /// question with its answer buttons.

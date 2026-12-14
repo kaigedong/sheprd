@@ -27,6 +27,19 @@ fn host_keys_are_read_strongest_first_without_comments() {
     assert!(host_keys(&dir.path().join("missing")).is_empty());
 }
 
+/// The install script leaves the [`HOMED`] marker in the state directory
+/// when the account has a systemd-homed home; the report carries it so
+/// Sheprd can tell the person the agent stops at logout.
+#[cfg(feature = "runtime")]
+#[test]
+fn the_homed_marker_in_the_state_directory_reports_homed() {
+    let dir = tempfile::tempdir().unwrap();
+    let now = SystemTime::now();
+    assert!(!Report::read(dir.path(), now).unwrap().homed);
+    std::fs::write(dir.path().join(HOMED), b"").unwrap();
+    assert!(Report::read(dir.path(), now).unwrap().homed);
+}
+
 #[test]
 fn a_host_key_with_odd_characters_is_refused() {
     assert_eq!(host_key("ssh-ed25519 AAAA;rm"), None);
@@ -40,6 +53,7 @@ fn a_report_from_an_older_agent_parses_without_host_keys() {
     let report = Report::parse(old).unwrap();
     assert!(report.ssh_host_keys.is_empty());
     assert!(report.fleet.is_none());
+    assert!(!report.homed);
     assert!(matches!(
         Report::parse(b"{"),
         Err(Error::StatusFormat { .. })

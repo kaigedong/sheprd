@@ -51,6 +51,7 @@ internal class ReviewTools : ViewModel() {
     var stale by mutableStateOf(false)
     var accountKey by mutableStateOf<String?>(null)
     private var merged = false
+    var lastMethod by mutableStateOf<MergeMethod?>(null)
     var summary by mutableStateOf("")
     var verdict by mutableStateOf(Verdict.COMMENT)
     val notes = mutableStateListOf<InlineComment>()
@@ -114,7 +115,7 @@ internal class ReviewTools : ViewModel() {
         if (firstRestore || previous?.matchesRevision(latest) != true) {
             replacing = null
             verdict = Verdict.COMMENT
-            val live = if (samePull && previous != null) draft(previous)
+            val live = if (samePull) draft(previous)
                 else leaseDraft?.reconcile(latest) ?: draft(latest)
             live.restoring(saved, latest)?.let(::restore)
             leaseDraft = null
@@ -184,6 +185,7 @@ internal class ReviewTools : ViewModel() {
         warning = ""
         stale = true
         merged = false
+        lastMethod = null
         review = null
         editing = null
         focusPath = null
@@ -206,6 +208,10 @@ internal class ReviewTools : ViewModel() {
             val settings = fleet.settings.value
             val login = settings.githubLogin.takeIf { it.isNotBlank() && settings.githubToken.isNotBlank() &&
                 settings.githubHost.ifBlank { "github.com" }.equals(pr.host, true) }
+            if (pr in fleet.state.value.merges) {
+                merged = true
+                if (review?.open == true) review = null
+            }
             if (review == null && login != null && !merged) {
                 val cached = runCatching { fleet.reviewArchive.snapshot(pr, login, epoch) }.getOrNull()
                 val offline = cached?.let { runCatching { it.restore(pr, login) }.getOrNull() }
@@ -224,10 +230,16 @@ internal class ReviewTools : ViewModel() {
             coroutineContext.ensureActive()
             if (ticket != generation) return
             if (epoch != fleet.githubAuth.signOuts.value) return
-            if (merged && latest.state != "MERGED") return
+            if ((merged || pr in fleet.state.value.merges) && latest.state != "MERGED") return
+            val savedMethod = if (latest.open) {
+                try { fleet.repository.mergeMethod(latest.methodKey) }
+                catch (_: java.io.IOException) { null }
+            } else null
+            if (ticket != generation || epoch != fleet.githubAuth.signOuts.value) return
             if (stale && !uncertain) notice = "Refreshed"
             bind(fleet, latest, login?.takeIf { token == fleet.settings.value.githubToken }, ticket)
             if (review !== latest) return
+            lastMethod = latest.lastMethod(savedMethod)
             blocked = published?.matches(latest) == false
             stale = false
             savedAt = null
@@ -247,12 +259,17 @@ internal class ReviewTools : ViewModel() {
 
     suspend fun write(fleet: FleetController, snapshot: HostedReview, action: ReviewAction) {
         if (busy || stale || blocked || uncertain || review !== snapshot || epoch != fleet.githubAuth.signOuts.value) return
+        if (action is Merge && (snapshot.target in fleet.state.value.merges || loading ||
+            notes.isNotEmpty() || outdated.isNotEmpty() || summary.isNotEmpty())) return
+        val signOuts = epoch
         generation++
         busy = true
         notice = ""
         try {
             val token = fleet.reviewCredential(snapshot.target)
             val outcome = fleet.github.reviews.submit(snapshot, action, token)
+            if (signOuts != fleet.githubAuth.signOuts.value) return
+            if (outcome == ReviewOutcome.ACCEPTED && action is Merge) fleet.recordMerge(snapshot, action.method)
             if (review?.samePull(snapshot) != true) return
             notice = outcome.message
             uncertain = outcome == ReviewOutcome.UNCERTAIN
@@ -266,7 +283,11 @@ internal class ReviewTools : ViewModel() {
                         pageName = null
                         merged = true
                         review = null
-                        notice = "Pull request merged."
+                        notice = when (action.method) {
+                            MergeMethod.MERGE -> "Merged into ${snapshot.base} with a merge commit."
+                            MergeMethod.SQUASH -> "Squashed into ${snapshot.base}."
+                            MergeMethod.REBASE -> "Rebased and merged into ${snapshot.base}."
+                        }
                     }
                     is Close, is Draft -> pageName = null
                     else -> Unit
@@ -344,12 +365,16 @@ internal fun HostedReviewPanel(fleet: FleetController, tools: ReviewTools, refre
         }
     }
     if (page != null) {
+        val opened = remember(page) { review }
         ModalBottomSheet(onDismissRequest = { if (!tools.busy) tools.pageName = null },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
             Column(Modifier.fillMaxWidth().imePadding().padding(horizontal = Tokens.Space.xl)) {
-                Text(page.label, style = MaterialTheme.typography.titleLarge)
-                Text("@${review.login} · ${review.head.take(10)} · #${review.target.number}")
-                if (tools.busy) { LinearProgressIndicator(Modifier.fillMaxWidth()); Text("Verifying and updating GitHub…") }
+                Text(if (page == Page.MERGE) "Merge #${review.target.number} into ${review.base}" else page.label,
+                    style = MaterialTheme.typography.titleLarge)
+                if (page == Page.MERGE) {
+                    Text("@${review.login} · ${review.target.fullRepo} · ${review.head.take(10)}", style = MaterialTheme.typography.bodySmall)
+                } else Text("@${review.login} · ${review.head.take(10)} · #${review.target.number}")
+                if (tools.busy) { LinearProgressIndicator(Modifier.fillMaxWidth()); Text(if (page == Page.MERGE) "Merging…" else "Verifying and updating GitHub…") }
                 if (tools.notice.isNotEmpty()) Text(tools.notice)
                 if (tools.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
                 if (tools.stale) TextButton(onClick = refresh) { Text("Refresh") }
@@ -367,10 +392,19 @@ internal fun HostedReviewPanel(fleet: FleetController, tools: ReviewTools, refre
                             Page.MERGE -> {
                                 Text("${review.branch} → ${review.base}")
                                 if (review.unstable) Text("Some optional checks did not pass.")
-                                mergeBlocker?.let { Text(it) } ?: review.methods.forEach { method ->
-                                    SheprdButton(method.label, {
-                                        offer(method.label, Merge(method), "${review.branch} → ${review.base}\nThis merge cannot be undone here.")
-                                    }, role = ButtonRole.SECONDARY)
+                                if (mergeBlocker != null) Text(mergeBlocker)
+                                else if (!review.matchesRevision(opened) || review.methods != opened.methods ||
+                                    review.unstable != opened.unstable || review.permission != opened.permission) {
+                                    Text("The pull request changed. Close this sheet and review it again.")
+                                } else {
+                                    MergeMethodPicker(review.methods, tools.lastMethod, review.commitCount, review.base,
+                                        enabled = !tools.loading && !tools.stale && !tools.blocked && !tools.uncertain) { method ->
+                                        val action = Merge(method)
+                                        if (review.permits(action, opened)) scope.launch {
+                                            tools.write(fleet, review, action)
+                                            refresh()
+                                        }
+                                    }
                                 }
                             }
                             else -> Unit
@@ -383,7 +417,6 @@ internal fun HostedReviewPanel(fleet: FleetController, tools: ReviewTools, refre
     job?.let { PrivateLogSheet(fleet, it, review = review, onClose = { job = null }) }
     proposal?.let { item ->
         val valid = review.permits(item.action, item.snapshot) &&
-            (item.action !is Merge || mergeBlocker == null) &&
             !tools.busy && !tools.loading && !tools.stale && !tools.blocked && !tools.uncertain
         AlertDialog(
             onDismissRequest = { proposal = null },

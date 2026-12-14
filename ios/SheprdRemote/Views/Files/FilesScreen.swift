@@ -11,7 +11,8 @@ struct CheckoutFiles: Hashable {
     }
 }
 
-struct SourceTarget: Hashable {
+struct SourceTarget: Hashable, Identifiable {
+    var id: String { path }
     let path: String
     var line: Int?
     var expected: String?
@@ -66,6 +67,7 @@ struct FilesScreen: View {
     @State private var problem: String?
     @State private var refresh = 0
     @State private var selected: SourceTarget?
+    @State private var video: SourceTarget?
 
     private struct Search: Hashable {
         let folder, query: String
@@ -108,6 +110,7 @@ struct FilesScreen: View {
                 ForEach(entries, id: \.self) { entry in
                     Button {
                         if entry.directory { visit(entry.path) }
+                        else if VideoSource.isFile(entry.path) { video = SourceTarget(path: entry.path) }
                         else { selected = SourceTarget(path: entry.path, line: entry.line) }
                     } label: {
                         Label {
@@ -118,7 +121,7 @@ struct FilesScreen: View {
                                     Text("\(line)  \(snippet)").font(.caption.monospaced()).lineLimit(2).foregroundStyle(.secondary)
                                 }
                             }
-                        } icon: { Image(systemName: entry.directory ? "folder" : "doc.text") }
+                        } icon: { Image(systemName: entry.directory ? "folder" : VideoSource.isFile(entry.path) ? "film" : "doc.text") }
                     }.tint(.primary)
                 }
                 if loading { ProgressView(query.isEmpty ? "Listing files" : "Searching worktree") }
@@ -146,6 +149,9 @@ struct FilesScreen: View {
         .onChange(of: content) { offset = 0 }
         .onChange(of: hidden) { visit("") }
         .onChange(of: ignored) { visit("") }
+        .sheet(item: $video) { target in
+            SharedFileViewer(source: .workspace(files, target.path))
+        }
         .navigationDestination(item: $selected) { SourceScreen(files: files, target: $0, attach: attach) }
         .onAppear { if offset != 0 { offset = 0 } }
         .task(id: search) { await load(search) }

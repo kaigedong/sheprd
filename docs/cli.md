@@ -301,8 +301,9 @@ that chat.
 | `chat [status]` | The `sheprd-acp` chat panes of the window's host, this machine or an SSH host: agent, status, model, context window use, and whether the chat view or the terminal shows |
 | `chat convert [--pane ID]` | Move the terminal agent in your pane (or ID, else the focused one) into a `sheprd-acp` chat in the same pane, keeping its conversation. From a Herdr 2 or tmux pane, your pane is your terminal (`HC_TERMINAL_ID`, or `SHEPRD_TERMINAL_ID` in tmux), whose id in `chat` is `core:` and the terminal's (see [Moving a terminal agent into a chat](rich-chat.md#moving-a-terminal-agent-into-a-chat)). In tmux only Claude moves, and whether it is idle is read after the move starts, so a refusal shows in the window rather than as an exit code. Returns once the move has started; `chat` shows the chat when it attaches. Exits 6 while the agent works, 5 when the pane has no terminal agent, and 8 for an agent or pane that cannot move. `config set chat.auto_convert true` moves every new agent this way ([Opening new agents as chats](rich-chat.md#opening-new-agents-as-chats)) |
 | `chat resume [--pane ID] [--cwd PATH \| --all] [SESSION]` | The earlier Claude and Codex sessions on this computer a chat can continue, newest first, read from the traces index: those of the project (its Git repository and every worktree) of `--cwd`, else of the pane `--pane` names, else of the current folder; `--all` lists every project's. Each line shows the session id, agent, branch, message count, age, title, and the chat already running it (`open_in` in `--json`). With SESSION, continue that session in a background chat tab in its own folder, in the workspace of the pane (or your own); a session a chat in any window already runs, or one a chat was just started for, is never started twice: the answer names that chat, or exits 6 while it starts. A chat's composer offers the same as `/resume` (see [Resuming an earlier session](rich-chat.md#resuming-an-earlier-session)). Exits 4 when none are listed, 5 for a session not found, and 8 when the window cannot start a chat on this computer |
+| `chat commands [--pane ID]` | List the agent's slash commands, including advertised `skill:` entries, for the caller's chat or the focused chat. `--json` includes names, descriptions, hints and `complete` (false if the reply was truncated). Exits 4 for an empty list and 5 for no chat. |
 | `chat suggestions [--pane ID]` | List up to 100 distinct prompt suggestions from the loaded chat, newest replies first, as in [`/suggestions`](rich-chat.md#suggested-next-message). Defaults to the caller's pane, then the focused chat. `--json` returns `pane_id` and `suggestions` with each `label`, optional `shortcut` id and `sent` flag for an exact match to the next prompt. Exits 4 for no suggestions and 5 for no available chat. Requires control protocol 36. |
-| `chat shortcuts` | Your text shortcuts, the prompts every chat's composer offers (type `/`, or use the shortcuts button beside +), with pinned shortcuts first and the rest ordered by `most_used` (default) or `manual`: each label and its text. `--json` adds each one's `id`, `title`, `uses`, and `pinned`, the list's `sort` and `updated_ms`, and `complete`, false when the list holds more text than one answer carries. The list is the same on this computer, every connected SSH host with `sheprd-remote-control`, and the phones paired with them; Settings > Text Shortcuts edits it. The phones' issue worktree prompt template, kept in the same list, is left out. Exits 4 when there are none |
+| `chat shortcuts` | Your text shortcuts, the prompts every chat's composer offers (type `/`, or click **+**), with pinned shortcuts first and the rest ordered by `most_used` (default) or `manual`: each label and its text. `--json` adds each one's `id`, `title`, `uses`, and `pinned`, the list's `sort` and `updated_ms`, and `complete`, false when the list holds more text than one answer carries. The list is the same on this computer, every connected SSH host with `sheprd-remote-control`, and the phones paired with them; Settings > Text Shortcuts edits it. The phones' issue worktree prompt template, kept in the same list, is left out. Exits 4 when there are none |
 | `chat inbox [settle\|snooze --until-ms UNIX_MS\|wake\|reopen\|undo\|cancel] [--pane ID]` | Inspect or organize a live [mobile inbox](mobile-inbox.md) chat through the running app. With no action, print its state. Snooze takes an absolute Unix millisecond deadline within 366 days. Cancel withdraws a pending one-time resume. The CLI cannot schedule one. |
 | `chat favorite [on\|off\|toggle] [--pane ID]` | Star or unstar the agent in your pane (or ID, else the focused one; default: toggle). Favorites are listed first in the agents panel and on paired phones whatever the sort. Each host's `sheprd-remote-control` keeps its own agents' favorites, so every desktop and phone reaching it shows the same stars. From a Herdr 2 pane, your pane is your terminal, `core:` and its id. Exits 5 when the pane runs no agent the window can star |
 | `chat unread [on\|off\|toggle] [--pane ID]` | Mark the agent in your pane (or ID, else the focused one) unread (`on`) or read (`off`) (default: toggle). An agent is unread while it has a reply no one read on any device: the agents panel shows a dot, paired phones a dot and a bold row, and its next reply marks it again. Each host's `sheprd-remote-control` keeps what was read of its own agents. Exits 5 when the pane runs no agent the window can mark |
@@ -411,7 +412,8 @@ not take it either.
 | `language [status]`, `language list`, `language set system\|TAG` | The language set and the locale Sheprd shows, the languages available for direct selection plus pseudo-locales, or save the `language` setting (a BCP 47 tag; `en-XA` and `en-XB` are pseudo-locales). `system` also uses Simplified Chinese when it matches the OS's preferred languages. Only `status` asks the app, and without it reports what it would show |
 | `keybinds [list]`, `keybinds check` | Shortcuts; custom Herdr commands this client cannot reach |
 | `caffeine [status]`, `caffeine on\|off\|toggle [--for 30m]` | Keep the machine awake |
-| `sound [list]`, `sound play [done\|request]`, `bell` | Sounds play at `sound.volume` percent (`config set sound.volume 30`) |
+| `sound [list]`, `sound play [done\|request]`, `bell` | Preview the selected theme at `sound.volume` percent, even while muted. The terminal bell is separate |
+| `ui settings sound`, `config set sound.enabled false`, `config set sound.theme orc`, `config set sound.volume 30` | Open Sound settings, mute automatic notifications and chat cues, choose `classic`, `orc`, `duck` or `arcade`, or set volume (0–100) |
 | `update [status]`, `update check` | Never downloads or installs. `--json` adds the running app's `current` version |
 | `update install [--confirmed]` | Open the App Updates window for the user to approve installation. Returns busy (exit 6) if App Updates is already open or opening. `--confirmed` is how another Sheprd that reaches this machine over SSH hands over an update its user approved there: the app downloads, verifies, installs, and restarts as for a paired phone. It is refused from this app's own panes and terminals |
 | `integrations [list]` | What Herdr offers the selected host |
@@ -936,15 +938,17 @@ Review services, or under `[[reviews.services]]` in `config-gpui.toml`.
 | Command | What it does |
 | --- | --- |
 | `suggest [list]` | The suggestions waiting, newest first: key, title, what taking it does, age, and why. Exits 4 when there are none |
-| `suggest add TITLE (--prompt TEXT [--agent AGENT] \| --open SECTION) [--reason TEXT] [--key KEY]` | Offer a suggestion in the status bar's suggestions chip and the next Welcome back card. Taking it starts a chat with AGENT (else Claude when the window offers it, else the first agent offered) whose first prompt is TEXT (at most 8 KB), or shows an activity bar SECTION, as `ui panel` names them. One with the same KEY replaces it. Not offered while KEY was dismissed in the last day or command suggestions are off; the answer says so |
+| `suggest add TITLE (--prompt TEXT [--agent AGENT] \| --open SECTION) [--reason TEXT] [--key KEY]` | Offer a suggestion behind the status bar lightbulb. Taking it starts a chat with AGENT (else Claude when the window offers it, else the first agent offered) whose first prompt is TEXT (at most 8 KB), or shows an activity bar SECTION, as `ui panel` names them. One with the same KEY replaces it. Not offered while KEY was dismissed in the last day or command suggestions are off; the answer says so |
 | `suggest dismiss KEY` | Withdraw it; KEY is not suggested again for a day |
-| `suggest show` | Show the waiting suggestions in the window's Welcome back card. Exits 4 when there are none |
+| `suggest show` | Open the suggestions list, even when the status bar is hidden. Use Up and Down to select, Enter to accept, and Escape to close. Exits 4 when there are none |
 
 Suggestions propose what to do next outside any prompt, each with why it is
 offered and one action. Besides those scripts and agents add, Sheprd offers
-two itself. After four hours away, the first input in a window shows a Welcome
-back card suggesting a chat that says what needs you, looking at the pull
-requests you worked on in the past day. When today's tokens across every
+two itself. After four hours away, the first input in a window adds a
+suggestion to review the past day's pull requests with an agent. The status
+bar lightbulb wiggles once unless motion is reduced. It stays amber until
+you open the list. Nothing opens automatically or takes keyboard focus.
+When today's tokens across every
 machine reach twice a usual day's (the average of the week's days with usage,
 read every 15 minutes from [Traces](traces.md)), it suggests the Usage
 section. **Later** hides a suggestion for four hours; dismissing it keeps its
@@ -1313,6 +1317,19 @@ such as `gh pr diff` for the current branch, lists nothing.
 For a pull request changed another way, the agent runs
 `sheprd chat pr add URL`; the note sent ahead of the first prompt tells it
 so when a `sheprd` command is beside the chat program.
+
+To request a merge through Sheprd without an agent provider's GitHub
+connector, use the `request_pull_request_merge` tool on `sheprd-rail` with
+the PR's GitHub URL, or run this in the chat for the same confirmation.
+
+```sh
+sheprd chat rail add merge-7 --title 'OWNER/REPO#7' \
+  --button 'Merge=merge:https://github.com/OWNER/REPO/pull/7'
+```
+
+A merge button in a chat-specific panel also lists the PR in that chat's
+**Pull requests** so a phone can open it. A successful command means the
+request was shown. Only the person can confirm the merge in Sheprd.
 
 A chat another agent started with `sheprd chat new --prompt` also lists
 each pull request it creates or pushes to in the starting chat's rail, so an

@@ -91,6 +91,7 @@ import org.sheprd.remote.ui.account.LocalTabChrome
 import org.sheprd.remote.ui.account.TabChrome
 import org.sheprd.remote.ui.account.accountLink
 import org.sheprd.remote.ui.account.accountPerson
+import org.sheprd.remote.ui.chat.restoreFirstPrompt
 import org.sheprd.remote.ui.components.AgentBannerCard
 import org.sheprd.remote.ui.components.AgentGuideBar
 import org.sheprd.remote.ui.components.EmptyStateView
@@ -262,17 +263,8 @@ fun RootScreen(
             }
             val workspace = ready.created.workspace
             val task = item.issue
-            if (task != null && !ready.created.prompted && item.request.prompt.isNotBlank()) {
-                val pane = ready.created.pane
-                if (pane != null) {
-                    val key = PaneKey(item.device, pane)
-                    org.sheprd.remote.ui.chat.ChatDrafts.update(key) { draft ->
-                        if (draft.isEmpty) draft.copy(text = item.request.prompt) else draft
-                    }
-                    if (!item.hidden) scope.launch {
-                        snackbar.showSnackbar("Worktree created. Check the chat before sending the first prompt.")
-                    }
-                }
+            fleet.creations.restoreFirstPrompt(item, ready.created)?.let { message ->
+                scope.launch { snackbar.showSnackbar(message) }
             }
             if (task != null && workspace != null) {
                 val links = fleet.issueLinks
@@ -402,11 +394,15 @@ fun RootScreen(
             onDismissRequest = {},
             title = { Text("First prompt not sent") },
             text = {
-                Text("Open a chat in " + prompt.name + " and check before sending.\n\n" + prompt.text,
-                    Modifier.verticalScroll(rememberScrollState()))
+                Text(buildString {
+                    prompt.warning?.let { appendLine(it) }
+                    append("Open a chat in ${prompt.name} and check before sending.")
+                    if (prompt.hasPictures) append(" Reattach your pictures.")
+                    if (prompt.text.isNotEmpty()) append("\n\n${prompt.text}")
+                }, Modifier.verticalScroll(rememberScrollState()))
             },
             confirmButton = {
-                TextButton(onClick = {
+                if (prompt.text.isNotEmpty()) TextButton(onClick = {
                     val clipboard = context.getSystemService(android.content.ClipboardManager::class.java)
                     clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("First prompt", prompt.text))
                     if (clipboard != null) fleet.creations.dismissPrompt(prompt.id)
@@ -504,6 +500,7 @@ fun RootScreen(
                 activity = activity,
                 showBack = showBack,
                 onGitHubSettings = actions.onOpenGitHubSettings,
+                onNewWorkspace = actions.onNewWorkspace,
                 place = { nav.place },
                 onBack = { nav.pop() },
                 onPush = nav::push,

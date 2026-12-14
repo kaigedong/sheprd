@@ -85,6 +85,9 @@ public struct LibrarySentItem: Codable, Hashable, Identifiable, Sendable {
     public var agent: String
     /// The title of the chat it was sent in.
     public var chat: String
+    /// The thread (or provider session) and transcript entry at capture.
+    public var session: String?
+    public var entry: EntryId?
     /// The pane the chat ran in, which may be gone.
     public var pane: String?
     public var repository: String?
@@ -119,7 +122,7 @@ public struct LibrarySentItem: Codable, Hashable, Identifiable, Sendable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, kind, author, at, title, detail, url, name, mime, size, version, kept, host, agent, chat, pane, repository, shared
+        case id, kind, author, at, title, detail, url, name, mime, size, version, kept, host, agent, chat, session, entry, pane, repository, shared
         case hasThumb = "has_thumb"
     }
 
@@ -141,6 +144,8 @@ public struct LibrarySentItem: Codable, Hashable, Identifiable, Sendable {
         host = try fields.decode(LibraryHost.self, forKey: .host)
         agent = try fields.decodeIfPresent(String.self, forKey: .agent) ?? ""
         chat = try fields.decodeIfPresent(String.self, forKey: .chat) ?? ""
+        session = try fields.decodeIfPresent(String.self, forKey: .session)
+        entry = try fields.decodeIfPresent(EntryId.self, forKey: .entry)
         pane = try fields.decodeIfPresent(String.self, forKey: .pane)
         repository = try fields.decodeIfPresent(String.self, forKey: .repository)
         shared = try fields.decodeIfPresent(Int.self, forKey: .shared) ?? 1
@@ -397,5 +402,32 @@ public struct LibraryQuery: Codable, Hashable, Sendable {
         if parts.last == ".git" { parts.removeLast() }
         guard let name = parts.last else { return nil }
         return name.hasSuffix(".git") ? String(name.dropLast(4)) : name
+    }
+}
+
+extension LibrarySentItem {
+    /// Search only eligible computers. Imported items have no pane, and a
+    /// restored thread can occupy a different pane with a different title.
+    public func chatIndex(in chats: [Home.ChatRow], ownerKnown: Bool) -> Int? {
+        if let session, !session.isEmpty {
+            let matches = chats.indices.filter { chats[$0].summary?.threadID == session }
+            if !matches.isEmpty { return matches.count == 1 ? matches.first : nil }
+        }
+
+        // Older computers have no thread ID. Never override a known
+        // mismatch with a reused pane number or a similar first prompt.
+        let matches = chats.indices.filter { index in
+            let row = chats[index]
+            if session?.isEmpty == false, row.summary?.threadID != nil { return false }
+            if let pane {
+                return ScreenLink.pane(row.pane, isNamed: pane) && (ownerKnown || (!chat.isEmpty && row.title == chat))
+            }
+            guard ownerKnown, !chat.isEmpty else { return false }
+            if row.title == chat { return true }
+            guard let prompt = row.summary?.firstPrompt, !prompt.isEmpty else { return false }
+            let line = chat.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+            return prompt == line || (prompt.hasSuffix("…") && prompt.count == 80 && line.hasPrefix(prompt.dropLast()))
+        }
+        return matches.count == 1 ? matches.first : nil
     }
 }

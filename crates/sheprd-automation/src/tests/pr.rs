@@ -90,3 +90,65 @@ sheprd.on_pr { action = "s" }"#,
         );
     }
 }
+
+#[test]
+fn pr_land_shows_that_it_merges_and_how() {
+    let body = |options: &str| {
+        format!(
+            r#"sheprd.action({{ name = "land", accepts = "pr" }}, function() pr_land {{ {options} }} end)"#
+        )
+    };
+    let text = plan(&body("")).to_string();
+    assert!(
+        text.contains("pr_land: waits for no conflicts, CI, Greptile 5/5, prompts the PR's agent up to 6 times to fix it, then MERGES the PR (merge)"),
+        "{text}"
+    );
+    let text = plan(&body(
+        r#"method = "squash", bypass_queue = true, rounds = 0, greptile = false"#,
+    ))
+    .to_string();
+    assert!(
+        text.contains("waits for no conflicts, CI, prompts no agent, then MERGES the PR (squash, as admin past the merge queue and branch rules)"),
+        "{text}"
+    );
+    for options in [
+        r#"method = "octopus""#,
+        "rounds = 17",
+        "ci = 1",
+        "force = true",
+    ] {
+        assert!(
+            matches!(
+                refusal(Plan::build(&source(&body(options)), Limits::default())),
+                Refusal::Invalid {
+                    function: "pr_land",
+                    ..
+                }
+            ),
+            "{options}"
+        );
+    }
+}
+
+#[test]
+fn pr_land_never_runs_on_a_schedule_or_without_one_pr() {
+    let land = "function() pr_land {} end";
+    for body in [
+        format!(r#"sheprd.every("30m", {{ for_each = "pr" }}, {land})"#),
+        format!(r#"sheprd.on_pr({{ on = "ci_passed" }}, {land})"#),
+        format!(r#"sheprd.manual({land})"#),
+        format!(r#"sheprd.manual({{ for_each = "pr", batch = true }}, {land})"#),
+        format!(
+            r#"local go = sheprd.action({{ name = "land", accepts = "pr" }}, {land})
+sheprd.every("1h", {{ action = go }})"#
+        ),
+    ] {
+        assert!(
+            matches!(
+                refusal(Plan::build(&source(&body), Limits::default())),
+                Refusal::StepNeedsPickedPr("pr_land")
+            ),
+            "{body}"
+        );
+    }
+}

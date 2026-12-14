@@ -6,6 +6,8 @@ use std::path::Path;
 
 mod build;
 #[cfg(unix)]
+mod homed;
+#[cfg(unix)]
 mod installed;
 #[cfg(unix)]
 mod launchd;

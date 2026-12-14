@@ -18,6 +18,7 @@ pub mod check;
 pub mod client;
 pub mod config;
 pub mod error;
+mod findings;
 mod mcp;
 pub mod model;
 pub mod oauth;

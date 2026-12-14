@@ -25,6 +25,7 @@ extension PullRequestDetail {
         /// the screen read it is never merged unseen.
         public var headOid: String
         public var baseOid: String?
+        public var commitCount: Int?
         public var mergeable: GitHubPullRequest.Mergeable
         public var state: GitHubPullRequest.MergeState
         public var inMergeQueue: Bool
@@ -36,6 +37,7 @@ extension PullRequestDetail {
         public init(
             headOid: String,
             baseOid: String? = nil,
+            commitCount: Int? = nil,
             mergeable: GitHubPullRequest.Mergeable,
             state: GitHubPullRequest.MergeState,
             inMergeQueue: Bool = false,
@@ -44,6 +46,7 @@ extension PullRequestDetail {
         ) {
             self.headOid = headOid
             self.baseOid = baseOid
+            self.commitCount = commitCount
             self.mergeable = mergeable
             self.state = state
             self.inMergeQueue = inMergeQueue
@@ -204,7 +207,10 @@ enum PullRequestMergeAnswer {
     static func parse(_ response: GitHubResponse, now: Date) throws(GitHubError) -> PullRequestMergeOutcome {
         guard let answer = try? JSONDecoder().decode(Answer.self, from: response.body) else { throw .malformed }
         if let state = answer.data?.mergePullRequest?.pullRequest?.state {
-            return .merged(GitHubPullRequest.State(rawValue: state) ?? .unknown)
+            guard state == "MERGED" else {
+                return .refused("GitHub hasn’t confirmed the merge. Check its status before retrying.")
+            }
+            return .merged(.merged)
         }
         let errors = answer.errors ?? []
         guard !errors.isEmpty else { throw .malformed }

@@ -96,6 +96,10 @@ pub(crate) struct CoreSync {
     failed: Option<Instant>,
     /// Terminals the document's tabs hold, which adoption leaves alone.
     held: HashSet<TerminalId>,
+    /// A phone leaves compatibility labels on shared terminals. A list taken
+    /// before a close can arrive after it, so those labels remain consumed
+    /// even when the document no longer holds the terminal.
+    released: HashSet<TerminalId>,
     looked: Option<Instant>,
     read: Option<Instant>,
     /// Why the core refused a change, to show once.
@@ -126,6 +130,7 @@ impl CoreSync {
             answered: false,
             failed: None,
             held: HashSet::new(),
+            released: HashSet::new(),
             looked: None,
             read: None,
             refused: None,
@@ -139,9 +144,8 @@ impl CoreSync {
         }
     }
 
-    /// Whether a tab of the document holds `terminal`.
-    pub(crate) fn holds(&self, terminal: &TerminalId) -> bool {
-        self.held.contains(terminal)
+    fn blocks_adoption(&self, terminal: &TerminalId) -> bool {
+        !self.answered() || self.held.contains(terminal) || self.released.contains(terminal)
     }
 
     /// Why the core last refused a change, once.
@@ -287,6 +291,9 @@ impl CoreSync {
             // app holds is offered to it as at first.
             self.base = None;
             self.version = 0;
+            self.held.clear();
+            self.released.clear();
+            self.answered = false;
             store.set_synced(&self.scope, None);
             return false;
         }
@@ -300,9 +307,18 @@ impl CoreSync {
         }
         self.writable = answer.spaces.writable();
         self.newer = (answer.spaces.to_value().err()).map(|error| error.to_string());
-        self.held = (answer.spaces.tabs().iter())
+        let held = (answer.spaces.tabs().iter())
             .flat_map(|tab| tab.panes.terminals().into_iter().cloned())
             .collect();
+        // Bound history to at most two documents' worth of panes. Always
+        // keep the entire batch that just disappeared, including split tabs.
+        const MAX_PANES: usize =
+            sheprd_session::spaces::MAX_ENTRIES * sheprd_session::panes::MAX_PANES;
+        if self.released.len() >= MAX_PANES {
+            self.released.clear();
+        }
+        self.released.extend(self.held.difference(&held).cloned());
+        self.held = held;
         let document = View::of(&answer.spaces);
         // What the document held as this app last knew it, and, on the
         // first read, what it held before the app last quit.
@@ -412,13 +428,11 @@ pub(crate) struct Shared {
 impl Global for Shared {}
 
 impl Shared {
-    /// Whether a tab of `host`'s document may hold `terminal`: one does,
-    /// or the document has not been read yet this run. A core the window
-    /// does not sync holds none.
-    pub(crate) fn may_hold(cx: &App, host: &Host, terminal: &TerminalId) -> bool {
+    /// Leave shared terminals to the document, even after their tabs close.
+    pub(crate) fn blocks_adoption(cx: &App, host: &Host, terminal: &TerminalId) -> bool {
         cx.try_global::<Self>()
             .and_then(|shared| shared.hosts.get(host))
-            .is_some_and(|(sync, _)| !sync.answered() || sync.holds(terminal))
+            .is_some_and(|(sync, _)| sync.blocks_adoption(terminal))
     }
 }
 

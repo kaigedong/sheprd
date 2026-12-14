@@ -75,6 +75,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.SetSerializer
 import kotlinx.serialization.builtins.nullable
 import kotlinx.serialization.builtins.serializer
+import org.sheprd.github.GitHubPullSummary
 import org.sheprd.model.AgentSort
 import org.sheprd.model.InboxFolder
 import org.sheprd.model.inboxFolder
@@ -109,6 +110,7 @@ import org.sheprd.remote.ui.library.libraryFound
 import org.sheprd.remote.ui.library.open
 import org.sheprd.remote.ui.library.rememberLibraryFound
 import org.sheprd.remote.ui.design.EdgeIndexStrip
+import org.sheprd.remote.ui.design.MorningBulb
 import org.sheprd.remote.ui.design.SearchPill
 import org.sheprd.remote.ui.design.TabHeader
 import org.sheprd.remote.ui.design.Tokens
@@ -146,6 +148,7 @@ fun HomeScreen(
     onOpenDeployServer: () -> Unit,
     onOpenVoice: () -> Unit,
     onNewWorkspace: () -> Unit,
+    onOpenPullRequest: (GitHubPullSummary) -> Unit,
     onSearch: (String) -> Unit,
     place: () -> String,
 ) {
@@ -156,6 +159,8 @@ fun HomeScreen(
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
     val context = LocalContext.current
+    val morning = remember(context) { SheprdApp.from(context).morning }
+    val recap = rememberRecapRow(morning, state, fleet, onOpenPullRequest, place)
     val announcements = remember(context) { SheprdApp.from(context).announcements }
     LaunchedEffect(state.demoMode) { announcements.setDemo(state.demoMode) }
     val announcement = rememberShownAnnouncement(announcements)
@@ -519,8 +524,10 @@ fun HomeScreen(
         val showNearby = nearbyComputers.any { it.pairing }
         val showAnnouncement = announcement.displayed != null
         val leadingItems = listOf(showAnnouncement, showFilterChips, showFleetOffer, showNearby).count { it }
-        val index = remember(sections, collapsedSections, leadingItems) {
-            HomeIndex(sections, { "${settings.agentSort.name}/${it.id}" in collapsedSections }, leadingItems)
+        val showRecap = recap != null && !hasActiveFilter && !searching && query.isBlank()
+        val recapAfterNeeds = showRecap && sections.firstOrNull()?.id == "needs_you"
+        val index = remember(sections, collapsedSections, leadingItems, showRecap) {
+            HomeIndex(sections, { "${settings.agentSort.name}/${it.id}" in collapsedSections }, leadingItems, showRecap)
         }
 
         val pullState = rememberPullToRefreshState()
@@ -669,6 +676,14 @@ fun HomeScreen(
                     }
                 }
 
+                fun recapItem() {
+                    if (recap != null) item(key = "morning-recap-${recap.since}") {
+                        Box(Modifier.padding(vertical = Tokens.Space.s)) {
+                            MorningBulb(recap.summary, recap.seen, recap.animate, recap.markAnimated, recap.open)
+                        }
+                    }
+                }
+                if (showRecap && !recapAfterNeeds) recapItem()
                 if (sections.isEmpty() && found?.any == true) {
                     item(key = "home-no-agents", contentType = "no_agents") {
                         NoAgentsMatched(askAgent)
@@ -826,6 +841,7 @@ fun HomeScreen(
                                 }
                             }
                         }
+                        if (recapAfterNeeds && sectionIndex == 0) recapItem()
                     }
                 }
                 found?.let { libraryFound(it, onOpenLibrary, onOpen = { entry -> openedItem = entry }) }

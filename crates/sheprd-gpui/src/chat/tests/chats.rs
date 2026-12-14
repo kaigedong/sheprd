@@ -310,3 +310,23 @@ fn a_chat_let_go_for_room_keeps_its_terminal_choice_and_files() {
     assert!(!harness.chats.raw("p1"));
     assert!(harness.chats.pane("p1").unwrap().attachments.is_empty());
 }
+
+#[test]
+fn attachment_audio_requires_the_original_conversation_on_screen() {
+    use crate::chat::audio::Owner;
+    let mut harness = Harness::new();
+    let mut stream = harness.attach(cursor(1, 0), vec![agent(1, "Ready")]);
+    let owner = Owner::visible(&harness.chats, "p1").unwrap();
+    assert!(owner.current(&harness.chats));
+    harness.chats.set_raw("p1", true);
+    assert!(!owner.current(&harness.chats));
+    assert!(Owner::visible(&harness.chats, "p1").is_none());
+    harness.chats.set_raw("p1", false);
+    assert!(owner.current(&harness.chats));
+    send(
+        &mut stream,
+        &snapshot(cursor(2, 0), vec![agent(1, "Replaced")]),
+    );
+    harness.poll_until(|chats| chats.pane("p1").unwrap().session.since() == Some(cursor(2, 0)));
+    assert!(!owner.current(&harness.chats));
+}

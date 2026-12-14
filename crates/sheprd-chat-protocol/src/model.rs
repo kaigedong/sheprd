@@ -657,6 +657,10 @@ impl Attachment {
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct SessionInfo {
+    /// Saved thread IDs to live transcript IDs for entries replayed at startup.
+    /// Entries created in this session keep their own IDs.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub restored_entries: std::collections::BTreeMap<EntryId, EntryId>,
     /// The agent accepts a queued message inside its running turn.
     #[serde(default, skip_serializing_if = "is_false")]
     pub can_steer: bool,

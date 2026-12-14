@@ -212,6 +212,7 @@ impl SheprdWindow {
             .collect();
         let heard = cx.default_global::<Heard>();
         heard.forget_due(|terminal| muted.contains(terminal));
+        heard.retain_sounds(self.sound.notification_filter());
         let now = Instant::now();
         // Until the settings load, the default delay of a second.
         let delay = Duration::from_secs(self.sound.delay().unwrap_or(1));

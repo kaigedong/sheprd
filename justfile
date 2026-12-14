@@ -230,6 +230,7 @@ bundle profile="release" features="":
     xcrun swiftc -O -swift-version 6 -module-name SheprdShare -parse-as-library \
         -Xlinker -e -Xlinker _NSExtensionMain \
         -framework AppKit -framework SwiftUI -framework Foundation -framework UniformTypeIdentifiers \
+        ios/SheprdRemoteCore/Sources/SheprdRemoteCore/Live/BranchProposal.swift \
         macos/sheprd-share/Models.swift macos/sheprd-share/ControlSocket.swift \
         macos/sheprd-share/ShareViewController.swift macos/sheprd-share/ShareView.swift \
         -o "$share_appex/Contents/MacOS/SheprdShare"

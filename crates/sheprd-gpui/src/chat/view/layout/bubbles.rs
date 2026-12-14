@@ -81,7 +81,6 @@ impl ChatLayout for Bubbles {
                         .items_center()
                         .gap(px(6.))
                         .child(parts.attach)
-                        .child(parts.shortcuts)
                         .children(parts.settings),
                 )
                 .children(parts.usage),

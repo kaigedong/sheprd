@@ -99,6 +99,7 @@ async fn saved_and_daemon_owned_workspaces_answer_without_desktop_or_herdr_one()
                     cwd: hint.cwd.clone(),
                     branch: hint.branch.clone(),
                 }],
+                recap_seen: None,
                 absent: vec![crate::control::pull_requests::AbsentPullRequest {
                     workspace_id: "core:saved".into(),
                     cwd: cwd.into(),

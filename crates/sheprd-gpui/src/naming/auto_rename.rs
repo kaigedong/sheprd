@@ -3,7 +3,7 @@
 //! enough context to choose a meaningful name.
 //!
 //! Naming runs through [`super::work::ask_for_space_name`] (the space's kind
-//! of agent, or Claude, in a standalone background process reading a bounded
+//! of agent in a standalone background process reading a bounded
 //! excerpt of the space's chat transcripts with the customizable
 //! `space-name.md` prompt).
 //! Nothing is ever sent to the user's ACP agent.
@@ -25,7 +25,7 @@
 //! invalidates and cancels an in-flight background rename before the updated
 //! daemon snapshot arrives.
 
-use super::{Error, next_request, work};
+use crate::naming::{Error, next_request, work};
 use crate::{
     SheprdWindow,
     browser::{Scope, Store},
@@ -607,7 +607,10 @@ impl SheprdWindow {
             request,
             cancelled: cancelled.clone(),
         });
-        let agent = work::alone(reading.chats.iter().map(|(agent, _)| agent.as_str()));
+        let agent = reading
+            .chats
+            .first()
+            .and_then(|(agent, _)| sheprd_client::one_shot::naming_agent(agent));
         #[cfg(test)]
         let runner = self.auto_rename.runner.clone();
         let work = cx.background_executor().spawn(async move {
@@ -615,7 +618,7 @@ impl SheprdWindow {
             if let Some(runner) = runner {
                 return runner(reading.chats, cancelled);
             }
-            work::ask_for_space_name(agent, reading, &cancelled)
+            work::ask_for_space_name(agent.ok_or(Error::Gone)?, reading, &cancelled)
         });
         cx.spawn(async move |this, cx| {
             let answer = work.await;

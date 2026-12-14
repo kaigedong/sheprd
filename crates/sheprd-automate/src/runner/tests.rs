@@ -5,6 +5,8 @@ mod actions;
 #[cfg(unix)]
 mod for_each;
 mod inbox;
+#[cfg(unix)]
+mod land;
 mod pr_and_issues;
 mod prompt;
 mod rail;

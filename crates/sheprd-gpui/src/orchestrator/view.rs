@@ -274,6 +274,7 @@ pub(crate) struct OrchestratorView {
     message: Entity<SearchInput>,
     /// The open pull request's conversation, comment, and merge.
     pr: crate::pr_actions::Actions,
+    merge_revision: u64,
     comment: Entity<SearchInput>,
     /// Conversation rows, the list drawing them, and the threads unfolded.
     conversation: conversation::Rows,
@@ -370,6 +371,7 @@ impl OrchestratorView {
             notice: None,
             message,
             pr: crate::pr_actions::Actions::default(),
+            merge_revision: 0,
             comment,
             conversation: conversation::Rows::default(),
             avatars: conversation::Avatars::default(),
@@ -455,24 +457,21 @@ impl OrchestratorView {
                 read = true;
             }
         }
+        changed |= self.poll_pr_actions(cx);
+        let merged = self.apply_confirmed_merges(read, cx);
         if read {
             self.discard_non_projects();
             self.note_healthy();
             self.sync_remotes();
             self.reconcile_agents();
+            self.close_removed_core_runs(cx);
+        }
+        if read || merged {
             self.refresh_rows();
             self.follow_pull_request();
-            self.close_removed_core_runs(cx);
             changed = true;
         }
-        if self.pr.poll() {
-            // A comment or merge landed: read the pull request and list again.
-            if self.pr.take_settled() {
-                self.refresh();
-            }
-            self.fetch_avatars(cx);
-            changed = true;
-        }
+
         if changed {
             cx.notify();
         }

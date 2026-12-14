@@ -84,7 +84,7 @@ pub(super) fn serve(call: Call<ModalOp>, cx: &mut App) -> Response {
             };
             let volume = target_window
                 .read(cx)
-                .map_or(80, |view| view.config.sound.volume);
+                .map_or(0, |view| view.sound.cue_volume());
             store.update(cx, |s, cx| {
                 s.trigger_cue(cue, now, volume);
                 cx.notify();
@@ -117,7 +117,7 @@ pub(super) fn serve(call: Call<ModalOp>, cx: &mut App) -> Response {
                         };
                         (
                             Some(target_window.window_id()),
-                            view.config.sound.volume,
+                            view.sound.cue_volume(),
                             view.config.chat.agent_modals,
                             view.config.chat.global_modals,
                             view.config.chat.progress_pill,
@@ -128,7 +128,7 @@ pub(super) fn serve(call: Call<ModalOp>, cx: &mut App) -> Response {
                     .unwrap_or_else(|_| {
                         (
                             None,
-                            80,
+                            0,
                             true,
                             true,
                             true,

@@ -51,7 +51,6 @@ fn notification_rows_stack_inside_the_body_and_descriptions_wrap(cx: &mut TestAp
                 "notif-delay-title",
                 "notif-position-title",
                 "notif-sound-title",
-                "notif-volume-title",
             ] {
                 let title = cx.debug_bounds(title_id).unwrap();
                 assert!(

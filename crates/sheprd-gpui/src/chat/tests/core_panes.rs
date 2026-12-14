@@ -217,3 +217,66 @@ fn a_core_chat_hides_the_terminal_cells_beneath_it(cx: &mut TestAppContext) {
     });
     assert!(!covered(cx));
 }
+
+#[gpui::test]
+fn a_completed_html_fence_is_presented_beside_the_core_chat_rail(cx: &mut TestAppContext) {
+    use crate::{
+        chat::page::{ChatPage, PAGE_HEIGHT, PageKey},
+        config::HtmlRender,
+        core_terminals::tests::commands::window_with_split,
+    };
+    use gpui::{px, size};
+
+    let (view, cx, tab) = window_with_split(cx, &["t1"]);
+    cx.simulate_resize(size(px(1280.), px(860.)));
+    cx.update(|window, cx| {
+        view.update(cx, |view, cx| {
+            view.config.features.acp_chats = true;
+            view.config.chat.render_html = HtmlRender::Default;
+            view.live.surface = None;
+            view.core_terminals.show_for_test(
+                tab,
+                Panes::single(id("t1")),
+                false,
+                vec![info("t1", Some("fedcba9876543210fedcba9876543210"))],
+            );
+            view.show_core_pane(tab, &id("t1"), window, cx);
+        });
+    });
+    let program = Program::new();
+    let message = agent(
+        1,
+        "```html\n<!doctype html><html><body>Ready</body></html>\n```",
+    );
+    let _stream = overlay::attach_with(&view, &program, snapshot(cursor(1, 0), vec![message]), cx);
+    assert!(cx.debug_bounds("chat-show-page").is_some());
+
+    // A headless window has no WebKit. Supply the panel that opening the fence creates.
+    let panel = TabId::panel(1);
+    view.update(cx, |view, _| {
+        let chat = view.chats.pane_mut("core:t1").unwrap();
+        chat.rail = true;
+        chat.rail_state.pinned_open = true;
+        let key = PageKey {
+            entry: EntryId(1),
+            part: 0,
+        };
+        chat.pages.push(ChatPage::new(key, panel));
+        chat.remeasure(key.entry);
+    });
+    overlay::poll(&view, &program, cx);
+    overlay::poll(&view, &program, cx);
+    let card = cx.debug_bounds("chat-page").unwrap();
+    assert!(card.right() < cx.debug_bounds("chat-rail").unwrap().left());
+    assert!(cx.debug_bounds("chat-hide-page").is_some());
+    assert!(card.size.height > px(PAGE_HEIGHT));
+
+    // PageElement records the body at prepaint, then the next frame presents it.
+    let mut body = card;
+    body.origin.y = card.bottom() - px(PAGE_HEIGHT);
+    body.size.height = px(PAGE_HEIGHT);
+    view.read_with(cx, |view, cx| {
+        view.browser.drawn_pages().borrow_mut().insert(panel, body);
+        assert!(view.presentable_pages(cx).contains(&panel));
+    });
+}

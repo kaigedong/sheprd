@@ -5,6 +5,29 @@ use std::{
     time::Duration,
 };
 
+#[gpui::test]
+fn sound_choices_keep_both_previews_and_selection_in_the_body(cx: &mut TestAppContext) {
+    let (view, cx) = cx.add_window_view(skill_fixture);
+    view.update(cx, |view, cx| {
+        view.section = Section::Sound;
+        cx.notify();
+    });
+    for width in [960., 680.] {
+        cx.simulate_resize(size(px(width), px(1600.)));
+        cx.update(|window, cx| crate::sidebar::layout_tests::full_draw(window, cx).clear(cx));
+        let body = cx.debug_bounds("settings-body").unwrap();
+        let bottom = cx.debug_bounds("notif-volume-title").unwrap().bottom();
+        for id in ["sound-orc-done", "sound-orc-request", "sound-orc-select"] {
+            let button = cx.debug_bounds(id).unwrap();
+            assert!(
+                button.left() >= body.left() && button.right() <= body.right(),
+                "{id}"
+            );
+            assert!(button.top() >= bottom, "{id}");
+        }
+    }
+}
+
 fn quiet_load() -> crate::Result<super::super::super::Loaded> {
     let mut loaded = skill_load()?;
     loaded.config.sound.volume = 25;
@@ -36,7 +59,7 @@ fn a_saved_volume_reaches_the_shared_sound_worker_at_once(cx: &mut TestAppContex
             }),
             load: Arc::new(quiet_load),
         });
-        view.section = Section::Notifications;
+        view.section = Section::Sound;
         cx.notify();
     });
     cx.simulate_resize(size(px(960.), px(3200.)));
@@ -95,7 +118,7 @@ fn a_volume_drag_shows_its_value_before_release_and_writes_once(cx: &mut TestApp
                 Ok(loaded)
             }),
         });
-        view.section = Section::Notifications;
+        view.section = Section::Sound;
         cx.notify();
     });
     cx.simulate_resize(size(px(960.), px(3200.)));
@@ -163,7 +186,7 @@ fn a_volume_drag_abandoned_by_leaving_the_page_shows_the_saved_value(cx: &mut Te
             }),
             load: Arc::new(quiet_load),
         });
-        view.section = Section::Notifications;
+        view.section = Section::Sound;
         cx.notify();
     });
     cx.simulate_resize(size(px(960.), px(3200.)));
@@ -193,7 +216,7 @@ fn a_volume_drag_abandoned_by_leaving_the_page_shows_the_saved_value(cx: &mut Te
     cx.update(|window, cx| {
         view.update(cx, |view, cx| {
             view.select_section(Section::General, window, cx);
-            view.select_section(Section::Notifications, window, cx);
+            view.select_section(Section::Sound, window, cx);
         })
     });
     cx.update(|window, cx| crate::sidebar::layout_tests::full_draw(window, cx).clear(cx));

@@ -1,4 +1,4 @@
-//! Omarchy's desktop theme. Omarchy renders the theme it applies into one
+//! Omarchy's desktop defaults. Omarchy renders the theme it applies into one
 //! directory, a Ghostty `ghostty.conf` among the files, and swaps that
 //! directory whole on every switch, so watching its files follows the desktop.
 use super::{Config, Theme, parse_hex};
@@ -66,14 +66,20 @@ pub(super) fn load(home: &Path) -> Result<Theme> {
 }
 
 impl Config {
-    /// Omarchy's theme stands in for the managed default until the user's
-    /// own overrides name a theme, so an Omarchy desktop needs no setup.
+    /// Apply each desktop default independently of the user's other choices.
     pub(super) fn follow_omarchy(&mut self, overrides: &str, home: &Path) {
-        let chosen = overrides
-            .parse::<toml::Table>()
-            .is_ok_and(|table| table.contains_key("theme"));
-        if !chosen && installed(home) {
+        if !installed(home) {
+            return;
+        }
+        let Ok(table) = overrides.parse::<toml::Table>() else {
+            return;
+        };
+        if !table.contains_key("theme") {
             self.theme = NAME.into();
+        }
+        // Omarchy supplies its own controls on floating windows.
+        if cfg!(target_os = "linux") && !table.contains_key("show_window_controls") {
+            self.show_window_controls = false;
         }
     }
 }

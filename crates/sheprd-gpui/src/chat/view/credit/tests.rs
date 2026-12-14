@@ -1,6 +1,6 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use super::{credit, inputs, line};
+use super::{PaceTone, credit, inputs, line};
 use sheprd_chat_protocol::{
     Choice, ConfigOption, OptionCategory, OptionKind, SessionInfo, Status, Transcript,
 };
@@ -44,6 +44,7 @@ fn chat() -> Transcript {
     let mut transcript = Transcript::new("Claude");
     transcript.status = Status::Idle;
     transcript.session = Some(SessionInfo {
+        restored_entries: Default::default(),
         can_steer: false,
         continued: None,
         cwd: None,
@@ -127,4 +128,48 @@ fn the_line_shows_a_prompt_this_chat_and_the_last_hour() {
         "{:?}",
         line.hint
     );
+}
+
+#[test]
+fn the_line_shows_weekly_pace_and_tones_overuse_and_exhaustion() {
+    let now = 500 * HOUR;
+    let week_s = 7 * 86_400;
+    let with_weekly = |used: f64| {
+        let reads = [PlanRead {
+            at: now,
+            host: "local".into(),
+            provider: "claude".into(),
+            account: None,
+            window: "weekly".into(),
+            used,
+            resets_at: Some(now + week_s * 500),
+            length_s: Some(week_s),
+        }];
+        let credit = credit(&chat(), &estimate(&reads, &[], &[], now), "").unwrap();
+        line(&credit)
+    };
+
+    let fast = with_weekly(75.);
+    let (pace, tone) = fast.pace.unwrap();
+    assert_eq!(tone, PaceTone::Warning);
+    assert!(pace.contains("1.5×"), "{pace}");
+    assert!(pace.contains("1d 4h"), "{pace}");
+    assert!(
+        fast.hint
+            .iter()
+            .any(|h| h.contains("1.5×") && h.contains("1d 4h")),
+        "{:?}",
+        fast.hint
+    );
+
+    let calm = with_weekly(30.);
+    let (pace, tone) = calm.pace.unwrap();
+    assert_eq!(tone, PaceTone::Normal);
+    assert!(pace.contains("0.6×"), "{pace}");
+    assert!(!pace.contains("out in"), "{pace}");
+
+    let spent = with_weekly(100.);
+    let (pace, tone) = spent.pace.unwrap();
+    assert_eq!(tone, PaceTone::Critical);
+    assert!(pace.contains("3d 12h"), "{pace}");
 }

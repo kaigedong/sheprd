@@ -446,7 +446,11 @@ pub(super) fn sync(cx: &mut App, id: String, machine: Machine, fleet: String, au
                             .await;
                             cx.update(|cx| Fleet::set_acting(cx, &id, false));
                             match shared {
-                                Ok(host) => {
+                                Ok(super::plain::Shared { host, homed }) => {
+                                    let notice = homed.then(|| {
+                                        super::plain::homed_notice(std::slice::from_ref(&machine.label))
+                                    });
+                                    cx.update(|cx| Fleet::set_notice(cx, notice));
                                     proven_as = Some(host);
                                     let synced = match daemon(&client, Ask::Status).await {
                                         Ok(Answer::Status {

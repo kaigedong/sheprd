@@ -3,7 +3,7 @@
 
 use crate::chat::visual::EncodedImage;
 use crate::{SheprdWindow, i18n::fl, window::Flash};
-use gpui::Context;
+use gpui::{AppContext as _, Context};
 use std::{
     path::{Path, PathBuf},
     sync::Arc,
@@ -83,6 +83,27 @@ pub(crate) fn saved_name(path: &Path) -> String {
 }
 
 impl SheprdWindow {
+    /// A transcript image may have come over the wire with no local path.
+    pub(super) fn open_encoded_picture(
+        &self,
+        image: Arc<EncodedImage>,
+        caption: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
+        let copy = cx.background_spawn(async move {
+            let name = suggested_image_name(caption.as_deref(), image.extension());
+            crate::chat::page::write_preview(&image.bytes, &name)
+        });
+        cx.spawn(async move |this, cx| {
+            let result = copy.await;
+            let _ = this.update(cx, |this, cx| match result {
+                Ok(path) => this.open_in_system_app(path, cx),
+                Err(_) => this.show_flash(Flash::warning(fl!("chat-asset-copy-failed")), cx),
+            });
+        })
+        .detach();
+    }
+
     /// Copies `encoded` to the system pasteboard and confirms with a flash.
     pub(crate) fn copy_chat_image(&mut self, encoded: Arc<EncodedImage>, cx: &mut Context<Self>) {
         #[cfg(all(target_os = "linux", not(test)))]

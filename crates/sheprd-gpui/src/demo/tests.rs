@@ -45,6 +45,15 @@ fn without_the_flag_nothing_happens() {
 }
 
 #[test]
+fn a_plain_launch_outside_a_demo_profile_is_not_the_demo() {
+    // The demo app is started without arguments; only its profile's
+    // environment makes a bare launch the demo.
+    assert!(std::env::var_os(profile::VARIABLE).is_none());
+    let mut args = Vec::new();
+    assert!(enter(&mut args).is_none());
+}
+
+#[test]
 fn a_profile_whose_socket_is_elsewhere_is_refused() {
     let dir = tempfile::tempdir().unwrap();
     let profile = Profile::new(dir.path().to_owned());

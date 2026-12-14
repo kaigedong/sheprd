@@ -97,6 +97,7 @@ pub(super) fn apply(case: &str, transcript: &mut Transcript) {
         None,
     ));
     transcript.session = Some(SessionInfo {
+        restored_entries: Default::default(),
         can_steer: false,
         continued: Some(DIVIDER),
         cwd: None,

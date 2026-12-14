@@ -18,6 +18,11 @@ use std::{
 };
 
 pub const FILE: &str = "status.json";
+/// The marker the install script leaves in the state directory when the
+/// account it runs as has a systemd-homed home: that home stays encrypted
+/// until a password unlocks it, so linger is left off and the agent runs
+/// only while that person is logged in (systemd/systemd#34151).
+pub const HOMED: &str = "homed";
 /// How often the running agent rewrites its status.
 pub const HEARTBEAT: Duration = Duration::from_secs(30);
 /// A status older than this is from an agent that is no longer running.
@@ -119,6 +124,11 @@ pub struct Report {
     /// file.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fleet: Option<fleet::Report>,
+    /// Whether the account's home is managed by systemd-homed, which
+    /// stays locked until a password unlocks it: linger is off, so the
+    /// agent runs only while that person is logged in.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub homed: bool,
     /// The tunnel identity desktops pin, base64url.
     pub identity: String,
     /// Each relay's state while the agent runs; empty when it does not.
@@ -149,6 +159,7 @@ impl Report {
         Ok(Self {
             authorized: authorized.entries().len(),
             fleet,
+            homed: state_dir.join(HOMED).exists(),
             identity: keys.identity(),
             relays: live
                 .as_ref()

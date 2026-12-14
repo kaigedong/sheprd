@@ -397,7 +397,7 @@ fn exchange_tcp_once(
     stream
         .set_write_timeout(Some(write_timeout))
         .map_err(agent::Error::Io)?;
-    agent::exchange_on(&stream, request, auth)
+    sheprd_machine_protocol::exchange_with_auth(&stream, request, auth).map_err(agent::Error::from)
 }
 
 /// Probes the guest TCP listener with an unauthenticated `hello` request and
@@ -419,7 +419,8 @@ fn verify_tcp_agent_enforces_auth(
         probe_timeout,
         write_timeout,
     )?;
-    let value: serde_json::Value = serde_json::from_slice(&raw).map_err(agent::Error::Reply)?;
+    let value: serde_json::Value =
+        serde_json::from_slice(&raw).map_err(sheprd_machine_protocol::Error::Reply)?;
     if value.get("ok").and_then(serde_json::Value::as_bool) != Some(false) {
         return Err(agent::Error::Unreachable {
             name: name.clone(),
@@ -494,7 +495,7 @@ fn exchange_virtio_serial(
             *guard = None;
             return Err(agent::Error::Io(error));
         }
-        match agent::exchange_on(stream, request, None) {
+        match sheprd_machine_protocol::exchange(stream, request) {
             Ok(reply) => return Ok(reply),
             Err(error) => {
                 // Drop the broken or out-of-sync stream so stale bytes cannot
@@ -505,12 +506,12 @@ fn exchange_virtio_serial(
                 // are never executed twice.
                 let retryable = reused
                     && matches!(request, agent::Request::Hello)
-                    && matches!(error, agent::Error::Io(_));
+                    && matches!(error, sheprd_machine_protocol::Error::Io(_));
                 if retryable {
                     reused = false;
                     continue;
                 }
-                return Err(error);
+                return Err(error.into());
             }
         }
     }

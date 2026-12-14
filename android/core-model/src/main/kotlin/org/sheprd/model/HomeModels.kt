@@ -38,6 +38,7 @@ data class Home(
     /** Secrets that commands run in chats there ask for; older computers leave them out. */
     val secrets: List<Secret> = emptyList(),
     val simulators: List<Simulator> = emptyList(),
+    @SerialName("recap_seen") val recapSeen: Long? = null,
 ) {
     val needsUpdate: Boolean get() = (api ?: 0) < REQUIRED_API
 
@@ -621,9 +622,6 @@ data class NewWorkspaceRequest(
     }
 
     companion object {
-        private val adjectives = listOf("brave", "calm", "clear", "green", "lucky", "quiet", "rapid", "silver")
-        private val nouns = listOf("river", "cloud", "field", "forest", "harbor", "meadow", "stone", "valley")
-
         /** Keep namespaces and case, replacing characters the computer refuses. */
         fun branchText(text: String): String = buildString {
             for (ch in text.take(200)) {
@@ -638,13 +636,8 @@ data class NewWorkspaceRequest(
         fun plausibleBranch(branch: String): Boolean =
             branch.isNotBlank() && !branch.endsWith("/") && !branch.endsWith(".") && !branch.endsWith(".lock")
 
-        fun proposedBranch(seed: Long = System.currentTimeMillis() * 1000L): String {
-            val u = seed.coerceAtLeast(0L)
-            val adj = adjectives[(u % adjectives.size).toInt()]
-            val noun = nouns[((u / adjectives.size) % nouns.size).toInt()]
-            val suffix = (u and 0xffffL).toString(16).padStart(4, '0')
-            return "worktree/$adj-$noun-$suffix"
-        }
+        fun proposedBranch(seed: Long = kotlin.random.Random.nextLong()): String =
+            BranchProposal.generate(seed)
     }
 }
 

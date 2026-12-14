@@ -188,6 +188,8 @@ pub(crate) struct MenuState {
     pub(crate) history: Option<crate::window::history::HistoryMenu>,
     pub(crate) host: Option<super::devices::HostMenu>,
     pub(crate) pane: Option<crate::pane_menu::PaneMenu>,
+    /// The standalone window owns this draft. Resetting a popup leaves it alone.
+    pub(super) draft: Option<Box<crate::menu::worktree_draft::Draft>>,
     /// The new worktree dialog's tabs and the GitHub listing behind them.
     pub(crate) worktree: Option<super::WorktreeSource>,
     /// The host a new worktree or workspace goes to, when another one could.
@@ -246,7 +248,7 @@ pub(super) struct Deletion {
     /// Whether the checkout has an archive script to run first.
     pub(super) archive: crate::worktree_scripts::ArchiveCheck,
     /// The merged pull request that opened this dialog without being asked.
-    pub(super) merged: Option<u64>,
+    pub(super) merged: Option<crate::merged_cleanup::Suggestion>,
 }
 
 impl Deletion {
@@ -506,6 +508,7 @@ impl MenuState {
             history: None,
             host: None,
             pane: None,
+            draft: None,
             worktree: None,
             dispatch: None,
             landing: None,

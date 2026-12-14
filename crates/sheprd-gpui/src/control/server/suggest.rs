@@ -59,10 +59,10 @@ pub(super) fn serve(call: Call<SuggestOp>, cx: &mut App) -> Response {
             let found = Store::update(cx, |store| store.dismiss(&key, SystemTime::now()));
             reply(Reply::Dismissed { key, found })
         }
-        SuggestOp::Show => in_window(&caller, cx, |view, window, cx| {
+        SuggestOp::Show => in_window(&caller, cx, |view, _, cx| {
             let count = view.suggestion_count(cx);
             if count > 0 {
-                view.open_welcome_back(None, window, cx);
+                view.open_suggestions(cx);
             }
             reply(Reply::Shown { count })
         }),

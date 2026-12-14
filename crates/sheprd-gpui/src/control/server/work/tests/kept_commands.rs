@@ -235,6 +235,29 @@ fn kept_worktree_commands_open_confirmation_with_a_valid_branch_selection(
     });
 }
 
+#[gpui::test]
+fn hosted_worktree_command_preserves_an_open_draft(cx: &mut gpui::TestAppContext) {
+    let (view, cx) = cx.add_window_view(fixture_window);
+    cx.update(|window, cx| {
+        view.update(cx, |view, cx| {
+            let here = kept(view, window, cx);
+            view.hosted = true;
+            view.luau_new_worktree = true;
+            let create = worktrees::Dialog::Create(worktrees::Create {
+                branch: Some("review/draft".into()),
+                ..Default::default()
+            });
+            let first = worktrees::dialog(view, &here, create, window, cx);
+            assert!(matches!(first, Response::Done { .. }), "{first:?}");
+            let form = view.hosted_new_worktree();
+            assert_eq!(form["branch"]["value"], "review/draft");
+            let second = worktrees::dialog(view, &here, worktrees::Dialog::Open, window, cx);
+            assert!(!matches!(second, Response::Done { .. }));
+            assert_eq!(view.hosted_new_worktree(), form);
+        });
+    });
+}
+
 /// `--base` preselects the branch once the listing has it; a name Git would
 /// refuse is refused before the dialog opens.
 #[cfg(any(target_os = "linux", target_os = "macos"))]

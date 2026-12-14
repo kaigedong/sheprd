@@ -24,7 +24,7 @@ struct SessionSheet: View {
     /// The name being typed; `nil` until the field is edited.
     @State private var draft: String?
     @State private var renaming = false
-    /// Claude, run once on its own, is reading the chat for a name.
+    /// A separate agent session is reading the chat for a name.
     @State private var suggesting = false
     @FocusState private var naming: Bool
     /// Share This Session is open.

@@ -48,3 +48,43 @@ final class WindowState {
             || model.pendingPullRequest != nil || model.notice != nil || model.signing.shown != nil
     }
 }
+
+/// Each root and standalone window owns its requests. A second request,
+/// even for the same picture, supersedes a scroll still waiting for rows.
+@MainActor
+@Observable
+final class ChatJumps {
+    enum Target {
+        case saved(EntryId)
+        case display(EntryId)
+
+        func resolve(in transcript: Transcript) -> EntryId {
+            switch self {
+            case let .saved(id): transcript.displayID(forSaved: id)
+            case let .display(id): id
+            }
+        }
+    }
+
+    struct Request: Identifiable {
+        let id = UUID()
+        let pane: PaneKey
+        let target: Target
+    }
+
+    private var pending: Request?
+
+    func request(_ target: Target, in pane: PaneKey) {
+        pending = Request(pane: pane, target: target)
+    }
+
+    func request(for pane: PaneKey) -> Request? {
+        pending?.pane == pane ? pending : nil
+    }
+
+    func finish(_ request: Request) -> Bool {
+        guard pending?.id == request.id else { return false }
+        pending = nil
+        return true
+    }
+}

@@ -54,7 +54,7 @@ fn every_region_of_a_translucent_window_is_as_clear_as_the_opacity(cx: &mut gpui
     let terminal = cx.debug_bounds("terminal").unwrap();
     assert_eq!(layers(cx, strip.union(&terminal)), Vec::<f32>::new());
     assert_eq!(layers(cx, strip).first(), Some(&0.5));
-    // The sidebar's search, resting as its heading, adds nothing over the panel.
+    // Search paints a visible mark at the square of the panel opacity.
     let field = cx.debug_bounds("sidebar-search").unwrap();
-    assert_eq!(layers(cx, field), [0.5]);
+    assert_eq!(layers(cx, field), [0.5, 0.25]);
 }

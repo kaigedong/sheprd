@@ -33,6 +33,8 @@ public struct Home: Codable, Hashable, Sendable {
     /// fetched only when it changes (`ShortcutSync`); older computers leave
     /// it out.
     public var shortcutsMs: UInt64?
+    /// Last return reviewed on this desktop, in Unix seconds.
+    public var recapSeen: UInt64?
     /// The commits there waiting for this phone's signature, by id; older
     /// computers leave them out.
     public var signatures: [String]?
@@ -97,6 +99,7 @@ public struct Home: Codable, Hashable, Sendable {
     enum CodingKeys: String, CodingKey {
         case api, computer, fingerprint, github, connected, waiting, load, working, version, workspaces, tags, machines, displays, secrets, signatures
         case shortcutsMs = "shortcuts_ms"
+        case recapSeen = "recap_seen"
         case recentWorkspace = "recent_workspace"
         case githubHosts = "github_hosts"
     }
@@ -474,6 +477,7 @@ public struct Home: Codable, Hashable, Sendable {
     /// A chat as a row shows it, from the daemon's live transcript.
     public struct Summary: Codable, Hashable, Sendable {
         public var epoch: String? = nil
+        public var threadID: String? = nil
         public var inbox: ChatInbox? = nil
         public var connected: Bool
         public var status: Status
@@ -506,6 +510,7 @@ public struct Home: Codable, Hashable, Sendable {
 
         enum CodingKeys: String, CodingKey {
             case connected, status, standing, question, questions, running, inbox, epoch
+            case threadID = "thread_id"
             case lastText = "last_text"
             case firstPrompt = "first_prompt"
             case rowSummary = "row_summary"

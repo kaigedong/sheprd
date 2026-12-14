@@ -727,8 +727,21 @@ when that lists it, else on GitHub.
 See [Pull requests in a chat's rail](cli.md#pull-requests-in-a-chats-rail)
 for what is picked up and `sheprd chat pr add` for the rest.
 
+When you ask an agent to merge a GitHub pull request, Sheprd directs it
+to the shared `sheprd-rail` tool `request_pull_request_merge`. The agent gives
+the exact PR URL. On desktop, confirm with **Merge** in the sidebar. On iOS
+or Android, open that PR under the chat's **Pull requests** and confirm in
+the native PR view. The client uses its own GitHub sign-in. Requesting the
+merge leaves the PR open until you confirm. Agents without MCP can offer
+the same action with [the CLI](cli.md#pull-requests-in-a-chats-rail).
+
 **Review issues** shows findings from your connected review services for the
-worktree's pull request, even in a new chat. **Review** requests a fresh review
+worktree's pull request, even in a new chat. Click an open finding to draft a
+fix for it. Click **Fix all** beside the open count to append a single
+request covering all open findings to your draft. This includes security
+findings and rows hidden under **+N more**. **Fix all** stays available
+when the section is folded.
+You can edit the request before sending it. **Review** requests a fresh review
 of that pull request. The rail also includes recent pull requests the agent
 worked on, up to four in total. If the worktree has no known pull request,
 **Review** targets the most recent one the agent worked on.
@@ -916,14 +929,21 @@ selectable conversation text.
 Text shortcuts are prompts you send often, such as asking the agent to carry
 on. Pinned shortcuts always stay at the top; the rest are ordered automatically
 with the most used first by default, or manually in your own order, across
-desktop and mobile. Type `/` in the composer to see them first, above the
-agent's own slash commands, matched against what follows the slash by label or
-text; **Tab** or a click takes the selected one. The shortcuts button beside
-**+** opens them in a popover with a search field, where **Enter** takes the
-first match. In both lists a pin marks a pinned shortcut and a speech bubble
-marks the rest, as on the phone. Either way a shortcut sends at once when
-nothing else is drafted, as on the phone, and otherwise joins the end of the
-draft. Add, pin, choose **Most used** or **Manual** order, reorder, edit, and
+desktop and mobile.
+
+On desktop, click **+** to attach files or browse commands, text shortcuts and
+skills. **See All** opens a searchable category. Use the back arrow to return.
+Type `/` at the start of a draft for the same grouped suggestions. Use **↑**
+and **↓** to select, **Tab**, **Enter** or a click to choose, and **Escape**
+to dismiss. In long form, **Enter** still inserts a newline. Commands and
+skills go before the draft, shortcuts go at the end, and a choice from slash
+completion replaces the query. Review the result before sending. Next chips
+still send in one click. Cmd-click (Ctrl-click elsewhere) stages shortcuts
+on separate lines and keeps the **+** menu open. Cmd/Ctrl-Enter does the
+same in its search field. When the agent offers a model picker and no
+`/model` command, that row opens the native picker while idle.
+
+Add, pin, choose **Most used** or **Manual** order, reorder, edit, and
 delete them in Settings > Text Shortcuts, or **Edit Shortcuts…** at the foot of
 the popover; `sheprd chat shortcuts` lists them. They are one list: each
 computer's `sheprd-remote-control` keeps a copy for its phones, and Sheprd
@@ -931,17 +951,32 @@ reads this computer's and every connected SSH host's that has the program,
 keeps the latest edit, and offers it to the others, so an edit made anywhere
 reaches all of them. A host without the program is skipped.
 
+On iOS and Android, tap **+** to browse Commands, Shortcuts and Skills.
+The sheet remembers the last tab. Search matches names and descriptions.
+Type `/` at the start of a draft for grouped suggestions. Pick a shortcut to
+insert its text and edit it before sending. Next suggestions still send in
+one tap. **Manage** opens shortcut settings. The mobile `/status` and
+`/model` rows open session settings when the agent has no command of its
+own with that name and the setting is available.
+
+`sheprd chat commands` lists the commands advertised by the active agent.
+The built-in Codex bridge offers `/review` for uncommitted changes and
+`/compact` for summarizing the thread. Send either on its own. It also
+publishes up to 256 enabled skills from the workspace as `/skill:NAME`
+commands. Add the task after the skill name. Older hosts and other agents
+may offer different commands or no skills.
+
 Automations can run on a chat too. When the chat's host has an approved
 automation whose trigger runs `for_each = "pr"` (see
-[Automations](automations.md)), an automations button shows beside the
-shortcuts button. Its popover names the chat's pull request, the last the
+[Automations](automations.md)), choose **+** then **Automations**.
+The popover names the chat's pull request, the last the
 agent worked on rather than only read, switches between
 **This chat's PR** and **All open PRs**, and lists those automations, each
 with **Run**. **This chat's PR** runs the trigger once, for the pull request of
 the agent in this pane (`sheprd-automate run-now SCRIPT --trigger NAME --pane
 PANE`); **All open PRs** runs it as its schedule does. The run then shows in a
 strip over the composer: the automation and where it is, the PR, and a row
-per `pr_check` with a pass, fail or pending mark. **Stop** ends it while it
+per `pr_check`, and one for a `pr_land` merge, with a pass, fail or pending mark. **Stop** ends it while it
 goes; once it ends, the strip says whether every check passed or the agent was
 prompted, and × dismisses it. Clicking its title opens the run in the
 Automations section. The automations listed are those of the chat's
@@ -1611,8 +1646,28 @@ replacement history is not replayed.
 
 Embedded raster attachments use the transcript's image data and retain their
 captions. The observer never fetches image paths or URLs from message text.
-Local Markdown file links open only on an explicit click. Remote file paths stay
-readable without opening a same-named local file.
+On desktop, clicking a local file card’s name, thumbnail, or **Open** button
+opens the file. Pictures stay in the chat viewer. Video cards keep their
+thumbnails and open in the system player. MP3 and 16-bit PCM WAV cards have
+Play and Pause controls. Starting another track or leaving the chat stops
+playback. **Open externally** sends the file to the system’s default app.
+For pictures sent directly in the transcript, Sheprd writes a private copy.
+
+HTML, Markdown, PDF and XML files up to 32 MiB open in a Sheprd browser tab
+when available. The external arrow opens the original file. The tab gets
+a private, offline copy of just that file. It cannot open popups or navigate to
+the web. For a page that needs network access or nearby stylesheets,
+scripts or images, use `sheprd browser open PATH` from a dedicated site folder.
+
+Small UTF-8 text attachments (up to 128 KiB) open in Sheprd’s text editor.
+Use **Save** or Cmd-S (Ctrl-S on Windows and Linux) to write changes to the
+original file. If another program has changed it, the editor keeps your edits
+open and warns you. Edits that exceed the limit leave your text and undo
+history intact. Quitting asks about each unsaved file. **Keep editing** cancels
+the quit and leaves that draft open. Other attachments keep their system
+opener. Inline links to source files and links with a line number keep your
+configured opener.
+Remote paths stay readable without opening a same-named local file.
 
 ## Implementation and bounds
 

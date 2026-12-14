@@ -302,6 +302,13 @@ impl Cache {
         }
     }
 
+    /// Publish the completed action to every window, even if focus moved.
+    pub fn mark_merged(&mut self, url: &str) {
+        if let Ok(mut store) = self.store.try_borrow_mut() {
+            store.mark_merged(url);
+        }
+    }
+
     /// Request fresh details without discarding the visible value or interrupting
     /// an in-flight lookup. The poll task still owns dispatch and account backoff.
     pub fn refresh(&mut self, input: Input, now: Instant) {

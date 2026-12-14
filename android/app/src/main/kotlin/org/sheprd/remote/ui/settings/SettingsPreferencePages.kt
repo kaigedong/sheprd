@@ -103,6 +103,7 @@ import java.util.UUID
 @Composable
 internal fun ChatsSettingsPage(
     settings: UserSettings,
+    shortcutsOnly: Boolean = false,
     onUpdate: ((UserSettings) -> UserSettings) -> Unit,
 ) {
     var trigger by remember { mutableStateOf("") }
@@ -123,7 +124,7 @@ internal fun ChatsSettingsPage(
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        item(key = "density") {
+        if (!shortcutsOnly) item(key = "density") {
             SettingsSectionHeader(title = "Row Density")
             AgentHighlighted(AgentHighlight.CHAT_ROWS) {
                 SettingsExpressiveGroup {

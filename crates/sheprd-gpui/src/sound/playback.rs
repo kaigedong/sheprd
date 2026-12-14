@@ -1,4 +1,7 @@
-use crate::{Error, Result};
+use crate::{
+    Error, Result,
+    config::{SoundConfig, SoundTheme},
+};
 use rodio::{Decoder, DeviceSinkBuilder, Player, Source};
 use sheprd_client::protocol::SemanticNotificationSound as Sound;
 #[cfg(unix)]
@@ -29,16 +32,16 @@ pub(super) fn muted() -> bool {
 pub(super) fn play(
     sound: Sound,
     custom: Option<&Path>,
-    volume: u8,
+    config: SoundConfig,
     cancel: &[&AtomicBool],
     stop: &AtomicBool,
 ) -> Result<()> {
-    if muted() || volume == 0 {
+    if muted() || config.volume == 0 {
         return Ok(());
     }
     let deadline = Instant::now() + MAX_DURATION;
     check(deadline, cancel, stop, Instant::now())?;
-    let source = decode(sound, custom)?;
+    let source = decode(sound, custom, config.theme)?;
     check(deadline, cancel, stop, Instant::now())?;
 
     // Worker-owned and scoped to this job: the next notification reselects the
@@ -52,7 +55,7 @@ pub(super) fn play(
     output.log_on_drop(false);
     check(deadline, cancel, stop, Instant::now())?;
     let player = Player::connect_new(output.mixer());
-    player.set_volume(gain(volume));
+    player.set_volume(gain(config.volume));
     player.append(source.take_duration(MAX_DURATION));
     wait(
         &player,
@@ -71,20 +74,36 @@ pub(super) fn play(
 /// roughly as its square, so a linear factor would leave the lower half of
 /// the range barely quieter than full: 50% plays at a quarter, about -12 dB.
 fn gain(percent: u8) -> f32 {
-    let level = f32::from(percent.min(crate::config::SoundConfig::MAX_VOLUME)) / 100.;
+    let level = f32::from(percent.min(SoundConfig::MAX_VOLUME)) / 100.;
     level * level
 }
 
-fn decode(sound: Sound, custom: Option<&Path>) -> Result<SoundDecoder> {
+fn decode(sound: Sound, custom: Option<&Path>, theme: SoundTheme) -> Result<SoundDecoder> {
     if let Some(path) = custom {
         match decode_file(path) {
             Ok(source) => return Ok(source),
             Err(error) => tracing::debug!(%error, "Custom sound failed; using built-in sound"),
         }
     }
-    let bytes: &'static [u8] = match sound {
-        Sound::Done => include_bytes!("../../../../assets/sounds/done.mp3"),
-        Sound::Request => include_bytes!("../../../../assets/sounds/request.mp3"),
+    macro_rules! pair {
+        ($prefix:literal) => {
+            match sound {
+                Sound::Done => {
+                    include_bytes!(concat!("../../../../assets/sounds/", $prefix, "done.mp3"))
+                }
+                Sound::Request => include_bytes!(concat!(
+                    "../../../../assets/sounds/",
+                    $prefix,
+                    "request.mp3"
+                )),
+            }
+        };
+    }
+    let bytes: &'static [u8] = match theme {
+        SoundTheme::Classic => pair!(""),
+        SoundTheme::Orc => pair!("orc-"),
+        SoundTheme::Duck => pair!("duck-"),
+        SoundTheme::Arcade => pair!("arcade-"),
     };
     Ok(Decoder::try_from(Cursor::new(Cow::Borrowed(bytes)))?)
 }

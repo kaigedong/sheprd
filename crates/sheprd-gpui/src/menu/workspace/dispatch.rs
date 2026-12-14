@@ -3,12 +3,12 @@
 //! a daemon request. A kept workspace (Herdr 2) on this computer sends its
 //! new worktree to another host the same way.
 
-use super::chosen_label;
 use crate::{
     SheprdWindow,
     dispatch::{Destination, Job, Target},
-    menu::WorkspaceAction,
-    teleport::Naming,
+    menu::{WorkspaceAction, workspace::chosen_label, worktree_backend::Backend},
+    teleport::{Host, Naming},
+    worktree_landing::Launch,
 };
 
 impl SheprdWindow {
@@ -62,10 +62,7 @@ impl SheprdWindow {
                     .iter()
                     .any(|e| e.id == endpoint_id && e.enabled) =>
             {
-                self.destination_of(
-                    endpoint_id,
-                    backend != crate::menu::worktree_backend::Backend::HERDR,
-                )
+                self.destination_of(endpoint_id, backend != Backend::HERDR)
             }
             Some(_) => None,
             None => self.dispatch_destination(endpoint_id),
@@ -80,11 +77,28 @@ impl SheprdWindow {
             return Err(crate::dispatch::Error::HostUnavailable(label).into());
         };
         let then = self.dispatch_then(action, name)?;
+        let launch = self.dispatch_launch(backend, &destination.place.host)?;
         let mut job = Job::on_host(origin, destination, then);
         job.worktree_backend = backend;
+        job.launch = launch;
         self.dispatch_job = Some(job);
         self.menu.error = None;
         Ok(())
+    }
+
+    pub(in crate::menu) fn dispatch_launch(
+        &self,
+        backend: Option<Backend>,
+        host: &Host,
+    ) -> crate::Result<Option<Launch>> {
+        if !matches!(backend, Some(Backend::Terminal(_))) {
+            return Ok(None);
+        }
+        let launch = self.menu.worktree_agent().map(Launch::new);
+        if launch.as_ref().is_some_and(|launch| &launch.host != host) {
+            return Err(crate::Error::StaleWorkspace);
+        }
+        Ok(launch)
     }
 
     /// What the open dialog asks for, from its fields.
@@ -150,14 +164,12 @@ impl SheprdWindow {
             })?;
         let then = self.dispatch_then(action, name)?;
         let backend = (action == WorkspaceAction::NewWorktree).then(|| self.worktree_backend());
-        let then = if backend.map_or_else(
-            || self.new_workspaces_use_core(),
-            |b| b != crate::menu::worktree_backend::Backend::HERDR,
-        ) {
-            then.kept()
-        } else {
-            then
-        };
+        let then =
+            if backend.map_or_else(|| self.new_workspaces_use_core(), |b| b != Backend::HERDR) {
+                then.kept()
+            } else {
+                then
+            };
         #[cfg(feature = "cloud")]
         {
             let mut job = Job::sandboxed(sandbox, origin, then)?;

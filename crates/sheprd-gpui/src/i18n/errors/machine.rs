@@ -82,14 +82,11 @@ impl Localize for Error {
 }
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
-impl Localize for crate::machine::agent::Error {
+impl Localize for sheprd_machine_protocol::Error {
     fn localize(&self) -> String {
-        use crate::machine::agent::{Error, Refusal};
+        use sheprd_machine_protocol::{Error, Refusal};
         match self {
             Error::Io(source) => fl!("error-machine-agent-io", error = source.to_string()),
-            Error::NotRunning(name) => {
-                fl!("error-machine-agent-not-running", name = name.as_str())
-            }
             Error::NotPng | Error::Picture(_) => fl!("error-machine-agent-picture"),
             Error::Refused { refusal, message } => match refusal {
                 Refusal::Accessibility => fl!("error-machine-agent-accessibility"),
@@ -105,8 +102,22 @@ impl Localize for crate::machine::agent::Error {
                     fl!("error-machine-agent-refused", message = message.as_str())
                 }
             },
-            Error::Reply(_) => fl!("error-machine-agent-reply"),
+            Error::Reply(_) | Error::InvalidEnvelope => fl!("error-machine-agent-reply"),
             Error::TooLarge(bytes) => fl!("error-machine-agent-too-large", bytes = *bytes),
+        }
+    }
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+impl Localize for crate::machine::agent::Error {
+    fn localize(&self) -> String {
+        use crate::machine::agent::Error;
+        match self {
+            Error::Io(source) => fl!("error-machine-agent-io", error = source.to_string()),
+            Error::NotRunning(name) => {
+                fl!("error-machine-agent-not-running", name = name.as_str())
+            }
+            Error::Protocol(error) => error.localize(),
             Error::Unreachable { name, reason } => fl!(
                 "error-machine-agent-unreachable",
                 name = name.as_str(),

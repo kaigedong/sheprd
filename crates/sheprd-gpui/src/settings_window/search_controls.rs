@@ -161,6 +161,8 @@ impl SettingsWindow {
             "notif-delay" => c.notification_overrides.delay_seconds().is_some(),
             "notif-position" => c.notification_overrides.position().is_some(),
             "notif-sound" => shared.is_some_and(|s| !s.sound_enabled),
+            "sound-enabled" => c.sound.enabled != d.sound.enabled,
+            "sound-theme" => c.sound.theme != d.sound.theme,
             "notif-volume" => c.sound.volume != d.sound.volume,
             "remote-enabled" => c.remote.enabled != d.remote.enabled,
             "remote-keep-running" => c.remote.keep_running != d.remote.keep_running,
@@ -194,6 +196,12 @@ impl SettingsWindow {
         }
         let c = &self.config;
         let toggle = match id {
+            "sound-enabled" => self.preference_toggle(
+                control_id,
+                c.sound.enabled,
+                Preference::SoundEnabled(!c.sound.enabled),
+                cx,
+            ),
             "theme-contrast" => {
                 let high = c.contrast == Contrast::High;
                 ui::toggle(&self.theme, control_id, high, true).on_click(cx.listener(

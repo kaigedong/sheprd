@@ -66,8 +66,8 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -90,6 +90,7 @@ import org.sheprd.model.NewWorkspaceRequest
 import org.sheprd.remote.system.prepareSharedImage
 import org.sheprd.remote.ui.chat.ClipboardPictures
 import org.sheprd.model.RecentWorkspace
+import org.sheprd.remote.data.CreationPictures
 import org.sheprd.remote.data.FleetController
 import org.sheprd.remote.data.MachineLinkState
 import org.sheprd.remote.data.MachineState
@@ -189,6 +190,7 @@ fun NewWorkspaceSheet(
     fleet: FleetController,
     initialDevice: String? = null,
     initialFolder: String? = null,
+    initialPrompt: String = "",
     /** Where the person stands, so the workspace opens by itself only if they stay. */
     origin: String = "",
     onDismiss: () -> Unit,
@@ -221,7 +223,7 @@ fun NewWorkspaceSheet(
     var editedBranch by remember { mutableStateOf<String?>(null) }
     var preference by remember { mutableStateOf(recent?.workspace?.backend) }
     var terminal by remember { mutableStateOf(recent?.workspace?.terminal) }
-    var wantsShell by remember { mutableStateOf(recent?.workspace?.opens == "shell") }
+    var wantsShell by remember { mutableStateOf(initialPrompt.isEmpty() && recent?.workspace?.opens == "shell") }
     val backend = options?.backend(preference)
     var sources by remember(selectedDevice, folder) { mutableStateOf<NewSources?>(null) }
     val shell = wantsShell && (backend != null || sources != null) && backend != WorktreeBackend.T3
@@ -251,20 +253,20 @@ fun NewWorkspaceSheet(
     val slug = GitHubTextSanitizer.slug(title)
     val branch = editedBranch ?: if (slug.isEmpty()) proposedBranch else "worktree/$slug"
     var selectedAgent by remember { mutableStateOf("") }
-    var prompt by remember { mutableStateOf("") }
+    var prompt by rememberSaveable { mutableStateOf(initialPrompt) }
     var terminalPrompt by remember { mutableStateOf("") }
     val promptsTerminal = terminalAgent != null && backend == WorktreeBackend.CORE
+    val chatAgents = if (shell || backend == WorktreeBackend.T3) emptyList() else options?.agents.orEmpty()
+    val chatAgent = chatAgents.firstOrNull { it.id == selectedAgent }
     // Sent with the first prompt; uploaded when Create is tapped.
     var pictures by remember { mutableStateOf<List<Uri>>(emptyList()) }
     var uploading by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
 
-    // Pasted pictures are the app's own copies: once the sheet goes, sent or
-    // cancelled, they are read or abandoned, so they go too.
-    val leftPictures by rememberUpdatedState(pictures)
+    // Read the live state even if dismissal skips the next recomposition.
     DisposableEffect(Unit) {
-        onDispose { ClipboardPictures.discard(context, leftPictures) }
+        onDispose { ClipboardPictures.discard(context, pictures) }
     }
 
     LaunchedEffect(Unit) {
@@ -316,6 +318,7 @@ fun NewWorkspaceSheet(
         }
     fun submit() {
         if (!ready) return
+        val start = chatAgent?.let { fleet.repository.agentStart(selectedDevice, it.id).start(it) }
         val autoOpenFrom = origin.takeUnless { createInBackground }
         busy = true
         error = null
@@ -351,10 +354,11 @@ fun NewWorkspaceSheet(
                     return@launch
                 }
             }
+            val agentId = selectedAgent.ifBlank { fleet.settings.value.recentAgent.ifBlank { "claude" } }
             val request = NewWorkspaceRequest(
                 cwd = folder.trim(),
                 branch = branchName,
-                agent = selectedAgent.ifBlank { fleet.settings.value.recentAgent.ifBlank { "claude" } },
+                agent = agentId,
                 prompt = when {
                     promptsTerminal -> terminalPrompt.trim()
                     shell -> ""
@@ -365,6 +369,7 @@ fun NewWorkspaceSheet(
                 terminal = terminalAgent,
                 base = base?.commit.takeIf { worktree },
                 attachments = ids,
+                start = start,
                 source = if (startMode == WorkspaceStartMode.CHECKOUT) {
                     checkout?.let { NewWorkspaceRequest.Source.checkout(it.path) }
                 } else item?.source,
@@ -379,8 +384,13 @@ fun NewWorkspaceSheet(
             }
             // The form closes once the computer accepts it; a toast follows
             // each step and offers Open when staying on the current screen.
-            val accepted = fleet.startCreation(device, request, autoOpenFrom, onMade = remember)
+            val app = context.applicationContext
+            val localPictures = if (sent.isEmpty()) null else CreationPictures(sent) {
+                ClipboardPictures.discard(app, sent)
+            }
+            val accepted = fleet.startCreation(device, request, autoOpenFrom, pictures = localPictures, onMade = remember)
             if (accepted.getOrNull() == true) {
+                if (localPictures != null) pictures = emptyList()
                 onDismiss()
                 return@launch
             }
@@ -392,8 +402,9 @@ fun NewWorkspaceSheet(
             // An older computer: wait for it here, as before.
             fleet.createWorkspaceResult(device, request).onSuccess { created ->
                 remember()
+                fleet.creations.made(device, request, autoOpenFrom, created, pictures = localPictures)
+                if (localPictures != null) pictures = emptyList()
                 onDismiss()
-                fleet.creations.made(device, request, autoOpenFrom, created)
             }.onFailure {
                 error = it.message ?: "Could not create workspace"
                 busy = false
@@ -719,14 +730,18 @@ fun NewWorkspaceSheet(
                             )
 
                             // Agent section — branded icon tiles matching iOS AgentGrid
-                            options?.agents?.takeIf { !shell && backend != WorktreeBackend.T3 && it.isNotEmpty() }?.let { agents ->
+                            if (chatAgents.isNotEmpty()) {
                                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     SectionCaption("Agent")
                                     AgentChoiceGrid(
-                                        agents = agents,
+                                        agents = chatAgents,
                                         selectedId = selectedAgent,
+                                        enabled = !busy,
                                         onSelect = { selectedAgent = it },
                                     )
+                                    if (chatAgent != null) {
+                                        AgentSettingsCard(chatAgent, selectedDevice, fleet.repository, enabled = !busy)
+                                    }
                                 }
                             }
 
@@ -874,9 +889,10 @@ private fun WorktreeTagPill(repo: String? = null) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun AgentChoiceGrid(
+internal fun AgentChoiceGrid(
     agents: List<AgentChoice>,
     selectedId: String,
+    enabled: Boolean,
     onSelect: (String) -> Unit,
 ) {
     val rows = remember(agents) { agents.chunked(3) }
@@ -891,7 +907,7 @@ private fun AgentChoiceGrid(
                     Card(
                         modifier = Modifier
                             .weight(1f)
-                            .clickable { onSelect(agent.id) },
+                            .clickable(enabled = enabled) { onSelect(agent.id) },
                         shape = MaterialTheme.shapes.medium,
                         colors = CardDefaults.cardColors(
                             containerColor = if (selected) {

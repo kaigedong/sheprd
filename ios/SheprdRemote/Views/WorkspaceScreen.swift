@@ -89,9 +89,8 @@ struct WorkspaceScreen: View {
     private func content(_ machine: Fleet.Machine, _ workspace: Home.Workspace) -> some View {
         let chats = model.fleet.chatItems.filter { $0.computer.device == key.device && $0.workspace.id == key.workspace }
         let terminals = model.fleet.terminalItems.filter { $0.computer.device == key.device && $0.workspace.id == key.workspace }
-        // The chat answered last knows best what the workspace is about.
         let namer = chats.filter { $0.chat.summary?.connected == true }
-            .max { ($0.lastAnswer ?? .distantPast) < ($1.lastAnswer ?? .distantPast) }
+            .max { namingActivity($0) < namingActivity($1) }
         return endingDialogs(List {
             Section {
                 StackLink(.worktrees(key)) {
@@ -113,7 +112,9 @@ struct WorkspaceScreen: View {
                     } label: {
                         WorkspaceRowLabel { PullRequestRow(pullRequest: pullRequest) }
                     }
-                } else if let pullRequest = workspace.pullRequest, let target = PullRequestTarget.badge(workspace) {
+                } else if let badge = workspace.pullRequest, let target = PullRequestTarget.badge(workspace) {
+                    let pullRequest = GitHubDirect.shared.merges.contains(target)
+                        ? Home.PullRequest(number: badge.number, url: badge.url, tone: .merged) : badge
                     let route = PullRequestRoute(
                         host: target.host, owner: target.owner, repo: target.repo, number: target.number,
                         url: PullRequestLink.https(pullRequest.url)
@@ -477,56 +478,30 @@ struct WorkspaceScreen: View {
         return agents.first { $0.id == agent }?.name ?? (agent.isEmpty ? String(localized: "Agent") : agent.capitalized)
     }
 
-    /// Asks the workspace's chat for a short name, then renames the
-    /// workspace to it. The prompt and its answer stay in that chat, where
-    /// it waits its turn behind anything the agent is doing; the phone
-    /// reads the answer from the transcript, as no agent can rename a
-    /// workspace Sheprd keeps for Herdr 2.
+    private func namingActivity(_ item: ChatItem) -> Date {
+        guard let started = item.chat.summary?.turnStartedMs else { return item.lastAnswer ?? .distantPast }
+        return max(item.lastAnswer ?? .distantPast, Date(timeIntervalSince1970: Double(started) / 1000))
+    }
+
+    /// The computer runs a separate session, even while this chat is busy.
     private func askName(of item: ChatItem, current: String) {
-        let prompt = WorkspaceNaming.prompt(current: current)
-        let (device, pane, agent) = (key.device, item.chat.pane, agentName(item))
-        askedAgent = agent
+        guard askedAgent == nil, pendingName == nil else { return }
+        askedAgent = agentName(item)
         Task {
             defer { askedAgent = nil }
-            // Only this prompt's answer counts: an earlier identical prompt
-            // that failed would otherwise answer a retry still queued.
-            let before = try? await model.fleet.call(device) { client, token in
-                try await client.chat(pane, bearer: token)
-            }
-            let after = before?.transcript.entries.last?.id
             do {
-                let refused = try await model.fleet.call(device) { client, token in
-                    try await client.command(.prompt(text: prompt), pane: pane, bearer: token)
-                }
-                if let refused {
-                    renameProblem = refused
+                let title = try await model.fleet.suggestTitle(item.key)
+                let machine = model.fleet.machines.first { $0.id == key.device }
+                guard let workspace = machine?.home?.workspaces.first(where: { $0.id == key.workspace }),
+                      workspace.label == current, workspace.chats.contains(where: { $0.pane == item.chat.pane }) else { return }
+                guard let name = WorkspaceNaming.name(from: title) else {
+                    renameProblem = String(localized: "\(agentName(item)) did not suggest a name.")
                     return
                 }
+                rename(to: name, from: current)
             } catch {
                 renameProblem = error.localizedDescription
-                return
             }
-            // Long enough for a busy agent to finish first, bounded so the
-            // title does not spin forever; a dropped link is tried again.
-            let deadline = ContinuousClock.now + .seconds(180)
-            while ContinuousClock.now < deadline {
-                try? await Task.sleep(for: .seconds(2))
-                guard let snapshot = try? await model.fleet.call(device, { client, token in
-                    try await client.chat(pane, bearer: token)
-                }) else { continue }
-                switch WorkspaceNaming.answer(to: prompt, in: snapshot.transcript, after: after) {
-                case let .name(name)?:
-                    askedAgent = nil
-                    rename(to: name, from: current)
-                    return
-                case .noName?:
-                    renameProblem = String(localized: "\(agent) did not suggest a name.")
-                    return
-                case nil:
-                    continue
-                }
-            }
-            renameProblem = String(localized: "\(agent) did not answer in time.")
         }
     }
 

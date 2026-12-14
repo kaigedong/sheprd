@@ -122,11 +122,20 @@ fn qa_menu_shows_only_with_its_feature_flag() {
             .map(|menu| menu.name.to_string())
             .collect()
     };
-    let mut expected = vec!["Sheprd", "File", "Edit", "View", "Terminal"];
-    if IN_WINDOW {
-        expected.extend(["Workspace", "Tab", "Pane", "Agent", "Tools"]);
-    }
-    expected.extend(["Window", "Help"]);
+    let mut expected = vec![
+        "Sheprd",
+        "File",
+        "Edit",
+        "View",
+        "Terminal",
+        "Workspace",
+        "Tab",
+        "Pane",
+        "Agent",
+        "Tools",
+        "Window",
+        "Help",
+    ];
     assert_eq!(names(&config), expected);
     config.features.qa_menu = true;
     expected.push("QA");
@@ -340,22 +349,18 @@ fn view_menu_carries_the_font_size_full_screen_and_zen_commands() {
             _ => None,
         })
         .collect();
-    let mut expected = vec![
+    let expected = [
         ("Increase Font Size", Command::IncreaseFontSize),
         ("Decrease Font Size", Command::DecreaseFontSize),
         ("Reset Font Size", Command::ResetFontSize),
         ("Devices Overview", Command::DevicesOverview),
         ("Toggle Full Screen", Command::ToggleFullScreen),
         ("Toggle Zen Mode", Command::ToggleZenMode),
+        ("Themes", Command::Themes),
+        ("Toggle Mod Panel", Command::ToggleModPanel),
+        ("Focus Next Region", Command::FocusNextRegion),
+        ("Focus Previous Region", Command::FocusPreviousRegion),
     ];
-    if IN_WINDOW {
-        expected.extend([
-            ("Themes", Command::Themes),
-            ("Toggle Mod Panel", Command::ToggleModPanel),
-            ("Focus Next Region", Command::FocusNextRegion),
-            ("Focus Previous Region", Command::FocusPreviousRegion),
-        ]);
-    }
     assert_eq!(actions.len(), expected.len());
     for ((name, action), (label, command)) in actions.iter().zip(expected) {
         assert_eq!(*name, label);
@@ -480,5 +485,4 @@ mod host_menus;
 mod pseudo_locales;
 mod slow_animations;
 
-#[cfg(any(target_os = "linux", windows))]
 mod catalog;

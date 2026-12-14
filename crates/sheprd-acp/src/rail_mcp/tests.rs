@@ -1,6 +1,6 @@
 #![allow(clippy::expect_used)]
 
-use super::*;
+use crate::rail_mcp::*;
 use serde_json::json;
 
 #[test]
@@ -170,4 +170,48 @@ fn a_component_that_fails_is_explained_to_the_agent() {
     );
     assert!(shown("a", "return sheprd.mod { view = function() end }").is_err());
     assert!(shown("not an id", show::EXAMPLE).is_err());
+}
+
+#[test]
+fn merge_request_offers_only_a_native_confirmation_for_the_exact_pr() {
+    use sheprd_chat_protocol::{RailAction, RailComponent};
+
+    let mut handler = RailHandler {
+        address: PathBuf::new(),
+    };
+    let tool = handler
+        .tools()
+        .into_iter()
+        .find(|t| t.name == "request_pull_request_merge")
+        .expect("merge tool");
+    assert_eq!(tool.input_schema["required"], json!(["url"]));
+    assert_eq!(tool.input_schema["additionalProperties"], false);
+    let url = "https://github.com/one/repo/pull/7";
+    let panel = merge::merge_panel(url).expect("canonical URL");
+    panel.validate().expect("valid panel");
+    assert_eq!(panel.title, "one/repo#7");
+    assert_eq!(merge::merge_panel(url), Some(panel.clone()));
+    assert_ne!(
+        panel.id,
+        merge::merge_panel("https://github.com/two/repo/pull/7")
+            .expect("other repo")
+            .id
+    );
+    let [RailComponent::Actions { buttons }] = panel.body.as_slice() else {
+        panic!("one action row")
+    };
+    assert_eq!(buttons.len(), 1);
+    assert_eq!(
+        buttons[0].action,
+        RailAction::MergePullRequest { url: url.into() }
+    );
+    for invalid in [
+        "",
+        "https://example.org/o/r/pull/7",
+        "https://github.com/o/r/pull/0",
+        "https://github.com/o/r/pull/7/files",
+        "https://github.com/o/r/issues/7",
+    ] {
+        assert!(merge::merge_panel(invalid).is_none(), "{invalid}");
+    }
 }

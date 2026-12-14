@@ -1,6 +1,6 @@
 use sheprd_chat_protocol::{MAX_PULL_REQUESTS, PullRequest, PullRequestAction};
 
-use super::*;
+use crate::session::tests::*;
 
 fn pull_request_changes(receiver: &Receiver<ServerMessage>) -> Vec<PullRequest> {
     drain(receiver)
@@ -416,4 +416,66 @@ fn reads_leave_room_for_pull_requests_worked_on() {
     );
     push_call(&mut harness, "push");
     assert_eq!(harness.transcript().pull_requests.last().unwrap().number, 7);
+}
+
+#[test]
+fn merge_request_lists_the_target_for_phones_without_claiming_a_merge() {
+    let mut harness = ready();
+    let receiver = harness.subscribe(1, false, None);
+    drain(&receiver);
+    let offer = |url: &str| Command::UpsertRailPanel {
+        panel: serde_json::from_value(json!({
+            "id": "merge", "title": "Merge",
+            "body": [{"type": "actions", "buttons": [
+                {"label": "Merge", "action": {"kind": "merge_pull_request", "url": url}}
+            ]}]
+        }))
+        .unwrap(),
+    };
+    harness.command(1, offer("https://example.org/o/r/pull/7"));
+    assert_eq!(
+        harness.session.handled.back().unwrap().1,
+        Some(Rejection::InvalidRailPanel)
+    );
+    assert!(harness.transcript().pull_requests.is_empty());
+    harness.command(1, offer("https://github.com/o/r/pull/7"));
+    harness.command(1, offer("https://github.com/O/R/pull/7"));
+    let changes = pull_request_changes(&receiver);
+    assert_eq!(changes, [PullRequest::new("o/r", 7, vec![]).unwrap()]);
+    assert_eq!(harness.transcript().pull_requests, changes);
+    assert_eq!(harness.transcript().rail_panels.len(), 1);
+}
+
+#[test]
+fn merge_request_rejects_overflow_without_partially_listing_targets() {
+    let mut harness = ready();
+    for number in 1..MAX_PULL_REQUESTS {
+        harness.command(
+            0,
+            Command::AddPullRequest {
+                url: format!("https://github.com/o/r/pull/{number}"),
+            },
+        );
+    }
+    let button = |number| {
+        json!({
+            "label": "Merge",
+            "action": {"kind": "merge_pull_request", "url": format!("https://github.com/o/r/pull/{number}")}
+        })
+    };
+    let panel = serde_json::from_value(json!({
+        "id": "merge", "title": "Merge",
+        "body": [{"type": "actions", "buttons": [button(301), button(302)]}]
+    }))
+    .unwrap();
+    harness.command(0, Command::UpsertRailPanel { panel });
+    assert_eq!(
+        harness.session.handled.back().unwrap().1,
+        Some(Rejection::TooManyPullRequests)
+    );
+    assert_eq!(
+        harness.transcript().pull_requests.len(),
+        MAX_PULL_REQUESTS - 1
+    );
+    assert!(harness.transcript().rail_panels.is_empty());
 }

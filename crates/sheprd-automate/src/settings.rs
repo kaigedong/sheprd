@@ -45,6 +45,9 @@ pub struct Settings {
     pub herdr_core: Option<std::path::PathBuf>,
     /// The `gh` binary used for GitHub PR/issue queries; found on `PATH` when `None`.
     pub gh: Option<std::path::PathBuf>,
+    /// The `sheprd` binary `pr_land` asks for Greptile reviews through; found
+    /// beside this program or on `PATH` when `None`.
+    pub sheprd: Option<std::path::PathBuf>,
     /// Which Herdr runs the agents; see `Drive::new` for the default.
     pub terminals: Option<Terminals>,
 }
@@ -58,6 +61,7 @@ struct File {
     herdr: Option<std::path::PathBuf>,
     herdr_core: Option<std::path::PathBuf>,
     gh: Option<std::path::PathBuf>,
+    sheprd: Option<std::path::PathBuf>,
     terminals: Option<Terminals>,
 }
 
@@ -90,6 +94,7 @@ impl Settings {
             herdr: file.herdr,
             herdr_core: file.herdr_core,
             gh: file.gh,
+            sheprd: file.sheprd,
             terminals: file.terminals,
         })
     }

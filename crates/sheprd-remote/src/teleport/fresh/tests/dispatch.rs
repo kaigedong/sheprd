@@ -33,7 +33,7 @@ impl Home {
         let script = format!(
             "#!/bin/sh\nprintf '%s\\n' \"$*\" >> {}\necho '{}'\n",
             shell_quote(&log.display().to_string()),
-            r#"{"result":{"workspace":{"workspace_id":"w7"},"tab":{"tab_id":"w7:1"},"root_pane":{"pane_id":"w7-1","terminal_id":null},"worktree":{"path":"/x/lane"}}}"#,
+            r#"{"result":{"workspace":{"workspace_id":"w7"},"tab":{"tab_id":"w7:1"},"root_pane":{"pane_id":"w7-1","terminal_id":"t7"},"worktree":{"path":"/x/lane"}}}"#,
         );
         fs::write(bin.join("herdr"), script).unwrap();
         fs::set_permissions(bin.join("herdr"), fs::Permissions::from_mode(0o755)).unwrap();
@@ -90,7 +90,10 @@ fn herdr_1_names_a_worktree_left_unnamed() {
         &AtomicBool::new(false),
     )
     .unwrap();
-    assert_eq!(created, ("/x/lane".to_owned(), "w7".to_owned()));
+    assert_eq!(created.worktree.path, "/x/lane");
+    assert_eq!(created.workspace.workspace_id, "w7");
+    assert_eq!(created.root_pane.pane_id, "w7-1");
+    assert_eq!(created.root_pane.terminal_id.as_deref(), Some("t7"));
     // No `--branch`: the daemon picks the name, as it always did.
     assert_eq!(
         home.calls(),

@@ -14,8 +14,7 @@ impl SheprdWindow {
     pub(in crate::menu) fn checkout_preview(&self) -> String {
         let repo = self
             .menu
-            .target
-            .as_ref()
+            .worktree_target()
             .and_then(|target| target.worktree.as_ref())
             .map(|worktree| worktree.label.as_str());
         let root = self
@@ -29,8 +28,7 @@ impl SheprdWindow {
             && !branch.is_empty()
             && let Some(tree) = self
                 .menu
-                .target
-                .as_ref()
+                .worktree_target()
                 .and_then(|target| target.worktree.as_ref())
             && let Ok(folder) =
                 sheprd_client::herdr::worktree::folder(std::path::Path::new(&tree.key), branch)
@@ -129,9 +127,7 @@ impl SheprdWindow {
             ),
             WorkspaceAction::NewWorktree => (
                 fl!("workspace-dialog-new-worktree-title"),
-                if destination == crate::dispatch::Destination::Here
-                    && self.worktree_prompt(cx).is_some()
-                {
+                if self.worktree_prompt(cx).is_some() {
                     fl!("worktree-prompt-create").into()
                 } else {
                     create_label(destination)
@@ -229,11 +225,14 @@ impl SheprdWindow {
                 .min_h_0()
                 .child(self.render_new_worktree_form(destination, creating, cx)),
             WorkspaceAction::DeleteWorktree => body
-                .children(deletion.and_then(|deletion| deletion.merged).map(|number| {
-                    div()
-                        .debug_selector(|| "dialog-merged-pr".into())
-                        .child(fl!("workspace-dialog-merged", number = number))
-                }))
+                .children(deletion.and_then(|deletion| deletion.merged.as_ref()).map(
+                    |suggestion| {
+                        let number = suggestion.candidate.number;
+                        div()
+                            .debug_selector(|| "dialog-merged-pr".into())
+                            .child(fl!("workspace-dialog-merged", number = number))
+                    },
+                ))
                 .child(if force {
                     fl!("workspace-dialog-force-removes")
                 } else {

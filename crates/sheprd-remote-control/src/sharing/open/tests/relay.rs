@@ -77,6 +77,7 @@ fn history(count: u64) -> Transcript {
         agent: "Codex".into(),
         // A live share follows one session.
         session: Some(SessionInfo {
+            restored_entries: Default::default(),
             can_steer: false,
             id: "session-share-open".into(),
             cwd: None,

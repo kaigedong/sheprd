@@ -404,8 +404,8 @@ fn spawn_macos_stream(
     shared: Arc<SharedState>,
     cx: &mut App,
 ) {
-    use super::agent::wire;
     use gpui::AsyncApp;
+    use sheprd_machine_protocol as wire;
     use std::{os::unix::net::UnixStream, sync::mpsc};
 
     let guest = super::guest_os(&name);
@@ -459,7 +459,7 @@ fn run_reader(
     shared: Arc<SharedState>,
     wake: std::sync::mpsc::SyncSender<()>,
 ) {
-    use super::agent::{self, wire};
+    use sheprd_machine_protocol as wire;
     use std::io::{ErrorKind, Read as _, Write as _};
 
     let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
@@ -483,8 +483,8 @@ fn run_reader(
             set_status(&shared, StreamStatus::Unsupported, &wake);
             return;
         }
-        Err(agent::Error::Refused {
-            refusal: agent::Refusal::Invalid,
+        Err(wire::Error::Refused {
+            refusal: wire::Refusal::Invalid,
             ..
         }) => {
             set_status(&shared, StreamStatus::Unsupported, &wake);

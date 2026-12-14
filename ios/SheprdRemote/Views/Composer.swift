@@ -30,6 +30,10 @@ struct Composer: View {
     var credit: ChatCreditFeed?
     @Binding var problem: String?
     var history: (() -> Void)?
+    var openSession: (() -> Void)?
+    @AppStorage("composerPaletteTab") private var tab = ComposerChoice.Tab.commands
+    @State private var browsing = false
+    @State private var selected: ComposerPalette.Action?
     private var draft: String {
         get { reviewDraft.text }
         nonmutating set { reviewDraft.text = newValue }
@@ -187,7 +191,10 @@ struct Composer: View {
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
             contextPanel
-            if !completions.isEmpty { completionList }
+            if focused, !composing, !readOnly, !dictation.active, let query = ComposerChoice.slashQuery(draft) {
+                SlashResults(choices: choices, query: query, busy: transcript.status == .working,
+                             browse: { tab = $0; browse() }, pick: pick)
+            }
             // The field itself takes a pasted picture, so the strip shows
             // only what is attached.
             if !pictures.isEmpty { pictureStrip }
@@ -318,18 +325,63 @@ struct Composer: View {
 
     // MARK: Parts
 
+    private var choices: [ComposerChoice] {
+        ComposerChoice.choices(commands: transcript.commands, shortcuts: model.shortcuts.offered,
+                               session: destination == .chat && openSession != nil,
+                               model: transcript.options.contains { $0.category == .model })
+    }
+
+    private func browse() {
+        focused = false
+        browsing = true
+    }
+
     private var attachMenu: some View {
-        AttachMenu(
-            clipboardHasImage: clipboardHasImage,
-            full: pictures.count >= 4,
-            shortcuts: model.shortcuts.offered,
-            readOnly: readOnly,
-            paste: pastePhotos,
-            choose: { choosingPhotos = true },
-            take: { takingPhoto = true },
-            context: contextScope == nil ? nil : { show(.list($0)) },
-            use: use
-        )
+        Button(action: browse) {
+            Image(systemName: "plus").font(.title2)
+                .frame(width: Tokens.Size.tapTargetIOS, height: Tokens.Size.tapTargetIOS)
+        }
+        .buttonStyle(.plain).disabled(readOnly)
+        .accessibilityLabel("Add photos, context, commands, shortcuts or skills")
+        .sheet(isPresented: $browsing, onDismiss: applySelection) {
+            ComposerPalette(agent: transcript.agent, choices: choices, full: pictures.count >= 4,
+                            paste: clipboardHasImage, context: contextScope != nil,
+                            busy: transcript.status == .working, tab: $tab) {
+                selected = $0
+                browsing = false
+            }
+        }
+    }
+
+    // Present a picker only after UIKit has dismissed the sheet.
+    private func applySelection() {
+        defer { selected = nil }
+        guard let selected, !readOnly else { return }
+        switch selected {
+        case .photos: choosingPhotos = true
+        case .camera: takingPhoto = true
+        case .paste: pastePhotos()
+        case .context(let kind): show(.list(kind))
+        case .pick(let row): pick(row)
+        }
+    }
+
+    private func pick(_ row: ComposerChoice) {
+        guard choices.contains(row) else { return }
+        guard let text = row.applying(to: draft, agent: transcript.agent,
+                                      hasAttachments: !pictures.isEmpty || !contexts.isEmpty) else {
+            problem = "Send or clear your draft and attachments before using \(row.title)."
+            return
+        }
+        if let shortcut = row.shortcut { model.shortcuts.recordUse(shortcut.id) }
+        draft = text
+        if row.opensSession {
+            focused = false
+            openSession?()
+        } else {
+            insertion = draft.utf16.count
+            focused = true
+        }
     }
 
     @ViewBuilder
@@ -416,38 +468,6 @@ struct Composer: View {
             }
             .padding(.top, 6).padding(.horizontal, 2)
         }
-    }
-
-    private var completions: [SlashCommand] {
-        guard draft.hasPrefix("/"), !draft.contains(where: \.isWhitespace) else { return [] }
-        let typed = draft.dropFirst().lowercased()
-        return Array(transcript.commands.filter { typed.isEmpty || $0.name.lowercased().hasPrefix(typed) }.prefix(6))
-    }
-
-    private var completionList: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            ForEach(completions, id: \.name) { command in
-                Button {
-                    draft = "/\(command.name) "
-                } label: {
-                    VStack(alignment: .leading, spacing: 2) {
-                        HStack(spacing: 6) {
-                            Text("/\(command.name)").font(.subheadline.monospaced().weight(.semibold))
-                            if let hint = command.hint { Text(hint).font(.caption).foregroundStyle(.tertiary) }
-                        }
-                        if !command.description.isEmpty {
-                            Text(command.description).font(.caption).foregroundStyle(.secondary).lineLimit(2)
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 14).padding(.vertical, 8)
-                    .contentShape(.rect)
-                }
-                .buttonStyle(.plain)
-            }
-        }
-        .padding(.vertical, 4)
-        .glassEffect(.regular, in: .rect(cornerRadius: 18))
     }
 
     // MARK: Actions
@@ -587,20 +607,6 @@ struct Composer: View {
     /// in the field, iOS may ask before letting the app read them.
     private func pastePhotos() {
         for image in (UIPasteboard.general.images ?? []).prefix(4 - pictures.count) { add(image) }
-    }
-
-    /// Sends the shortcut at once when nothing is drafted; otherwise adds
-    /// it to the draft, so pictures and typed words go with it. Records the
-    /// use so most-used shortcuts stay first.
-    private func use(_ shortcut: TextShortcut) {
-        model.shortcuts.recordUse(shortcut.id)
-        if draft.isEmpty && pictures.isEmpty && contexts.isEmpty {
-            draft = shortcut.text
-            sendPrompt()
-        } else {
-            draft = draft.isEmpty || draft.hasSuffix(" ") || draft.hasSuffix("\n") ? draft + shortcut.text : draft + " " + shortcut.text
-            focused = true
-        }
     }
 
     /// Sends one of the agent's suggested next messages as the send button
@@ -894,55 +900,5 @@ struct CameraPicker: UIViewControllerRepresentable {
             done(nil)
             picker.dismiss(animated: true)
         }
-    }
-}
-
-/// The composer's attach menu: pictures, and the text shortcuts. A
-/// `StableMenu`, so the composer redrawing as the agent streams leaves an
-/// open menu where it was scrolled.
-private struct AttachMenu: View {
-    let clipboardHasImage: Bool
-    let full: Bool
-    let shortcuts: [TextShortcut]
-    let readOnly: Bool
-    let paste: () -> Void
-    let choose: () -> Void
-    let take: () -> Void
-    let context: ((DraftContext.Kind) -> Void)?
-    let use: (TextShortcut) -> Void
-
-    var body: some View {
-        StableMenu(
-            systemImage: "plus",
-            accessibilityLabel: context == nil ? "Add a picture or shortcut" : "Add a picture, context or shortcut",
-            look: .inline(side: 44),
-            isDisabled: readOnly,
-            entries: entries
-        )
-    }
-
-    private var entries: [MenuEntry] {
-        var pictures: [MenuEntry] = []
-        if clipboardHasImage { pictures.append(.button("Paste Photo", systemImage: "doc.on.clipboard", isDisabled: full, perform: paste)) }
-        pictures.append(.button("Photo Library", systemImage: "photo.on.rectangle", isDisabled: full, perform: choose))
-        if UIImagePickerController.isSourceTypeAvailable(.camera) {
-            pictures.append(.button("Take Photo", systemImage: "camera", isDisabled: full, perform: take))
-        }
-        var entries: [MenuEntry] = [.section(nil, pictures)]
-        if let context {
-            entries.append(.section("Add context", [
-                .button("Files", systemImage: "folder") { context(.file) },
-                .button("Chat", systemImage: "bubble.left") { context(.chat) },
-                .button("Pull request", systemImage: "number") { context(.pr) },
-                .button("Terminal output", systemImage: "terminal") { context(.terminal) },
-            ]))
-        }
-        if !shortcuts.isEmpty {
-            let use = self.use
-            entries.append(.section("Shortcuts", shortcuts.map { shortcut in
-                .button(shortcut.label, systemImage: shortcut.pinned ? "pin" : "text.bubble") { use(shortcut) }
-            }))
-        }
-        return entries
     }
 }

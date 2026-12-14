@@ -95,15 +95,9 @@ impl ChatLayout for Timeline {
             .children(parts.chips)
             .child(parts.draft.px(px(14.)).pt(px(12.)).pb(px(8.)))
             .child(
-                super::composer_foot(
-                    parts.attach,
-                    parts.shortcuts,
-                    parts.settings,
-                    parts.usage,
-                    parts.send,
-                )
-                .px(px(10.))
-                .pb(px(10.)),
+                super::composer_foot(parts.attach, parts.settings, parts.usage, parts.send)
+                    .px(px(10.))
+                    .pb(px(10.)),
             )
     }
 }

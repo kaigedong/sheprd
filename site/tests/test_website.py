@@ -134,9 +134,17 @@ class WebsiteTests(unittest.TestCase):
             with self.subTest(file=name):
                 self.assertIn(f"/{name}\n  Content-Type: text/plain; charset=utf-8", headers)
 
-    def test_page_carries_attribution_and_no_mockup_chrome(self):
+    def test_homepage_footer_contains_only_resource_links(self):
         html = (WEBSITE / "index.html").read_text()
-        self.assertIn("It is not made, endorsed or supported by the", html)
+        footer = re.search(r"<footer\b[^>]*>(.*?)</footer>", html, re.S)
+        self.assertIsNotNone(footer)
+        text = " ".join(re.sub(r"<[^>]+>", "", footer.group(1)).split())
+        self.assertEqual(text, "Read the guides · Release notes · Source code · Apache 2.0")
+        self.assertNotIn("herdr", footer.group(1).lower())
+        self.assertIn('href="https://github.com/sheprd-labs/sheprd/blob/main/LICENSE">Apache 2.0</a>', footer.group(1))
+
+    def test_page_has_no_mockup_chrome(self):
+        html = (WEBSITE / "index.html").read_text()
         for leftover in ("concept-ribbon", "Back to gallery", "../", "(future)"):
             with self.subTest(leftover=leftover):
                 self.assertNotIn(leftover, html)
@@ -164,6 +172,13 @@ class WebsiteTests(unittest.TestCase):
         self.assertIn('id="stars-n"', nav)
         self.assertIn("stargazers_count", (WEBSITE / "assets/site.js").read_text())
 
+    def test_homepage_describes_backend_choice_and_dates_source_figures(self):
+        html = (WEBSITE / "index.html").read_text()
+        features = (WEBSITE / "assets/features.js").read_text()
+        self.assertRegex(html, r'github\.com/sheprd-labs/sheprd/tree/[0-9a-f]{40}">\w+ \d+, \d{4}</a>[^<]*Rust crates')
+        self.assertIn('href="/docs/terminals/"', html)
+        self.assertIn("tmux", features)
+
     def test_masthead_links_to_discord_with_its_icon(self):
         for page in ("index.html", "testflight/index.html"):
             with self.subTest(page=page):
@@ -177,12 +192,20 @@ class WebsiteTests(unittest.TestCase):
                 self.assertIsNotNone(link)
                 self.assertIn('<svg class="mark"', link.group(0))
 
-    def test_ios_app_links_to_the_public_testflight(self):
+    def test_mobile_install_routes_prefer_testflight_and_keep_app_store(self):
         html = (WEBSITE / "index.html").read_text()
-        self.assertGreaterEqual(html.count('href="/testflight/"'), 3)
+        for section in ("hero-install", "ch4", "p-phone"):
+            with self.subTest(section=section):
+                content = html.split(f'id="{section}"', 1)[1].split("</section>", 1)[0]
+                self.assertLess(content.index('href="/testflight/"'), content.index('href="/ios/"'))
+                self.assertIn('href="/ios/">App Store</a> version gets updates later', content)
+                self.assertIn('href="/android/"', content)
+        self.assertIn("Google Play closed beta", html)
+        self.assertNotIn("native app in TestFlight beta", html)
         self.assertNotIn("No public link", html)
         self.assertNotIn("no public link", html)
         page = (WEBSITE / "testflight/index.html").read_text()
+        self.assertIn('href="/ios/">App Store</a>', page)
         self.assertEqual(page.count('href="https://testflight.apple.com/join/6nZes3NY"'), 1)
 
     def test_the_testflight_invite_lives_only_on_its_page(self):
@@ -232,10 +255,18 @@ class WebsiteTests(unittest.TestCase):
 
     def test_social_image_url_is_versioned_the_same_everywhere(self):
         html = (WEBSITE / "index.html").read_text()
-        urls = re.findall(r'(?:property="og:image"|name="twitter:image") content="([^"]*)"', html)
+        social_image = re.compile(r'(?:property="og:image"|name="twitter:image") content="([^"]*)"')
+        urls = social_image.findall(html)
         self.assertEqual(len(urls), 2)
         self.assertEqual(urls[0], urls[1], "bump ?v= on both tags")
         self.assertRegex(urls[0], r"\?v=\d+$")
+        image = urlsplit(urls[0]).path
+        for page in [*WEBSITE.glob("*/index.html"), ROOT / "website/tools/docs-theme/page.html"]:
+            if page.parent == WEBSITE / "docs":
+                continue  # Generated from the template at deploy time.
+            for link in social_image.findall(page.read_text()):
+                if urlsplit(link).path == image:
+                    self.assertEqual(link, urls[0], f"stale social card in {page}")
 
     def test_herdrui_notice_announces_the_rename_when_shared(self):
         worker = ROOT / "website/herdrui"
@@ -275,11 +306,11 @@ class WebsiteTests(unittest.TestCase):
                 self.assertGreater((WEBSITE / large).stat().st_size, (WEBSITE / small).stat().st_size)
         self.assertIn('querySelectorAll("a.zoom")', (WEBSITE / "assets/site.js").read_text())
 
-    def test_hero_platform_bar_links_to_the_ios_share_page(self):
+    def test_hero_platform_bar_links_to_testflight_without_javascript(self):
         html = (WEBSITE / "index.html").read_text()
         bar = re.search(r'<div class="ins-os"[^>]*>(.*?)</div>', html, re.S)
         self.assertIsNotNone(bar)
-        self.assertRegex(bar.group(1), r'<a href="/ios/"[^>]*>iOS</a>')
+        self.assertRegex(bar.group(1), r'<a href="/testflight/"[^>]*>iOS</a>')
 
 
 if __name__ == "__main__":

@@ -2,7 +2,7 @@
 //! review service, each keyed by the chat's pull requests, with a bounded
 //! TTL and error backoff.
 
-use super::InsightsKey;
+use crate::reviews::InsightsKey;
 use sheprd_review::{Capabilities, ChatInsights, ReviewsConfig, ServiceConfig};
 use std::{
     collections::{HashMap, HashSet},
@@ -28,6 +28,9 @@ pub(crate) struct ServiceState {
     pub(crate) config: ServiceConfig,
     pub(super) entries: HashMap<InsightsKey, CachedEntry>,
     pub(super) in_flight: HashSet<InsightsKey>,
+    // Refresh while polling discards the pending response and schedules a
+    // fresh read, without launching concurrent requests on repeated clicks.
+    refresh_pending: HashSet<InsightsKey>,
     pub(super) triggering: HashSet<InsightsKey>,
     pub(super) failed_at: HashMap<InsightsKey, Instant>,
     pub(super) signed_in: Option<bool>,
@@ -45,6 +48,7 @@ impl ServiceState {
             config,
             entries: HashMap::new(),
             in_flight: HashSet::new(),
+            refresh_pending: HashSet::new(),
             triggering: HashSet::new(),
             failed_at: HashMap::new(),
             signed_in: None,
@@ -70,6 +74,13 @@ impl ServiceState {
     }
 
     pub(crate) fn get(&self, key: &InsightsKey) -> Option<&ChatInsights> {
+        if !self.is_signed_in()
+            || self.read_failed(key)
+            || self.in_flight.contains(key)
+            || self.needs_fetch(key, Instant::now())
+        {
+            return None;
+        }
         self.entries.get(key).map(|entry| &entry.insights)
     }
 
@@ -103,6 +114,12 @@ impl ServiceState {
         result: sheprd_review::Result<(ChatInsights, Capabilities)>,
     ) -> bool {
         self.in_flight.remove(&key);
+        if self.refresh_pending.remove(&key) {
+            return true;
+        }
+        if result.is_err() {
+            self.entries.remove(&key);
+        }
         match result {
             Ok((insights, capabilities)) => {
                 self.failed_at.remove(&key);
@@ -118,7 +135,7 @@ impl ServiceState {
             // Another sign-in replaced this one meanwhile: check it again.
             Err(sheprd_review::Error::CredentialChanged) => {
                 self.signed_in = None;
-                false
+                true
             }
             Err(sheprd_review::Error::InsufficientScope) => {
                 self.failed_at.insert(key, Instant::now());
@@ -134,7 +151,7 @@ impl ServiceState {
                     "Review service insights fetch failed"
                 );
                 self.failed_at.insert(key, Instant::now());
-                false
+                true
             }
         }
     }
@@ -161,6 +178,9 @@ impl ServiceState {
 
     /// Forgets `key` so the next poll fetches it again.
     pub(super) fn forget(&mut self, key: &InsightsKey) {
+        if self.in_flight.contains(key) {
+            self.refresh_pending.insert(key.clone());
+        }
         self.entries.remove(key);
         self.failed_at.remove(key);
     }

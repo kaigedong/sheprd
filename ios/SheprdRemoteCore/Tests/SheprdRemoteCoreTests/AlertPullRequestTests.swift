@@ -12,6 +12,16 @@ import Testing
         return try JSONDecoder().decode(SealedAlert.self, from: JSONSerialization.data(withJSONObject: json))
     }
 
+    @Test func readyAlertOpensOnlyAValidPullRequestAndOffersNoChatActions() throws {
+        let ready = try Self.finished(pr: "https://github.com/o/r/pull/7", kind: "pr_ready")
+        #expect(ready.kind == .prReady)
+        #expect(ready.pullRequest?.number == 7)
+        #expect(ready.presentation.actions.isEmpty)
+        #expect(ready.presentation.category == nil)
+        let invalid = try Self.finished(pr: "https://github.com/o/r/issues/7", kind: "pr_ready")
+        #expect(invalid.pullRequest == nil)
+    }
+
     @Test func aGitHubPullRequestPageIsRead() throws {
         let pull = try #require(AlertPullRequest("https://github.com/sheprd-labs/sheprd/pull/1642"))
         #expect(pull.host == "github.com")

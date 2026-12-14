@@ -184,6 +184,7 @@ impl SheprdWindow {
             RailSection::Shared,
             Heading {
                 badge_color: rgb(theme.muted),
+                action: None,
                 below_header: None,
                 full,
                 step: None,

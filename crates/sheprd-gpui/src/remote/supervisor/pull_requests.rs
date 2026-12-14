@@ -184,6 +184,8 @@ impl SheprdWindow {
         absent.sort_by(|left, right| left.workspace_id.cmp(&right.workspace_id));
         let update = PullRequests {
             boot_id: boot,
+            recap_seen: crate::suggestions::Store::of(cx)
+                .and_then(crate::suggestions::Store::recap_seen),
             entries,
             unopened,
             uncommitted,

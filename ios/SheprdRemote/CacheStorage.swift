@@ -21,6 +21,11 @@ final class CacheStorage: Sendable {
     private let chatBytes: Int
     private let previewBytes: Int
     private let pending = Mutex(false)
+    private struct PendingChat: Sendable {
+        let id = UUID()
+        let snapshot: Cache.CachedChat
+    }
+    private let chats = Mutex<[URL: PendingChat]>([:])
     private let queue = DispatchQueue(label: "so.pen.herdr.remote.cache.media", qos: .utility)
 
     init(folder: URL, chatBytes: Int = 32 * 1024 * 1024, previewBytes: Int = 12 * 1024 * 1024) {
@@ -35,6 +40,34 @@ final class CacheStorage: Sendable {
         queue.async {
             save()
             self.scheduleTrim()
+        }
+    }
+
+    /// A quick reopen sees the newest cursor and transcript together even
+    /// while the disk queue is busy. Superseded writes skip encoding.
+    func pendingChat(at file: URL) -> Cache.CachedChat? {
+        chats.withLock { $0[file]?.snapshot }
+    }
+
+    func writeChat(_ snapshot: Cache.CachedChat, to file: URL) {
+        let entry = PendingChat(snapshot: snapshot)
+        let id = entry.id
+        chats.withLock { $0[file] = entry }
+        write {
+            guard let current = self.chats.withLock({ $0[file] }), current.id == id else { return }
+            Cache.store(current.snapshot, to: file)
+            let cleared = self.chats.withLock { chats in
+                guard let pending = chats[file] else { return true }
+                if pending.id == id { chats[file] = nil }
+                return false
+            }
+            if cleared { try? FileManager.default.removeItem(at: file) }
+        }
+    }
+
+    func forgetChats(in directory: URL) {
+        chats.withLock { chats in
+            chats = chats.filter { !$0.key.path.hasPrefix(directory.path + "/") }
         }
     }
 

@@ -132,9 +132,11 @@ pub(in crate::menu) fn open_dialog(
             view.open_workspace_menu("w3", Default::default(), window, cx);
             view.open_workspace_dialog(WorkspaceAction::NewWorktree, window, cx);
             if connected {
-                let source = view.menu.worktree.as_mut().unwrap();
-                source.install(origin(), items());
-                view.select_worktree_tab(tab, window, cx);
+                view.with_worktree(|view| {
+                    let source = view.menu.worktree.as_mut().unwrap();
+                    source.install(origin(), items());
+                    view.select_worktree_tab(tab, window, cx);
+                });
             }
         });
     });
@@ -162,5 +164,5 @@ fn click_name(cx: &mut VisualTestContext) {
 }
 
 fn tab(view: &Entity<SheprdWindow>, cx: &mut VisualTestContext) -> Tab {
-    cx.update(|_, cx| view.read(cx).menu.worktree.as_ref().unwrap().tab)
+    cx.update(|_, cx| view.read(cx).menu.worktree_source().unwrap().tab)
 }

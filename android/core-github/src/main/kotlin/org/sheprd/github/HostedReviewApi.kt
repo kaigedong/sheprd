@@ -117,7 +117,7 @@ class HostedReviewApi internal constructor(http: OkHttpClient) {
                         val result = root.obj("data").obj("result").obj("value")
                         when {
                             "errors" in root || result.str("id").isEmpty() -> ReviewOutcome.UNCERTAIN
-                            action is Merge && result.str("state") != "MERGED" -> ReviewOutcome.UNCERTAIN
+                            action is Merge && (result.str("id") != confirmed.id || result.str("state") != "MERGED") -> ReviewOutcome.UNCERTAIN
                             else -> ReviewOutcome.ACCEPTED
                         }
                     }

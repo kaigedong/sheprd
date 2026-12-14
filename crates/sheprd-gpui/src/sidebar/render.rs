@@ -126,10 +126,6 @@ impl SheprdWindow {
             && self.config.sidebar_layout.spaces != crate::config::SpaceLayout::default();
         let repository_gap = repository::gap(&self.config);
         let theme = &self.theme;
-        // The field is the heading, so it takes the heading's face.
-        self.sidebar_search.input.update(cx, |input, cx| {
-            input.set_appearance(font.clone(), theme.clone(), cx);
-        });
         // The Devices layout heads every device, even a lone one, and lists
         // its agents under it in place of its workspaces. Its own field
         // narrows that tree in place, so the sidebar's search, whose results

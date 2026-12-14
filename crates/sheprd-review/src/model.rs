@@ -240,6 +240,7 @@ impl ChatInsights {
         !self.reviews.is_empty()
             || !self.review_findings.is_empty()
             || !self.security_findings.is_empty()
+            || !self.resolved_findings.is_empty()
     }
 
     /// Highest confidence score among associated PR reviews, if any.
@@ -369,7 +370,7 @@ fn is_forbidden_char(ch: char) -> bool {
 /// Greptile opens each comment with an HTML severity badge
 /// (`<a href=""><img alt="P1" …></a> **Title**`): markup is dropped so the
 /// title reads as text.
-pub(crate) fn title_from_body(body: &str) -> String {
+pub fn title_from_body(body: &str) -> String {
     for line in body.lines() {
         let title = plain_title(line);
         if !title.is_empty() {
@@ -743,9 +744,23 @@ fn parse_single_finding(
     };
     let body = clean_multiline(body_raw, MAX_BODY);
 
-    let id = str_field(item, &["id", "commentId", "findingId"])
-        .map(|s| clean_line(s, 128))
-        .unwrap_or_else(|| format!("finding-{idx}"));
+    let id = ["id", "commentId", "findingId"]
+        .iter()
+        .find_map(|key| {
+            let value = item.get(key)?;
+            value
+                .as_str()
+                .map(|s| clean_line(s, 128))
+                .filter(|s| !s.is_empty())
+                .or_else(|| value.as_u64().map(|n| n.to_string()))
+        })
+        .unwrap_or_else(|| {
+            // Each response starts at index zero. Never alias unrelated rows across feeds.
+            use std::hash::{DefaultHasher, Hash, Hasher};
+            let mut hash = DefaultHasher::new();
+            (default_repo, default_pr, item).hash(&mut hash);
+            format!("finding-{}-{idx}", hash.finish())
+        });
 
     let is_security = force_security
         || item
@@ -772,16 +787,24 @@ fn parse_single_finding(
             Severity::Info
         });
 
-    let addressed = item
-        .get("addressed")
-        .and_then(Value::as_bool)
-        .unwrap_or(false)
-        || str_field(item, &["status", "state"]).is_some_and(|s| {
+    let addressed = [
+        "isResolved",
+        "resolved",
+        "is_resolved",
+        "addressed",
+        "isAddressed",
+        "is_addressed",
+    ]
+    .iter()
+    .find_map(|key| item.get(key).and_then(Value::as_bool))
+    .unwrap_or_else(|| {
+        str_field(item, &["status", "state"]).is_some_and(|s| {
             matches!(
-                s.to_ascii_lowercase().as_str(),
+                s.trim().to_ascii_lowercase().as_str(),
                 "addressed" | "resolved" | "fixed"
             )
-        });
+        })
+    });
     let status = if addressed {
         FindingStatus::Addressed
     } else {

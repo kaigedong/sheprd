@@ -19,6 +19,7 @@ internal suspend fun dialSession(
     activeOrigin: String?,
     relays: RelayManager,
     attempts: LinkAttempts,
+    traffic: org.sheprd.remote.net.TransferLog,
 ): Pair<RemoteClient, String> {
     val key = DeviceKey.load(computer)
     val direct = computer.sessionOrigins(activeOrigin).map { it to it }
@@ -28,7 +29,7 @@ internal suspend fun dialSession(
         update = { attempts.update(computer.device, it) },
         isFinal = { it is UnauthorizedDeviceException },
     ) { origin ->
-        val client = RemoteClient(origin, computer.fingerprint)
+        val client = RemoteClient(origin, computer.fingerprint, traffic)
         client to client.startSession(computer.device, key).token
     }
 }

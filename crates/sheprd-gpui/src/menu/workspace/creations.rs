@@ -359,10 +359,14 @@ impl SheprdWindow {
     /// Close a dialog whose creation went to the background, then follow
     /// every creation's answer.
     pub(crate) fn poll_creations(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if std::mem::take(&mut self.creations.dismiss)
-            && self.menu.page == Some(crate::menu::Page::Dialog(WorkspaceAction::NewWorktree))
-        {
-            self.dismiss_menu(window, cx);
+        if std::mem::take(&mut self.creations.dismiss) {
+            self.with_worktree(|this| {
+                if this.workspace_dialog_page()
+                    == Some(crate::menu::Page::Dialog(WorkspaceAction::NewWorktree))
+                {
+                    this.dismiss_menu(window, cx);
+                }
+            });
         }
         let keys: Vec<u64> = self.creations.items.iter().map(|item| item.key).collect();
         for key in keys {

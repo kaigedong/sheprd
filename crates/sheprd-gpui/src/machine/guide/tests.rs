@@ -71,52 +71,5 @@ fn non_macos_guests_skip_macos_permission_steps() {
     }
 }
 
-#[test]
-fn hello_permissions_accepts_legacy_macos_and_capability_agents() {
-    use sheprd_control_protocol::protocol::tabs::AgentCapabilities;
-
-    let legacy = agent::Hello {
-        version: 1,
-        width: 1920,
-        height: 1080,
-        scale: 2.0,
-        accessibility: true,
-        screen_recording: false,
-        capabilities: None,
-    };
-    assert_eq!(hello_permissions(&legacy), (true, false));
-
-    let capability_ready = agent::Hello {
-        version: 2,
-        width: 1280,
-        height: 800,
-        scale: 1.0,
-        accessibility: false,
-        screen_recording: false,
-        capabilities: Some(AgentCapabilities {
-            exec: true,
-            screenshot: true,
-            pointer: true,
-            keyboard: true,
-            text: true,
-            desktop_ready: true,
-        }),
-    };
-    assert_eq!(hello_permissions(&capability_ready), (true, true));
-
-    let capability_not_ready = agent::Hello {
-        capabilities: Some(AgentCapabilities {
-            exec: true,
-            screenshot: true,
-            pointer: true,
-            keyboard: true,
-            text: true,
-            desktop_ready: false,
-        }),
-        ..capability_ready
-    };
-    assert_eq!(hello_permissions(&capability_not_ready), (false, false));
-}
-
 mod forget;
 mod quiet;

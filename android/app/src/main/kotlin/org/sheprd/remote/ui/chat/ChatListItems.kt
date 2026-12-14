@@ -7,6 +7,7 @@ import org.sheprd.model.AgentMessage
 import org.sheprd.model.Author
 import org.sheprd.model.BubbleEffect
 import org.sheprd.model.ChatTurns
+import org.sheprd.model.ChatVideo
 import org.sheprd.model.ComponentFence
 import org.sheprd.model.Entry
 import org.sheprd.model.EntryKind
@@ -30,7 +31,8 @@ internal sealed class ChatListItem {
         override val contentType: String = "tools"
     }
 
-    data class MarkdownRow(val id: String, val block: MarkdownBlock, val point: ResponsePoint? = null) : ChatListItem() {
+    data class MarkdownRow(val id: String, val block: MarkdownBlock, val entry: Long, val point: ResponsePoint? = null) : ChatListItem() {
+        val video = ChatVideo.from(block)
         override val key: String = id
         override val contentType: String = when (block) {
             is MarkdownBlock.Paragraph -> "md_p"
@@ -118,7 +120,7 @@ internal fun flattenChatTurns(entries: List<Entry>, promptsOnly: Boolean): List<
                             when (part) {
                                 is AgentMessage.Part.Markdown -> {
                                     for ((blockIdx, block) in part.blocks.withIndex()) {
-                                        add(ChatListItem.MarkdownRow("b:${turn.id}:$entryIdx:$partIdx:$blockIdx", block, points[entry.id]))
+                                        add(ChatListItem.MarkdownRow("b:${turn.id}:$entryIdx:$partIdx:$blockIdx", block, entry.id, points[entry.id]))
                                     }
                                 }
                                 is AgentMessage.Part.Bubble -> {

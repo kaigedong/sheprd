@@ -85,8 +85,7 @@ pub(crate) struct Sealed {
     /// in place of the first, silently. Older daemons leave it out.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) event: Option<String>,
-    /// Where the chat is, `workspace · title`, which the phone shows
-    /// under the title. Older daemons put it in `body` instead.
+    /// Optional context below the headline, such as the repository and PR number.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub(crate) subtitle: String,
     /// The GitHub pull request a finished turn created or pushed to,

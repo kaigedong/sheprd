@@ -4,6 +4,7 @@
 
 local SHEPRD = "provider:sheprd"
 local meta_row = use "sheprd-meta-row"
+local agent_card = use "sheprd-agent-card"
 
 local function is_random_slug(s: string?): boolean
 	if type(s) ~= "string" or s == "" then return false end
@@ -95,23 +96,19 @@ return mod {
 					is_quiet = true
 				end
 
-				local card = ui.column {
-					gap = "none",
-					shrink = false,
-					cursor = "pointer",
+				local card = agent_card {
+					look = "tile",
+					stack = "none",
+					grow = false,
+					selected = ws.focused == true,
+					unread = (primary_agent and primary_agent.unread == true) or false,
+					status = ws.agent_status,
+					theme = theme,
 					msg = { focus_workspace = ws.id, endpoint = ws.endpoint },
 					to = SHEPRD,
-					style = {
-						padding = { x = 10, y = 8 },
-						radius = 10,
-						border = "all",
-						border_color = if ws.focused then theme.accent else theme.active,
-						background = if ws.focused then theme.active else theme.surface,
-					},
 					ui.row {
 						align = "center",
 						gap = "small",
-						ui.row { width = 7, height = 7, shrink = false, style = { radius = 4, background = st_col } },
 						if id_tag then ui.text { id_tag, size = "small", weight = "bold", style = { color = ws.pr_color or theme.accent } } else false,
 						ui.text { pname or "", size = "small", tone = "muted", weight = "semibold", truncate = true },
 						ui.spacer(),

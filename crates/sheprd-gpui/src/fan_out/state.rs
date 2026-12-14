@@ -868,14 +868,6 @@ pub(super) fn agent_status(snapshot: Option<&ClientShellSnapshot>, workspace_id:
         )
 }
 
-/// Branch names are seeded from the clock, as new worktree names are.
-pub(super) fn seed() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|elapsed| elapsed.as_micros().min(u128::from(u64::MAX)) as u64)
-        .unwrap_or(0)
-}
-
 mod resume;
 
 #[cfg(test)]

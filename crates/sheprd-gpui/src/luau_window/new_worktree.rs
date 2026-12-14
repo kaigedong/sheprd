@@ -1,5 +1,4 @@
-//! The new worktree dialog `mods/new_worktree` draws: whether the layout
-//! mounts it, and what it sends `provider:sheprd` as the user edits.
+//! The new worktree window `mods/new_worktree` draws: how it closes, and what it sends `provider:sheprd` as the user edits.
 //!
 //! The mod sends `{ new_worktree = what, ... }`: `name`, `branch` and
 //! `prompt` with the text as `value`; `host` with its `id`; `sandbox` and
@@ -8,14 +7,56 @@
 //! `base_list`, `submit` and `cancel` alone.
 
 use crate::embed::{Action, NewWorktreeEdit};
-use moonframe::Data;
+use gpui::{Context, IntoElement, Render, Subscription, Window, WindowId, div};
+use moonframe::{Data, HostView, Messenger, ViewInit};
 
-/// The mod's name, which a layout mounts with `ui.mount "new_worktree"`.
 const MOD: &str = "new_worktree";
 
-/// A saved layout may predate the dialog, or a saved dialog may predate
-/// the listing region. Keep the classic dialog usable in either case.
-/// Read the overrides before the event loop.
+/// Moonframe keeps a hosted view by mod and id across window lifetimes.
+/// Rebind on reopen, and identify the session so a delayed native close
+/// cannot discard a newer draft.
+pub(super) struct Lifecycle {
+    messenger: Messenger,
+    session: Data,
+    watching: Option<(WindowId, Subscription)>,
+}
+
+impl Lifecycle {
+    pub(super) fn new(init: &ViewInit) -> Self {
+        Self {
+            messenger: init.messenger(),
+            session: init.props().clone(),
+            watching: None,
+        }
+    }
+}
+
+impl HostView for Lifecycle {
+    fn set_props(&mut self, props: &Data, _: &mut Context<Self>) {
+        self.session = props.clone();
+        self.watching = None;
+    }
+}
+
+impl Render for Lifecycle {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let id = window.window_handle().window_id();
+        if self.watching.as_ref().is_none_or(|(seen, _)| *seen != id) {
+            let sender = self.messenger.clone();
+            let session = self.session.clone();
+            let subscription = cx.on_window_closed(move |_, closed| {
+                if closed == id {
+                    sender.send(Data::map([("closed", session.clone())]));
+                }
+            });
+            self.watching = Some((id, subscription));
+        }
+        div()
+    }
+}
+
+/// A saved layout that still mounts this mod would draw its window contents
+/// twice. Keep the classic fallback for those layouts and pre-window mods.
 pub(super) fn layout_draws() -> bool {
     let Ok(root) = sheprd_client::local_path::config_root() else {
         return true;
@@ -23,11 +64,12 @@ pub(super) fn layout_draws() -> bool {
     let app = root.join(sheprd_client::local_path::CONFIG_DIR_NAME);
     let layout = std::fs::read_to_string(app.join("main.luau"));
     let dialog = std::fs::read_to_string(app.join("mods").join(MOD).join("main.luau"));
-    layout.ok().as_deref().is_none_or(mounts) && dialog.ok().as_deref().is_none_or(mounts_listing)
+    !layout.ok().as_deref().is_some_and(mounts) && dialog.ok().as_deref().is_none_or(window_mod)
 }
 
-fn mounts_listing(dialog: &str) -> bool {
-    without_comments(dialog).contains("worktree_listing")
+fn window_mod(dialog: &str) -> bool {
+    let code = without_comments(dialog);
+    code.contains("worktree_listing") && code.contains("worktree_window")
 }
 
 /// Whether `layout`'s code mounts the dialog's mod: `ui.mount` with its
@@ -108,10 +150,10 @@ pub(super) fn action(message: &Data) -> Option<Action> {
 
 #[cfg(test)]
 mod tests {
-    use crate::luau_window::new_worktree::{mounts, mounts_listing};
+    use crate::luau_window::new_worktree::{mounts, window_mod};
 
     #[test]
-    fn a_layout_copy_without_the_mod_keeps_the_windows_form() {
+    fn the_stock_window_is_not_mounted_in_the_main_layout() {
         assert!(mounts("ui.mount \"new_worktree\""));
         assert!(mounts("ui.mount 'new_worktree',"));
         assert!(mounts("ui.mount(\"new_worktree\")"));
@@ -126,11 +168,12 @@ mod tests {
             "local name = \"new_worktree\" -- ui.mount used elsewhere"
         ));
         assert!(mounts("local s = \"--\"; ui.mount \"new_worktree\""));
-        // The stock layout mounts it.
         let stock = include_str!("../../moonframe/app/main.luau");
-        assert!(mounts(stock));
-        assert!(!mounts_listing("return mod {} -- worktree_listing"));
-        assert!(mounts_listing(include_str!(
+        assert!(!mounts(stock));
+        assert!(!window_mod(
+            "return mod { worktree_listing } -- worktree_window"
+        ));
+        assert!(window_mod(include_str!(
             "../../moonframe/app/mods/new_worktree/main.luau"
         )));
     }

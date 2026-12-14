@@ -17,6 +17,69 @@ use crate::{
 use gpui::{prelude::*, *};
 
 impl OrchestratorView {
+    pub(super) fn poll_pr_actions(&mut self, cx: &mut Context<Self>) -> bool {
+        if !self.pr.poll() {
+            return false;
+        }
+        if self.pr.take_settled() {
+            if let Some(outcome) = self.pr.outcome()
+                && let Some(shared) = cx.try_global::<crate::pull_request::Shared>()
+                && let Ok(mut store) = shared.0.try_borrow_mut()
+            {
+                for url in &outcome.merged_urls {
+                    store.mark_merged(url);
+                }
+            }
+            self.refresh();
+        }
+        self.fetch_avatars(cx);
+        true
+    }
+
+    /// Both Git Actions and the PR list can merge. Overlay the same result
+    /// when another window finishes a write or a worker replaces a snapshot.
+    pub(super) fn apply_confirmed_merges(&mut self, read: bool, cx: &App) -> bool {
+        let Some(shared) = cx.try_global::<crate::pull_request::Shared>() else {
+            return false;
+        };
+        let Ok(store) = shared.0.try_borrow() else {
+            return false;
+        };
+        if store.merge_revision() == 0 || (!read && self.merge_revision == store.merge_revision()) {
+            return false;
+        }
+        self.merge_revision = store.merge_revision();
+        let mut changed = false;
+        for repo in &mut self.repos {
+            let snapshot = &mut repo.snapshot;
+            if let Some(lookup) = &mut snapshot.pull_request
+                && let Ok(Some(pr)) = lookup.result.as_ref()
+                && pr.state != State::Merged
+                && store.confirmed_merged(&pr.url)
+            {
+                let mut merged = pr.clone();
+                merged.state = State::Merged;
+                merged.is_in_merge_queue = false;
+                lookup.result = std::sync::Arc::new(Ok(Some(merged)));
+                changed = true;
+            }
+            for index in 0..snapshot.items.len() {
+                let item = &snapshot.items[index];
+                if item.state != "merged"
+                    && item.github_pull_request().is_some()
+                    && item
+                        .url
+                        .as_deref()
+                        .is_some_and(|url| store.confirmed_merged(url))
+                {
+                    std::sync::Arc::make_mut(&mut snapshot.items)[index].state = "merged".into();
+                    changed = true;
+                }
+            }
+        }
+        changed
+    }
+
     /// The token that reads the followed pull request's repository.
     fn pr_token(&self) -> Option<crate::github::ServerToken> {
         let tokens = self.request()?.token.as_ref()?;

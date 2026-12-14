@@ -62,12 +62,37 @@ impl Default for BellConfig {
     }
 }
 
-/// How loud this app plays agent notification sounds. Herdr's `[ui.sound]`
-/// has no volume and plays at the file's own level, so this is the GUI's
-/// `[sound]` alone and leaves the daemon config untouched.
+// The desktop's sound choices, in Settings order.
+macro_rules! sound_themes {
+    ($($theme:ident => $name:literal),+ $(,)?) => {
+        #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+        pub enum SoundTheme {
+            $(#[serde(rename = $name)] $theme,)+
+        }
+
+        impl SoundTheme {
+            pub const ALL: &[Self] = &[$(Self::$theme,)+];
+
+            pub fn as_str(self) -> &'static str {
+                match self { $(Self::$theme => $name,)+ }
+            }
+        }
+    };
+}
+
+sound_themes! {
+    Classic => "classic",
+    Orc => "orc",
+    Duck => "duck",
+    Arcade => "arcade",
+}
+
+/// Sheprd's local preferences leave Herdr's shared sound settings untouched.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
 #[serde(default, deny_unknown_fields)]
 pub struct SoundConfig {
+    pub enabled: bool,
+    pub theme: SoundTheme,
     /// Percent of the sound file's own loudness, inclusive 0..=100.
     #[serde(deserialize_with = "sound_volume")]
     pub volume: u8,
@@ -76,12 +101,21 @@ pub struct SoundConfig {
 impl SoundConfig {
     /// The loudest volume; a percentage above it is refused.
     pub const MAX_VOLUME: u8 = 100;
+
+    /// Automatic chat cues share the mute switch with agent notifications.
+    pub(crate) fn cue_volume(self) -> u8 {
+        if self.enabled { self.volume } else { 0 }
+    }
 }
 
 impl Default for SoundConfig {
     fn default() -> Self {
         // The bundled sounds are mastered loud; full level startles.
-        Self { volume: 50 }
+        Self {
+            enabled: true,
+            theme: SoundTheme::Classic,
+            volume: 50,
+        }
     }
 }
 

@@ -294,15 +294,3 @@ enum DispatchTarget: Encodable, Sendable {
         }
     }
 }
-
-enum BranchProposal {
-    static func generate(at date: Date = Date()) -> String {
-        let seed = UInt64(max(date.timeIntervalSince1970, 0) * 1_000_000)
-        let adjectives = ["brave", "calm", "clear", "green", "lucky", "quiet", "rapid", "silver"]
-        let nouns = ["river", "cloud", "field", "forest", "harbor", "meadow", "stone", "valley"]
-        let adj = adjectives[Int(seed % UInt64(adjectives.count))]
-        let noun = nouns[Int(seed / UInt64(adjectives.count) % UInt64(nouns.count))]
-        let suffix = String(seed & 0xffff, radix: 16)
-        return "worktree/\(adj)-\(noun)-\(String(repeating: "0", count: max(0, 4 - suffix.count)))\(suffix)"
-    }
-}

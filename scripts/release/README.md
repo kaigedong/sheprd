@@ -666,7 +666,7 @@ inputs change (the GUI tests always on main; the macOS builds on pull requests
 only), and the workflow audit, and permits skipped platform jobs only for
 confirmed non-code edits. Pull requests run macOS's default-features leg only;
 main runs both. Draft pull requests run nothing until marked ready for review. It also requires the
-Python-only **Website and docs** job whenever the website, a Markdown file, or
+**Website and docs** job (Python and Chromium) whenever the website, a Markdown file, or
 code changed, so a website-only pull request runs that job and no native one,
 and the **Source and script checks** job whenever code, a script, a workflow or
 a skill helper changed. A script no native job runs or crate test reads, or a

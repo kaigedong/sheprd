@@ -10,6 +10,9 @@ pub const MAX_PULL_REQUESTS: usize = 128;
 #[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
 pub struct PullRequests {
     pub boot_id: String,
+    /// Desktop return already reviewed, in Unix seconds, for the phone's PR recap.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recap_seen: Option<u64>,
     pub entries: Vec<WorkspacePullRequest>,
     /// Workspaces whose commits no pull request carries yet. An older app
     /// sends none.

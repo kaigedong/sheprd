@@ -29,6 +29,7 @@ import androidx.compose.material.icons.rounded.ChatBubbleOutline
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.InstallMobile
 import androidx.compose.material.icons.rounded.Share
@@ -313,6 +314,7 @@ internal fun LibrarySheetBody(actions: LibraryActions, preview: ImageBitmap?) {
             when {
                 item.kind == LibraryKind.LINK -> LibraryButton("Open", Icons.AutoMirrored.Rounded.OpenInNew, actions, Modifier.weight(1f), onClick = actions::openLink)
                 item.purged -> Unit
+                item.isVideo -> LibraryButton("Play", Icons.Rounded.PlayArrow, actions, Modifier.weight(1f), onClick = actions::openFile)
                 actions.installs -> LibraryButton("Install", Icons.Rounded.InstallMobile, actions, Modifier.weight(1f), onClick = actions::install)
                 else -> LibraryButton("Open", Icons.AutoMirrored.Rounded.OpenInNew, actions, Modifier.weight(1f), onClick = actions::openFile)
             }

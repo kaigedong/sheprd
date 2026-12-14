@@ -8,7 +8,8 @@ use sheprd_traces::{
     Store,
     credit::{
         Ledger, MAX_ROWS,
-        estimate::{Estimate, Factor},
+        chat::{countdown, pace_rate},
+        estimate::{Estimate, Factor, PaceWindow},
         learn, path,
     },
 };
@@ -72,6 +73,32 @@ fn factors_text(estimate: &Estimate) {
             println!("  last hour: {hour:.1}% (${:.2})", fit.last_hour_dollars);
         } else {
             println!("  last hour: ${:.2}", fit.last_hour_dollars);
+        }
+        if let Some(pace) = fit.pace {
+            let window = match pace.window {
+                PaceWindow::Weekly => "weekly",
+                PaceWindow::Monthly => "monthly",
+                PaceWindow::Daily => "daily",
+                PaceWindow::Session => "5h",
+            };
+            let resets_in = countdown(pace.resets_in_s);
+            if pace.used >= 100. {
+                println!("  pace: {window} credit spent (resets in {resets_in})");
+            } else if let Some(out) = pace
+                .runs_out_s
+                .map(countdown)
+                .filter(|out| out != &resets_in)
+            {
+                println!(
+                    "  pace: {} {window} (runs out in {out}, resets in {resets_in})",
+                    pace_rate(pace.ratio)
+                );
+            } else {
+                println!(
+                    "  pace: {} {window} (lasts until reset in {resets_in})",
+                    pace_rate(pace.ratio)
+                );
+            }
         }
         let reference = fit
             .models

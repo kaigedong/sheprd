@@ -1,40 +1,40 @@
 import Foundation
 import Observation
 
-struct InstallTarget: Codable, Equatable {
-    static let tempo = "so.pen.tempo"
-    static let sheprd = "so.pen.herdr.remote"
-
+struct InstallTarget: Codable, Equatable, Sendable {
     let bundle: String
     let version: String
     let build: String?
+    private let optedIn: Bool
 
-    init(page: String, version: String, filename: String) {
-        // The relay's manifest query identifies the package. Only our two OTA
-        // recipes publish a known filename contract for the build number.
-        let ids = URLComponents(string: page)?.queryItems?.filter { $0.name == "b" } ?? []
-        bundle = ids.count == 1 ? ids.first?.value ?? "" : ""
+    init(bundle: String, version: String, build: String?, optedIn: Bool) {
+        self.bundle = bundle
         self.version = version
-        let prefix: String
-        switch bundle {
-        case Self.tempo: prefix = "Tempo-"
-        case Self.sheprd: prefix = "Sheprd-"
-        default: build = nil; return
-        }
-        let number = String(filename.dropFirst(prefix.count).dropLast(4))
-        build = filename.hasPrefix(prefix) && filename.hasSuffix(".ipa") && Self.valid(number) ? number : nil
+        self.build = build.flatMap { Self.validBuild($0) ? $0 : nil }
+        self.optedIn = optedIn
     }
 
-    var canVerifyTempo: Bool { bundle == Self.tempo && build != nil }
+    // The original client predates the plist marker and has its own reply host.
+    var legacy: Bool { bundle == "so.pen.tempo" && !optedIn }
+    var isSelf: Bool { bundle == Bundle.main.bundleIdentifier }
+    var canOpen: Bool {
+        guard !isSelf, optedIn || legacy, let build, Self.validBuild(build), Self.validVersion(version),
+              bundle.utf8.count <= 155,
+              bundle.wholeMatch(of: /[A-Za-z][A-Za-z0-9-]*(?:\.[A-Za-z0-9-]+)+/) != nil
+        else { return false }
+        return true
+    }
 
-    fileprivate static func valid(_ number: String) -> Bool {
-        let parts = number.split(separator: ".", omittingEmptySubsequences: false)
-        return number.utf8.count <= 32 && (1...3).contains(parts.count)
-            && parts.allSatisfy { !$0.isEmpty && $0.utf8.allSatisfy { (48...57).contains($0) } }
+    static func validVersion(_ value: String) -> Bool {
+        value.utf8.count <= 32 && value.wholeMatch(of: /[0-9]+(?:\.[0-9]+){0,2}/) != nil
+    }
+
+    static func validBuild(_ value: String) -> Bool {
+        value.utf8.count <= 32 && value.wholeMatch(of: /[0-9]+(?:\.[0-9]+){0,2}(?:(?:d|a|b|fc)[0-9]+)?/) != nil
     }
 
     enum Status: Equatable {
-        case ready, requested, checking, verified
+        case ready, requested, failed, checking, expired, openFailed, verified
         case different(version: String, build: String)
     }
 
@@ -43,29 +43,38 @@ struct InstallTarget: Codable, Equatable {
     }
 }
 
-/// The last local request survives an app switch or a cold launch. No file
-/// links, computer identities or relay credentials are stored or passed on.
+/// Keep only the latest check across app switches. Never persist the share URL or relay secret.
 @MainActor
 @Observable
 final class InstallVerification {
+    private enum Phase: Codable {
+        case requested, failed, openFailed
+        case checking(UUID)
+        case reply(version: String, build: String)
+    }
+
     private struct Request: Codable {
         let target: InstallTarget
         let date: Date
-        var requested = false
-        var nonce: UUID?
-        var version: String?
-        var build: String?
+        let phase: Phase
     }
 
+    // A callback may relaunch Sheprd without the original installer sheet.
+    struct ResumedCheck: Identifiable {
+        let id: UUID
+        let bundle: String
+        let version: String
+        let build: String
+        let matches: Bool
+    }
+
+    var resumedCheck: ResumedCheck?
+    private let processStart = Date()
     private let defaults: UserDefaults
-    private static let key = "recentAppInstall"
+    private static let key = "recentAppInstall.v1"
     private var request: Request? {
         didSet {
-            if let request, let data = try? JSONEncoder().encode(request) {
-                defaults.set(data, forKey: Self.key)
-            } else {
-                defaults.removeObject(forKey: Self.key)
-            }
+            defaults.set(try? request.map { try JSONEncoder().encode($0) }, forKey: Self.key)
         }
     }
 
@@ -76,49 +85,68 @@ final class InstallVerification {
         }
     }
 
+    var deadlines: [Date] {
+        guard let request else { return [] }
+        return [request.date.addingTimeInterval(300), request.date.addingTimeInterval(3600)]
+    }
+
     func status(for target: InstallTarget, now: Date = Date()) -> InstallTarget.Status {
-        if target.bundle == Bundle.main.bundleIdentifier, target.build != nil,
-           let info = Bundle.main.infoDictionary,
-           let version = info["CFBundleShortVersionString"] as? String,
-           let build = info["CFBundleVersion"] as? String,
-           target.compare(version: version, build: build) == .verified { return .verified }
-        guard let request, request.target == target, (0..<3600).contains(now.timeIntervalSince(request.date)) else {
-            return .ready
+        let running = Bundle.main
+        let recent = request.flatMap {
+            $0.target == target && (0..<3600).contains(now.timeIntervalSince($0.date)) ? $0 : nil
         }
-        if let version = request.version, let build = request.build {
-            return target.compare(version: version, build: build)
+        if target.bundle == running.bundleIdentifier, target.build != nil,
+           let version = running.infoDictionary?["CFBundleShortVersionString"] as? String,
+           let build = running.infoDictionary?["CFBundleVersion"] as? String {
+            let match = target.compare(version: version, build: build)
+            if match == .verified { return match }
+            if let recent, case .requested = recent.phase, recent.date < processStart { return match }
         }
-        if request.nonce != nil, now.timeIntervalSince(request.date) < 300 { return .checking }
-        return request.requested ? .requested : .ready
+        guard let recent else { return .ready }
+        switch recent.phase {
+        case .requested: return .requested
+        case .failed: return .failed
+        case .openFailed: return .openFailed
+        case .checking: return now.timeIntervalSince(recent.date) < 300 ? .checking : .expired
+        case let .reply(version, build): return target.compare(version: version, build: build)
+        }
     }
 
-    func requested(_ target: InstallTarget) {
-        request = Request(target: target, date: Date(), requested: true)
+    func handoff(_ target: InstallTarget, opened: Bool, now: Date = Date()) {
+        request = Request(target: target, date: now, phase: opened ? .requested : .failed)
     }
 
-    func openTempo(for target: InstallTarget, now: Date = Date()) -> URL? {
-        guard target.canVerifyTempo else { return nil }
+    func openApp(for target: InstallTarget, now: Date = Date()) -> URL? {
         let nonce = UUID()
-        let requested = request?.target == target && request?.requested == true
-        request = Request(target: target, date: now, requested: requested, nonce: nonce)
-        return URL(string: "so.pen.tempo://verify-install/\(nonce.uuidString)")
+        guard target.canOpen,
+              let url = URL(string: "\(target.bundle)://verify-install/\(nonce.uuidString)") else { return nil }
+        request = Request(target: target, date: now, phase: .checking(nonce))
+        return url
     }
 
     func failedToOpen(_ url: URL) {
-        guard let nonce = request?.nonce, nonce.uuidString == url.lastPathComponent else { return }
-        request?.nonce = nil
+        guard let request, case let .checking(nonce) = request.phase,
+              nonce.uuidString == url.lastPathComponent else { return }
+        self.request = Request(target: request.target, date: request.date, phase: .openFailed)
     }
 
     func receive(_ url: URL, now: Date = Date()) {
-        guard var current = request, let nonce = current.nonce,
-              (0..<300).contains(now.timeIntervalSince(current.date)) else { return }
-        let prefix = "sheprd://tempo-install/\(nonce.uuidString)/"
+        guard let current = request, case let .checking(nonce) = current.phase,
+              (0..<300).contains(now.timeIntervalSince(current.date)),
+              current.target.canOpen, url.absoluteString.utf8.count <= 320 else { return }
+        let prefix = current.target.legacy
+            ? "sheprd://tempo-install/\(nonce.uuidString)/"
+            : "sheprd://install-check/\(nonce.uuidString)/\(current.target.bundle)/"
         guard url.absoluteString.hasPrefix(prefix) else { return }
         let fields = url.absoluteString.dropFirst(prefix.count).split(separator: "/", omittingEmptySubsequences: false)
-        guard fields.count == 2, fields.allSatisfy({ InstallTarget.valid(String($0)) }) else { return }
-        current.nonce = nil
-        current.version = String(fields[0])
-        current.build = String(fields[1])
-        request = current
+        guard fields.count == 2 else { return }
+        let version = String(fields[0])
+        let build = String(fields[1])
+        guard InstallTarget.validVersion(version), InstallTarget.validBuild(build) else { return }
+        request = Request(target: current.target, date: now, phase: .reply(version: version, build: build))
+        if current.date < processStart {
+            resumedCheck = ResumedCheck(id: nonce, bundle: current.target.bundle, version: version, build: build,
+                                        matches: current.target.compare(version: version, build: build) == .verified)
+        }
     }
 }

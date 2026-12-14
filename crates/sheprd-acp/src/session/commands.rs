@@ -443,7 +443,7 @@ impl<R: FnMut(Update)> Session<R> {
     }
 
     /// Whether `text` runs one of the slash commands the agent offers.
-    fn runs_command(&self, text: &str) -> bool {
+    pub(super) fn runs_command(&self, text: &str) -> bool {
         let Some(rest) = text.trim_start().strip_prefix('/') else {
             return false;
         };
@@ -729,6 +729,7 @@ impl<R: FnMut(Update)> Session<R> {
         if !exists && self.transcript.rail_panels.len() >= sheprd_chat_protocol::MAX_RAIL_PANELS {
             return Err(Rejection::TooManyRailPanels);
         }
+        self.list_merge_targets(&panel)?;
         self.emit(Change::RailPanelUpsert {
             panel: Box::new(panel),
         });

@@ -3,7 +3,7 @@
 //! transcript, which may hold only a chat's latest part: each shows its
 //! thumbnail at once, and its full size once read off the UI thread.
 
-use super::{Frame, Show, Showing, Viewer};
+use crate::chat::view::viewer::{Frame, Show, Showing};
 use crate::{
     SheprdWindow,
     chat::visual::Drawn,
@@ -206,7 +206,7 @@ impl SheprdWindow {
     fn chat_gallery(&mut self, pane_id: &str) -> Option<&mut Gallery> {
         match &mut self.chats.pane_mut(pane_id)?.viewer.as_mut()?.showing {
             Showing::Shared(gallery) => Some(gallery),
-            Showing::Chat(_) => None,
+            Showing::Chat(_) | Showing::File(..) => None,
         }
     }
 
@@ -313,7 +313,11 @@ impl SheprdWindow {
         let shown: Vec<String> = self
             .chats
             .panes()
-            .filter(|chat| chat.viewer.as_ref().is_some_and(Viewer::is_shared))
+            .filter(|chat| {
+                chat.viewer
+                    .as_ref()
+                    .is_some_and(|viewer| matches!(viewer.showing, Showing::Shared(_)))
+            })
             .map(|chat| chat.target.pane_id.clone())
             .filter(|pane| Some(pane.as_str()) != pane_id)
             .collect();

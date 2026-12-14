@@ -39,6 +39,7 @@ The native app for Sheprd's remote control (`docs/ios-app-plan.md`).
   sidebar.
 - In **Settings → Relays**, choose **Browse public relays** and tap **Add** beside a relay your paired computer listens on. **Add by address** accepts a custom relay.
 - **Share This Session:** Choose **Relay** under **Share type** for a live link or snapshot. Saved HTTPS relays appear in Settings order, followed by any others the chat computer offers. If the computer doesn’t know a saved relay, **Add Relay** lets just that computer listen there until you remove it in Settings. Each link uses one relay, which determines snapshot support and expiry choices. Older computers need an update to honor the selection.
+- In **New Workspace → Chat**, tap the summary below the agent grid to choose the model, thinking level and mode the computer offers. **Auto-accept** lets tools run without asking. New workspaces follow the existing chat defaults until you edit them here. Changes save immediately for this agent on this computer, including when you cancel the form. Other chat launches keep their own defaults.
 - **New Workspace** remembers **Create in background** on this device (off by default). Turn it on to stay on the current screen while the workspace starts. Tap **Open** on the completion notice to visit it. Older computers keep the form open until creation finishes.
 - **Usage → Machines** shows CPU and memory history as heatmaps, lines or bars. Hardware advice uses daily peaks even when you change the chart range.
 - **Usage → Share on X** draws every design on your phone from the selected usage summary. Tap a thumbnail to copy, save or share it. On You, **Square** exports a PNG and **Replay** exports a six-second portrait MP4. **Copy Cover** copies the final Replay image. Once loaded, the summary stays available in memory if your computers disconnect. Refreshing it requires a connection.
@@ -221,9 +222,8 @@ and nothing goes through your phone.
    - `-renameWorkspace YES` opens a workspace's rename alert. It lists the
      local Herdr daemon's real workspaces, so pressing Rename changes one.
      `-renamePending NAME` shows a rename to NAME on its way, sending nothing.
-     `-askAgentName YES` asks the workspace's most recent agent chat for a
-     short name and renames the workspace to it, as the alert's Ask button
-     does; that prompts the chat's agent once.
+     `-askAgentName YES` uses the latest active chat’s agent in a fresh
+     session to name the workspace, as the alert’s Ask button does.
    - `-summarizeFirst YES` asks for the row summary of a workspace's first
      chat with a reply, as its row's swipe does. It runs Claude Code once
      on the computer, which costs a model call.
@@ -332,16 +332,6 @@ network. The relay must serve install links (`--install-links on`); the
 command prints why when none does, and the link's page, which also installs
 it from Safari, when one does. A link works for an hour after it is opened.
 
-**Install requested** means iOS opened the install link. Confirm in the
-system alert and follow the download on your Home Screen. The installer
-uses the bundle ID from the relay and the build from the generated
-`Sheprd-<build>.ipa` or `Tempo-<build>.ipa` filename. Keep those names intact.
-Reopen a Sheprd link to compare with this app's running build. For Tempo,
-tap **Open Tempo** and then **Verify in Sheprd**. A single-use, five-minute
-request matches the reply to the local check. **Installation verified**
-requires the same version and build. This is a convenience check, not
-cryptographic attestation. Check other apps manually.
-
 - **Interactive Mac session:** with no headless signing files present,
   `ios/tools/ota.sh` uses the Mac's login keychain and Xcode's signed-in
   account (no App Store Connect key or YubiKey).
@@ -365,6 +355,53 @@ install page in Safari, delete Sheprd (paired computers stay in Keychain),
 then install; subsequent OTA builds replace each other in place. A
 development build gets push alerts through the sandbox and needs Developer
 Mode on the phone; delete it and reinstall from TestFlight to go back.
+
+### Checking an installed IPA
+
+Share any signed IPA with `sheprd phone share path/to/App.ipa` and open its
+`sheprd://file/…` link in the paired chat. **Install requested** means iOS
+opened the link. Confirm in the system alert, then watch the Home Screen.
+iOS gives Sheprd no download progress, cancellation or completion signal.
+**Retry Install** requests a fresh link. Safari and Share Install Page still
+work without verification. Only share that page with trusted recipients.
+
+The daemon adds optional `ios` details to its existing install response.
+The app name, bundle ID, marketing version and build come from the main
+`Payload/*.app/Info.plist`, independent of the IPA filename. A small loose
+app icon PNG can accompany them (up to 96 KiB and 512 pixels square).
+Catalog-only icons and unreadable images use a generic tile. Older daemons
+supply the bundle ID through the relay page and omit the build. If either
+version field is missing, or the app doesn't participate, open it manually
+and compare its About screen. For a Sheprd update, reopen the original
+link after relaunch to compare with the running copy.
+
+#### Opting another app into verification
+
+1. Add the top-level **string** `SheprdInstallVerification` with value `1`
+   to Info.plist. Register the app's own bundle ID as a custom URL scheme
+   under `CFBundleURLTypes` → `CFBundleURLSchemes`. Use a dotted ASCII ID
+   starting with a letter, with only letters, digits and hyphens in each
+   component. Sheprd never launches a URL supplied in the plist.
+2. After the user taps **Open App**, accept only the exact URL
+   `org.example.Reader://verify-install/UUID` for your scheme. Parse a
+   single UUID, reject extra fields, paths, queries and fragments. No
+   expected version, relay credentials or return URL travel with it.
+3. Offer **Verify in Sheprd**. On approval read your running
+   `Bundle.main.bundleIdentifier`, `CFBundleShortVersionString` and
+   `CFBundleVersion`. Open the fixed callback
+   `sheprd://install-check/UUID/org.example.Reader/1.2/42` with the original
+   uppercase UUID and those three values. Use one to three dotted decimal
+   components (32 bytes maximum per version or build). A build may end in
+   `d`, `a`, `b` or `fc` followed by digits. Preserve case and leading zeros.
+
+Only the latest request survives relaunch. A new check or install request
+supersedes the previous one. The first well-formed reply with the expected
+UUID and bundle within five minutes consumes the check, even for a mismatch.
+Reopen the link to see the result for up to an hour. Existing unmarked
+`so.pen.tempo` builds use their original `sheprd://tempo-install/UUID/version/build`
+reply exclusively. Custom schemes can be claimed by another app. A match
+reports the running app's claim, cannot authenticate its binary or signer,
+and cannot prove that a particular download completed.
 
 ## Speaking voices and dictation
 
@@ -672,6 +709,11 @@ the phone: Apple sees only "Sheprd", "New activity", and ciphertext.
      first.
    - **Finished turns:** Reply, whose text becomes the next prompt. Reply
      asks for Face ID or the passcode on a locked phone.
+   - **Ready to Merge** in Settings > Notifications is off by default.
+     Turn it on to hear when an open workspace pull request on a paired
+     computer becomes ready. A tap opens the pull request. Each computer
+     needs a version that supports these alerts and refreshes PR badges.
+     The setting syncs when the phone reaches each computer.
    - **Where they run:** an action runs in the app without opening it,
      and signs in with the device key.
 4. **Clears and badges.** An answer given elsewhere sends a background

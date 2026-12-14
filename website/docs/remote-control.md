@@ -114,15 +114,18 @@ A machine is reachable from the phone only at a local network, Tailscale, or `.l
 
 ## iPhone and iPad app
 
-> **TestFlight beta.** The native app for iPhone and iPad needs iOS 26 and is in beta. Builds can change or break between updates.
+The native app requires iOS or iPadOS 26 or later.
 
 The app shows which agent needs you, lets you answer it, read its chat, and open its terminal. It pairs with Sheprd on your computer; nothing runs on the phone itself. While the app is open on a chat or terminal, that agent's notifications only update the badge, without a banner or sound.
 
-1. Install Apple's TestFlight app from the App Store.
-2. Open [sheprd.org/testflight](https://sheprd.org/testflight/) on the device, tap **Join the TestFlight beta**, then **Accept** and **Install** in TestFlight.
-3. In Sheprd on your computer, turn on remote control and open pairing. Scan the QR code with the app, or keep the phone nearby to pair over Bluetooth.
+1. Install [Sheprd Assistant through the TestFlight beta](https://sheprd.org/testflight/). The [App Store](https://sheprd.org/ios/) version gets updates later.
+2. In Sheprd on your computer, turn on remote control and open pairing. Scan the QR code with the app, or keep the phone nearby to pair over Bluetooth.
 
 On macOS, pairing over Bluetooth needs Sheprd allowed in System Settings > Privacy & Security > Bluetooth. **Hold phone alerts while I'm here** in Settings > Remote control, on unless you turn it off, keeps a paired iPhone's alerts while it is near this computer over Bluetooth and you are using it, until you step away. The SSH and cloud machines this computer paired the phone with hold theirs too. Nearby pairing and Live Activities are experimental.
+
+## Android app
+
+Join the [Google Play closed beta](https://sheprd.org/android/) on an Android phone, foldable or tablet running Android 10 or later. [Pair your computer](#pairing-a-phone) to follow chats, use a terminal, review changes and answer agent requests.
 
 ## Command line
 

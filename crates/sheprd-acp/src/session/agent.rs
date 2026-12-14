@@ -388,6 +388,7 @@ impl<R: FnMut(Update)> Session<R> {
         let continued = self.continued(loaded);
         self.emit(Change::Session {
             session: Some(sheprd_chat_protocol::SessionInfo {
+                restored_entries: self.restored_entries(),
                 can_steer: self.can_steer,
                 continued,
                 cwd: Some(self.config.cwd.display().to_string()),

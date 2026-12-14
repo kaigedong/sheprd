@@ -19,7 +19,7 @@ final class GitHubDirect {
                 (Cache.shared.pullRequestLists(), Cache.shared.issueLists())
             }.value
             if let cachedPulls, case .unread = lists {
-                lists = .read(cachedPulls)
+                lists = .read(merges.applying(to: cachedPulls))
             }
             if let cachedIssues, case .unread = issueLists {
                 issueLists = .read(cachedIssues)
@@ -102,9 +102,28 @@ final class GitHubDirect {
 
     private var reader: PullRequestReader { GitHubReads.reader }
 
+    private(set) var merges = ConfirmedMerges()
+
+    func recordMerge(_ target: PullRequestTarget, login: String?, method: PullRequestMergeMethod) {
+        merges.record(target)
+        if let key = target.methodKey(login: login) {
+            UserDefaults.standard.set(method.rawValue, forKey: key)
+        }
+        guard let previous = lists.lists else { return }
+        let updated = merges.applying(to: previous)
+        if case .failed = lists { lists = .failed(last: updated) }
+        else { lists = .read(updated) }
+        Cache.shared.save(pullRequestLists: updated)
+    }
+
     /// The badge `workspace`'s row shows.
     func badge(for workspace: Home.Workspace) -> Home.PullRequest? {
-        badges.badge(for: workspace).pullRequest
+        guard var badge = badges.badge(for: workspace).pullRequest else { return nil }
+        guard !merges.isEmpty else { return badge }
+        var source = workspace
+        source.pullRequest = badge
+        if let target = PullRequestTarget.badge(source), merges.contains(target) { badge.tone = .merged }
+        return badge
     }
 
     /// The title a listed pull request had, for a screen opened from it.
@@ -154,6 +173,7 @@ final class GitHubDirect {
     /// with whatever token is left.
     func forgetDirectReads() {
         signOuts += 1
+        merges = ConfirmedMerges()
         let epoch = signOuts
         Task { try? await ReviewArchive.shared.clear(epoch: epoch) }
         badges = DirectBadges()
@@ -198,7 +218,8 @@ final class GitHubDirect {
         let read = await reader.pullRequestLists(source: source, states: states)
         guard mine == signOuts, !Task.isCancelled else { return }
         switch read {
-        case let .found(found):
+        case let .found(raw):
+            let found = merges.applying(to: raw)
             guard lists != .read(found) else { break }
             lists = .read(found)
             Cache.shared.save(pullRequestLists: found)

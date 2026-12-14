@@ -8,10 +8,11 @@ class ViewOwnersTests {
     @Test
     fun `a view watched by two screens closes only when the second leaves`() {
         val owners = ViewOwners<String>()
-        owners.acquire("term:p1")
-        owners.acquire("term:p1")
+        assertTrue(owners.acquire("term:p1"))
+        assertFalse(owners.acquire("term:p1"))
         assertFalse(owners.release("term:p1"))
         assertTrue(owners.release("term:p1"))
+        assertTrue(owners.acquire("term:p1"))
     }
 
     @Test

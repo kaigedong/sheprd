@@ -35,7 +35,7 @@ Because the daemons own the terminals, closing Sheprd leaves your sessions and a
 - **Browser tabs.** Web pages beside your terminals, with notes you send to the agent. See [Browser](browser.md).
 - **Usage and load.** Plan limits for AI services and CPU and memory per machine in the status bar. See [Usage](usage.md).
 - **Extend it.** Luau [mods](mods.md), scheduled [automations](automations.md), and a [command line](cli.md) agents can use to drive the app.
-- **From your phone.** [Remote control](remote-control.md) from a phone browser, and a native iPhone and iPad app in TestFlight beta.
+- **From your phone.** Use [remote control](remote-control.md) in a browser or pair the native app for iPhone, iPad or Android.
 
 Some features differ by platform. [Platforms](platforms.md) lists the differences.
 
@@ -46,7 +46,8 @@ Some features differ by platform. [Platforms](platforms.md) lists the difference
 | macOS | macOS 14.2 Sonoma or newer, Apple Silicon or Intel |
 | Linux | x86_64 or ARM64, glibc 2.39 or newer, a Vulkan driver for your GPU |
 | Windows | Windows 10 or 11, x86_64 or ARM64 |
-| iPhone and iPad | iOS 26, through the TestFlight beta |
+| iPhone and iPad | [TestFlight beta](https://sheprd.org/testflight/) for iOS or iPadOS 26 or later. The [App Store](https://sheprd.org/ios/) version gets updates later. |
+| Android | [Google Play closed beta](https://sheprd.org/android/), Android 10 or later |
 
 Herdr 1 is optional. Releases include herdr-core for local terminals. To use SSH hosts, Herdr must be installed on each host.
 

@@ -289,6 +289,19 @@ fn captioned_picture_shows_caption_and_supports_copy_and_download(cx: &mut TestA
     poll(&view, &program, cx);
     assert!(cx.debug_bounds("chat-viewer").is_some());
 
+    let external = cx.debug_bounds("chat-viewer-external").unwrap();
+    cx.simulate_click(external.center(), Modifiers::default());
+    wait_until(|| {
+        cx.run_until_parked();
+        cx.opened_url().is_some()
+    });
+    let copy = url::Url::parse(&cx.opened_url().unwrap())
+        .unwrap()
+        .to_file_path()
+        .unwrap();
+    assert_eq!(std::fs::read(copy).unwrap(), expected_bytes);
+    assert!(cx.debug_bounds("chat-viewer").is_some());
+
     // Viewer Copy button writes the image to the clipboard without closing.
     cx.update(|_, cx| cx.write_to_clipboard(gpui::ClipboardItem::new_string("cleared".into())));
     let copy_button = cx.debug_bounds("chat-viewer-copy").unwrap();

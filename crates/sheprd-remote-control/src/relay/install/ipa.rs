@@ -3,6 +3,7 @@
 //! directory, stored and deflated entries) and of property lists (binary
 //! and XML, string values at the top level) for that one file.
 
+use base64::{Engine as _, engine::general_purpose::STANDARD};
 use flate2::read::DeflateDecoder;
 use sheprd_relay::install::{App, Platform};
 use std::{
@@ -21,21 +22,50 @@ fn invalid(what: &'static str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, what)
 }
 
+/// Additional IPA details for the native installer. Kept out of relay URLs.
+#[derive(Debug, serde::Serialize)]
+pub(crate) struct IpaDetails {
+    bundle: String,
+    build: Option<String>,
+    verification: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    icon: Option<String>,
+}
+
 /// The app in the `.ipa` at `path`. Blocking.
-pub(crate) fn app(path: &Path) -> io::Result<App> {
+pub(crate) fn app(path: &Path) -> io::Result<(App, IpaDetails)> {
+    let mut file = File::open(path)?;
+    let mut root = Vec::new();
     let plist = read_zip_entry(
-        &mut File::open(path)?,
+        &mut file,
         MAX_PLIST,
-        is_info_plist,
+        |name| {
+            if !is_info_plist(name) {
+                return false;
+            }
+            root.extend_from_slice(&name[..name.len() - b"Info.plist".len()]);
+            true
+        },
         "no Payload/*.app/Info.plist: not an iOS app",
     )?;
     let field = |name: &str| string(&plist, name);
     let bundle = field("CFBundleIdentifier").ok_or_else(|| invalid("no CFBundleIdentifier"))?;
-    let version = field("CFBundleShortVersionString")
-        .or_else(|| field("CFBundleVersion"))
+    let short = field("CFBundleShortVersionString").filter(|s| !s.is_empty());
+    let build = field("CFBundleVersion").filter(|s| {
+        (1..=32).contains(&s.len())
+            && s.bytes()
+                .all(|c| c.is_ascii_alphanumeric() || b".-".contains(&c))
+    });
+    let version = short
+        .clone()
+        .or_else(|| build.clone())
         .ok_or_else(|| invalid("no version"))?;
-    let title = field("CFBundleDisplayName")
-        .or_else(|| field("CFBundleName"))
+    let title = [field("CFBundleDisplayName"), field("CFBundleName")]
+        .into_iter()
+        .flatten()
+        .find(|s| {
+            !s.trim().is_empty() && s.chars().count() <= 64 && !s.chars().any(char::is_control)
+        })
         .unwrap_or_else(|| bundle.clone());
     let app = App {
         bundle,
@@ -44,12 +74,44 @@ pub(crate) fn app(path: &Path) -> io::Result<App> {
         platform: Platform::Ios,
     };
     if app.is_valid() {
-        Ok(app)
+        // A fallback manifest version alone cannot establish both values.
+        let details = IpaDetails {
+            bundle: app.bundle.clone(),
+            build: short.and(build),
+            verification: field("SheprdInstallVerification").as_deref() == Some("1"),
+            icon: icon(&mut file, &root),
+        };
+        Ok((app, details))
     } else {
         Err(invalid(
             "the app's bundle id, version, or name cannot be installed",
         ))
     }
+}
+
+/// Common loose renditions from actool. Never unpack an asset catalog or
+/// follow a path supplied by the plist. Missing/oversize art is optional.
+fn icon(file: &mut File, root: &[u8]) -> Option<String> {
+    let png = read_zip_entry(
+        file,
+        96 * 1024,
+        |name| {
+            matches!(
+                name.strip_prefix(root),
+                Some(
+                    b"AppIcon60x60@2x.png"
+                        | b"AppIcon60x60@3x.png"
+                        | b"AppIcon76x76@2x~ipad.png"
+                        | b"Icon@2x.png"
+                        | b"Icon.png"
+                )
+            )
+        },
+        "no loose icon",
+    )
+    .ok()?;
+    png.starts_with(b"\x89PNG\r\n\x1a\n")
+        .then(|| STANDARD.encode(png))
 }
 
 fn u16_at(bytes: &[u8], at: usize) -> Option<usize> {
@@ -77,7 +139,7 @@ fn is_info_plist(name: &[u8]) -> bool {
 pub(super) fn read_zip_entry(
     file: &mut File,
     max_unpacked: u64,
-    matches: impl Fn(&[u8]) -> bool,
+    mut matches: impl FnMut(&[u8]) -> bool,
     missing: &'static str,
 ) -> io::Result<Vec<u8>> {
     let size = file.seek(SeekFrom::End(0))?;
@@ -170,8 +232,32 @@ pub(super) fn string(plist: &[u8], key: &str) -> Option<String> {
 /// decoded; enough for the strings Xcode writes.
 fn xml_string(plist: &[u8], key: &str) -> Option<String> {
     let text = std::str::from_utf8(plist).ok()?;
-    let start = text.find(&format!("<key>{key}</key>"))? + key.len() + 11;
-    let rest = text[start..].trim_start();
+    // A nested dictionary (for example a plug-in's settings) must never
+    // opt the enclosing app in. Walk only the tags written by plutil.
+    let wanted = format!("<key>{key}</key>");
+    let mut rest = text;
+    let mut depth = 0usize;
+    loop {
+        rest = &rest[rest.find('<')?..];
+        if let Some(comment) = rest.strip_prefix("<!--") {
+            rest = comment.split_once("-->")?.1;
+            continue;
+        }
+        if depth == 1
+            && let Some(after) = rest.strip_prefix(&wanted)
+        {
+            rest = after.trim_start();
+            break;
+        }
+        let (tag, after) = rest.split_once('>')?;
+        match tag {
+            "<dict" | "<array" => depth += 1,
+            "</dict" | "</array" => depth = depth.checked_sub(1)?,
+            _ if tag.starts_with("<![") => return None,
+            _ => {}
+        }
+        rest = after;
+    }
     let value = rest.strip_prefix("<string>")?;
     let value = &value[..value.find("</string>")?];
     Some(
@@ -215,7 +301,7 @@ mod binary {
             let at = self
                 .table
                 .checked_add(object.checked_mul(self.offset_size)?)?;
-            uint(self.bytes.get(at..at + self.offset_size)?)
+            uint(self.bytes.get(at..at.checked_add(self.offset_size)?)?)
         }
 
         /// An object's marker, and where its length or contents start:
@@ -235,8 +321,11 @@ mod binary {
             Some((marker >> 4, length, at + 2 + width))
         }
 
-        fn text(&self, object: usize) -> Option<String> {
+        fn text(&self, object: usize, limit: usize) -> Option<String> {
             let (kind, length, start) = self.sized(self.offset(object)?)?;
+            if length > limit {
+                return None;
+            }
             match kind {
                 // ASCII.
                 0x5 => {
@@ -297,9 +386,9 @@ mod binary {
         for index in 0..count {
             let key_ref = plist.reference(start + index * plist.ref_size)?;
             // A key that is not text is skipped; a broken reference ends it.
-            if plist.text(key_ref).as_deref() == Some(key) {
+            if plist.text(key_ref, key.len()).as_deref() == Some(key) {
                 let value_ref = plist.reference(start + (count + index) * plist.ref_size)?;
-                return plist.text(value_ref);
+                return plist.text(value_ref, 256);
             }
         }
         None

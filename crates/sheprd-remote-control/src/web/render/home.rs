@@ -40,11 +40,10 @@ impl Lists<'_> {
         self.pull_requests
             .filter(|snapshot| snapshot.boot_id == self.layout.boot)
             .and_then(|snapshot| {
-                snapshot.entries.iter().find(|entry| {
-                    entry.workspace_id == workspace.id
-                        && entry.cwd == workspace.cwd
-                        && Some(entry.branch.as_str()) == workspace.branch.as_deref()
-                })
+                snapshot
+                    .entries
+                    .iter()
+                    .find(|entry| workspace.matches_pull(entry))
             })
     }
 

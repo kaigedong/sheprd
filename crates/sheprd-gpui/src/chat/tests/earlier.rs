@@ -50,6 +50,7 @@ fn continued() -> ServerMessage {
         unreachable!("snapshot");
     };
     transcript.session = Some(SessionInfo {
+        restored_entries: Default::default(),
         can_steer: false,
         continued: Some(EntryId(5)),
         cwd: None,

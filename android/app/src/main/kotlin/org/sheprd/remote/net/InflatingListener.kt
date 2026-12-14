@@ -5,8 +5,13 @@ import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import okio.ByteString
+import okio.utf8Size
 import org.sheprd.model.LiveInflater
 import java.util.zip.DataFormatException
+
+internal abstract class LiveSocketListener : WebSocketListener() {
+    abstract fun onFrame(webSocket: WebSocket, text: String, bytes: Long)
+}
 
 /**
  * Hands [listener] each binary frame of a live socket opened with
@@ -14,12 +19,12 @@ import java.util.zip.DataFormatException
  * are. A frame that cannot be inflated breaks the socket's stream, so it
  * cancels the socket, which then fails and reconnects.
  */
-internal class InflatingListener(private val listener: WebSocketListener) : WebSocketListener() {
+internal class InflatingListener(private val listener: LiveSocketListener) : WebSocketListener() {
     private val inflater = LiveInflater()
 
     override fun onOpen(webSocket: WebSocket, response: Response) = listener.onOpen(webSocket, response)
 
-    override fun onMessage(webSocket: WebSocket, text: String) = listener.onMessage(webSocket, text)
+    override fun onMessage(webSocket: WebSocket, text: String) = listener.onFrame(webSocket, text, text.utf8Size())
 
     override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
         val text = try {
@@ -29,7 +34,7 @@ internal class InflatingListener(private val listener: WebSocketListener) : WebS
             webSocket.cancel()
             return
         }
-        listener.onMessage(webSocket, text)
+        listener.onFrame(webSocket, text, bytes.size.toLong())
     }
 
     override fun onClosing(webSocket: WebSocket, code: Int, reason: String) =

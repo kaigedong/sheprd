@@ -18,12 +18,21 @@ final class ChatStore {
     /// One line of the unsent composer, never included in a review prompt.
     var draftPreview = ""
     private(set) var transcript: Transcript?
+    private(set) var history = ChatHistory()
+
+    var displayedTranscript: Transcript? {
+        guard var live = transcript, !history.entries.isEmpty else { return transcript }
+        live.entries = history.entries + live.entries
+        return live
+    }
+
     private(set) var cursor: Cursor?
     private(set) var connected = false
     /// The transcript came from the cache and nothing newer arrived yet.
     private(set) var stale = true
     /// Set when a change did not fit; the fleet fetches a snapshot.
     private(set) var diverged = false
+    var resumeCursor: Cursor? { diverged ? nil : cursor }
     /// Prompts this phone sent that the transcript does not show yet.
     private(set) var outgoing: [Outgoing] = []
     /// Why the computer would not show the chat, while nothing came.
@@ -77,15 +86,38 @@ final class ChatStore {
         #endif
     }
 
+    func loadHistory(using fleet: Fleet, reveal: @escaping () -> Void) {
+        guard let transcript, let epoch = cursor?.epoch,
+              let request = history.begin(transcript, epoch: epoch) else { return }
+        Task { [key] in
+            do {
+                let page: ChatHistory.Page = try await fleet.call(key.device) { client, token in
+                    let path = "/api/v2/chat/\(RemoteClient.segment(key.pane))/history"
+                    return try await client.send(
+                        "GET", path + "?epoch=\(request.epoch.uuidString)&before=\(request.before.value)",
+                        bearer: token, timeout: 30
+                    )
+                }
+                if history.receive(page, for: request) { reveal() }
+            } catch RemoteError.status(404, _) {
+                history.fail(request, message: "Update Sheprd on the computer to load older messages.")
+            } catch {
+                history.fail(request, message: error.localizedDescription)
+            }
+        }
+    }
+
     /// A screen shows the chat, or stopped showing it. Shown, the effects
     /// of a reply that came while it was not play now.
     func shown(_ onScreen: Bool) {
+        if !onScreen { history = ChatHistory() }
         effects.onScreen = onScreen
         if let transcript { effects.catchUp(transcript) }
     }
 
     /// Marks the transcript stale after its link drops or the app backgrounds.
     func markStale() {
+        problem = nil
         stale = true
     }
 
@@ -103,7 +135,9 @@ final class ChatStore {
     func apply(_ event: LiveEvent) {
         switch event {
         case let .chatSnapshot(snapshot):
+            problem = nil
             let previous = transcript
+            history.update(from: previous, epoch: cursor?.epoch, to: snapshot.transcript, epoch: snapshot.cursor?.epoch)
             transcript = snapshot.transcript
             effects.history(snapshot.transcript, epoch: snapshot.cursor?.epoch, mark: effects.ledger.mark)
             effects.catchUp(snapshot.transcript)
@@ -113,21 +147,33 @@ final class ChatStore {
             diverged = false
             pushed.applySnapshot(previous: previous, snapshot: snapshot.transcript, cursor: snapshot.cursor)
         case let .chatResumed(_, cursor, connected):
-            self.cursor = cursor
+            // A late acknowledgement for a previous subscription cannot
+            // make a different (or absent) transcript safe to send against.
+            guard transcript != nil, self.cursor == cursor, !diverged else {
+                stale = true
+                diverged = true
+                return
+            }
+            problem = nil
             self.connected = connected
             stale = false
             pushed.applyResumed(cursor: cursor)
         case let .chatChanges(_, changes):
             // After a change that did not fit, wait for the snapshot.
             guard !diverged, var current = transcript else { return }
+            let previousEpoch = cursor?.epoch
             for item in changes {
                 do {
                     try current.apply(item.change)
                 } catch {
+                    stale = true
                     diverged = true
                     return
                 }
-                cursor = item.cursor
+            }
+            if let last = changes.last { cursor = last.cursor }
+            if previousEpoch != cursor?.epoch || transcript?.entries.first?.id != current.entries.first?.id {
+                history.update(from: transcript, epoch: previousEpoch, to: current, epoch: cursor?.epoch)
             }
             transcript = current
             pushed.applyChanges(changes)

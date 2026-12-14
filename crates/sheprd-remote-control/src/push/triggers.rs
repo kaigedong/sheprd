@@ -4,7 +4,7 @@
 use super::{
     EventId, Message, Urgency,
     directives::{next_steps, without_directives, wizzes},
-    plain::{plain, verdict_first},
+    plain::{plain, verdict},
 };
 use crate::control::shortcuts::TextShortcuts;
 use serde::{Deserialize, Serialize};
@@ -32,7 +32,7 @@ pub(crate) struct Chat<'a> {
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Privacy {
-    /// Who asked and where, never what was said.
+    /// Only a meaningful workspace name and the status.
     Generic,
     /// Also a short excerpt: the question, the error, or the answer's end.
     #[default]
@@ -44,6 +44,7 @@ pub enum Privacy {
 pub(crate) enum Kind {
     // keep-sorted start
     Error,
+    PrReady,
     Question,
     /// A commit or tag waits for this device's signature.
     Signature,
@@ -93,8 +94,7 @@ pub(crate) struct Notification {
     /// The pull request a finished turn created or pushed to, for the
     /// native app's Open PR action; the Web Push message leaves it out.
     pub pr: Option<String>,
-    /// Where the chat is, `workspace · title`, which the native app shows
-    /// under the title and the Web Push message above the body.
+    /// Optional extra context for a signature or pull request.
     pub subtitle: String,
     /// One per chat, so a newer push replaces the older one.
     pub tag: String,
@@ -109,7 +109,8 @@ pub(crate) struct Notification {
 }
 
 impl Notification {
-    pub(super) fn new(chat: &Chat<'_>, kind: Kind, title: String, body: String) -> Self {
+    pub(super) fn outcome(chat: &Chat<'_>, kind: Kind, headline: &str, status: &str) -> Self {
+        let (title, body) = summary(chat.workspace, headline, status);
         Self {
             body,
             clear: false,
@@ -119,7 +120,7 @@ impl Notification {
             pane: chat.pane.to_owned(),
             permission: None,
             pr: None,
-            subtitle: place(chat),
+            subtitle: String::new(),
             tag: tag(chat.pane),
             title,
             transcript: false,
@@ -267,26 +268,29 @@ pub(crate) fn decide(
     privacy: Privacy,
 ) -> Option<Notification> {
     let shown = privacy == Privacy::Excerpt;
-    let excerpt = |text: &str| shown.then(|| excerpt(text));
-    // What the agent wrote, cut at a sentence's end.
-    let said = |text: &str| shown.then(|| sentences(text));
     match change {
         Change::PermissionAsked { permission } => {
             // Answered by itself at once; nobody needs to look.
             if before.auto_accept {
                 return None;
             }
-            let summary = body(excerpt(&permission.title), None);
+            let (question, status) = match &permission.question {
+                Some(question) => (question.text.as_str(), "Needs an answer"),
+                None => (permission.title.as_str(), "Needs approval"),
+            };
+            let mut alert = Notification::outcome(
+                chat,
+                Kind::Question,
+                if shown { question } else { "" },
+                status,
+            );
             let mut permission = permission.clone();
             if !shown {
                 permission.title.clear();
                 permission.question = None;
             }
-            let title = format!("{} needs an answer", chat.agent);
-            Some(Notification {
-                permission: Some(permission),
-                ..Notification::new(chat, Kind::Question, title, summary)
-            })
+            alert.permission = Some(permission);
+            Some(alert)
         }
         Change::PermissionResolved { id } => {
             let last = matches!(before.permissions.as_slice(), [only] if only.id == *id);
@@ -299,31 +303,31 @@ pub(crate) fn decide(
                 text,
                 ..
             } => {
-                let title = format!("{} hit an error", chat.agent);
-                Some(Notification::new(
+                let headline = if shown { plain(text) } else { String::new() };
+                Some(Notification::outcome(
                     chat,
                     Kind::Error,
-                    title,
-                    body(said(&plain(text)), None),
+                    &headline,
+                    "Failed",
                 ))
             }
             _ => None,
         },
         Change::Status { status } if *status != before.status => {
-            let (title, message) = match status {
-                Status::Failed { message, .. } => (format!("{} failed", chat.agent), message),
+            let (state, message) = match status {
+                Status::Failed { message, .. } => ("Failed", message),
                 // An agent that quits while it waits on a question leaves it
                 // unanswerable; any other exit is the user's doing.
                 Status::Exited { message, .. } if before.is_blocked() => {
-                    (format!("{} stopped while asking", chat.agent), message)
+                    ("Stopped while asking", message)
                 }
                 _ => return None,
             };
-            Some(Notification::new(
+            Some(Notification::outcome(
                 chat,
                 Kind::Error,
-                title,
-                body(said(message), None),
+                if shown { message } else { "" },
+                state,
             ))
         }
         _ => None,
@@ -336,30 +340,34 @@ fn turn_ended(
     summary: &TurnSummary,
     privacy: Privacy,
 ) -> Option<Notification> {
-    // The user stopped it, so they know.
-    if summary.end == TurnEnd::Cancelled
-        || (before.inbox.is_some_and(|s| s.deferred()) && summary.end == TurnEnd::Done)
-    {
-        return None;
-    }
-    // Token counts mean little on a lock screen; the chat keeps them.
-    let facts = summary.took();
-    let last = last_answer(before);
+    let status = match summary.end {
+        TurnEnd::Cancelled => return None,
+        TurnEnd::Done if before.inbox.is_some_and(|s| s.deferred()) => return None,
+        TurnEnd::Done => "Done",
+        TurnEnd::Failed => "Failed",
+        TurnEnd::Refused => "Refused",
+        TurnEnd::Limit => "Limit reached",
+        TurnEnd::Other => "Stopped",
+    };
     let shown = privacy == Privacy::Excerpt;
-    // Only this turn's reply may nudge or suggest: an older one already did.
     let this_turn = this_turns_answer(before);
     let wizz = this_turn.is_some_and(wizzes);
     let next = this_turn
         .filter(|_| shown)
         .map(next_steps)
         .unwrap_or_default();
-    let answer = last
+    let answer = this_turn
         .filter(|_| shown)
-        .map(|text| sentences(&verdict_first(&without_directives(text))));
-    let title = format!("{} finished", chat.agent);
+        .map(|text| verdict(&without_directives(text)))
+        .unwrap_or_default();
+    let headline = if shown && answer.is_empty() {
+        chat.task_title()
+    } else {
+        &answer
+    };
     let ended = Notification {
         next,
-        ..Notification::new(chat, Kind::TurnEnded, title, body(answer, Some(&facts)))
+        ..Notification::outcome(chat, Kind::TurnEnded, headline, status)
     };
     // Whether it asked is no part of what was said: a generic push buzzes too.
     Some(if wizz {
@@ -373,18 +381,6 @@ fn turn_ended(
     })
 }
 
-/// The text of the agent's last answer in the transcript.
-fn last_answer(transcript: &Transcript) -> Option<&str> {
-    transcript
-        .entries
-        .iter()
-        .rev()
-        .find_map(|entry| match &entry.kind {
-            EntryKind::Agent { text } if !text.trim().is_empty() => Some(text.as_str()),
-            _ => None,
-        })
-}
-
 /// The agent's last answer since the user last spoke, if the turn that
 /// ends wrote one.
 fn this_turns_answer(transcript: &Transcript) -> Option<&str> {
@@ -392,26 +388,48 @@ fn this_turns_answer(transcript: &Transcript) -> Option<&str> {
         .entries
         .iter()
         .rev()
-        .take_while(|entry| !matches!(entry.kind, EntryKind::User { .. }))
+        .take_while(|entry| !matches!(entry.kind, EntryKind::User { .. } | EntryKind::Turn(_)))
         .find_map(|entry| match &entry.kind {
             EntryKind::Agent { text } if !text.trim().is_empty() => Some(text.as_str()),
             _ => None,
         })
 }
 
-/// `excerpt` (when allowed) above any `facts`.
-pub(super) fn body(excerpt: Option<String>, facts: Option<&str>) -> String {
-    let lines = [excerpt.as_deref(), facts];
-    lines.into_iter().flatten().collect::<Vec<_>>().join("\n")
+impl Chat<'_> {
+    pub(super) fn task_title(&self) -> &str {
+        let title = self.title.trim();
+        if title.eq_ignore_ascii_case(self.agent)
+            || sheprd_chat_protocol::naming::generated_workspace(title)
+        {
+            return "";
+        }
+        title
+    }
 }
 
-/// Where the chat is: `workspace · title`, or the workspace alone.
-fn place(chat: &Chat<'_>) -> String {
-    if chat.title.is_empty() {
-        chat.workspace.to_owned()
+/// Keep status visible even when the workspace is long. A private or
+/// empty result falls back to the workspace and status alone.
+pub(super) fn summary(workspace: &str, headline: &str, status: &str) -> (String, String) {
+    let workspace = workspace.trim();
+    let name = if sheprd_chat_protocol::naming::generated_workspace(workspace) {
+        String::new()
     } else {
-        format!("{} \u{b7} {}", chat.workspace, chat.title)
+        sheprd_chat_protocol::naming::prompt_title(workspace, 32).unwrap_or_default()
+    };
+    let title = sentences(headline);
+    if title.is_empty() || title == name || title.eq_ignore_ascii_case(status) {
+        return if name.is_empty() {
+            (status.to_owned(), String::new())
+        } else {
+            (name, status.to_owned())
+        };
     }
+    let body = if name.is_empty() {
+        status.to_owned()
+    } else {
+        format!("{name} · {status}")
+    };
+    (title, body)
 }
 
 /// `text` on one line, at most [`EXCERPT_CHARS`] characters, ending in `…`

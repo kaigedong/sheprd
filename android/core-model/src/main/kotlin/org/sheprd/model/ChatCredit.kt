@@ -1,6 +1,7 @@
 package org.sheprd.model
 
 import kotlinx.serialization.KSerializer
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.descriptors.PrimitiveKind
 import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
@@ -29,6 +30,8 @@ data class ChatCredit(
     /** Each other choice's credit against the current one, by setting id and then choice id: `~0.4×`. */
     val factors: Map<String, Map<String, String>> = emptyMap(),
     val suggestion: CreditSuggestion? = null,
+    /** Pace against the plan's budget window (usually weekly), when known. */
+    val pace: CreditPace? = null,
 ) {
     @Serializable
     data class Amount(val amount: String, val dollars: String = "")
@@ -47,6 +50,7 @@ data class ChatCredit(
             prompt?.let { "About $it per prompt with $family." },
             chat?.let { c -> if (c.dollars.isBlank()) "This chat used ${c.amount}." else "This chat used ${c.amount} (${c.dollars} at API prices)." },
             hour.takeIf { it.isNotBlank() }?.let { "The last hour used $it." },
+            pace?.hint,
             when (basis) {
                 CreditBasis.MEASURED -> "Measured from your plan's 5-hour window over $spans stretches between reads."
                 CreditBasis.PARTLY -> "Your plan's average is measured over $spans stretches; this model and thinking level are still estimated."
@@ -118,6 +122,64 @@ enum class CreditNeed(val wire: String) {
             return entries.firstOrNull { it.wire == raw } ?: LIGHT
         }
     }
+}
+
+/** Which budget window [CreditPace] measures. */
+@Serializable(with = CreditPaceWindow.Serializer::class)
+enum class CreditPaceWindow(
+    val wire: String,
+    val adjective: String,
+    val spokenAdjective: String,
+    val title: String,
+) {
+    WEEKLY("weekly", "weekly", "weekly", "Weekly"),
+    MONTHLY("monthly", "monthly", "monthly", "Monthly"),
+    DAILY("daily", "daily", "daily", "Daily"),
+    SESSION("session", "5h", "5-hour", "5h");
+
+    object Serializer : KSerializer<CreditPaceWindow> {
+        override val descriptor = PrimitiveSerialDescriptor("CreditPaceWindow", PrimitiveKind.STRING)
+        override fun serialize(encoder: Encoder, value: CreditPaceWindow) = encoder.encodeString(value.wire)
+        override fun deserialize(decoder: Decoder): CreditPaceWindow {
+            val raw = decoder.decodeString()
+            return entries.firstOrNull { it.wire == raw } ?: SESSION
+        }
+    }
+}
+
+/**
+ * How fast the plan's budget window (usually weekly) is being used compared to
+ * an even pace across it.
+ */
+@Serializable
+data class CreditPace(
+    /** Pace multiplier against an even spend, such as `1.5×`. */
+    val rate: String,
+    /** Numeric pace multiplier (`1.5` for `1.5×`). */
+    val ratio: Double = 0.0,
+    val window: CreditPaceWindow = CreditPaceWindow.SESSION,
+    /** Time until the window runs out at this pace (e.g. `1d 4h`), when ahead of pace. */
+    @SerialName("runs_out") val runsOut: String? = null,
+    /** Time until the window resets (e.g. `3d 12h`). */
+    @SerialName("resets_in") val resetsIn: String = "",
+    /** Whether the window is already at 100% used. */
+    val exhausted: Boolean = false,
+) {
+    /** The pace line under the spend line, such as `Using 1.5× weekly credit · runs out in 1d 4h`. */
+    val line: String
+        get() = when {
+            exhausted -> "${window.title} credit spent · resets in $resetsIn"
+            runsOut != null -> "Using $rate ${window.adjective} credit · runs out in $runsOut"
+            else -> "Using $rate ${window.adjective} credit · lasts until reset"
+        }
+
+    /** The pace sentence for TalkBack and tooltips. */
+    val hint: String
+        get() = when {
+            exhausted -> "${window.title} credit is spent; resets in $resetsIn."
+            runsOut != null -> "Using $rate your ${window.spokenAdjective} credit pace; runs out in $runsOut (resets in $resetsIn)."
+            else -> "Using $rate your ${window.spokenAdjective} credit pace; lasts until reset in $resetsIn."
+        }
 }
 
 /** A model suggested for the draft; it is only ever switched to when the person taps Use. */
@@ -206,6 +268,14 @@ object DemoChatCredit {
             "model" to mapOf("haiku" to "~0.03×", "sonnet" to "~0.4×"),
         ),
         suggestion = CreditSuggestion(CreditNeed.LIGHT, option = "model", choice = "sonnet", name = "Sonnet", factor = "~0.4×"),
+        pace = CreditPace(
+            rate = "1.5×",
+            ratio = 1.5,
+            window = CreditPaceWindow.WEEKLY,
+            runsOut = "1d 4h",
+            resetsIn = "3d 12h",
+            exhausted = false,
+        ),
     )
 
     /** The sample for [draft]: a suggestion only while something is typed. */

@@ -4,7 +4,7 @@ use crate::config::preferences::Preference;
 #[test]
 fn edge_light_defaults_and_boundaries() -> anyhow::Result<()> {
     let defaults = EdgeLight {
-        enabled: true,
+        enabled: false,
         color: None,
         width: 5,
         trail: 16,
@@ -19,7 +19,7 @@ fn edge_light_defaults_and_boundaries() -> anyhow::Result<()> {
         assert_eq!(
             config.edge_light,
             EdgeLight {
-                enabled: true,
+                enabled: false,
                 color: Some(0xab15c0),
                 width,
                 trail
@@ -110,12 +110,23 @@ fn edge_light_preferences_and_cli_round_trip_individual_keys() -> anyhow::Result
     Ok(())
 }
 
-/// The off switch is a plain boolean, and the default keeps the light on.
+/// The switch is a plain boolean, and the light is off unless turned on.
 #[test]
-fn edge_light_enabled_switches_the_light_off() -> anyhow::Result<()> {
-    let config = Config::parse("[edge_light]\nenabled = false\n")?;
+fn edge_light_enabled_switches_the_light_on() -> anyhow::Result<()> {
+    assert!(!Config::parse("")?.edge_light.enabled);
+    assert!(
+        !Config::parse("[edge_light]\nwidth = 3\n")?
+            .edge_light
+            .enabled
+    );
+    let config = Config::parse("[edge_light]\nenabled = true\n")?;
     assert!(config.unknown_keys.is_empty());
-    assert!(!config.edge_light.enabled);
+    assert!(config.edge_light.enabled);
+    assert!(
+        !Config::parse("[edge_light]\nenabled = false\n")?
+            .edge_light
+            .enabled
+    );
     assert!(Config::parse("[edge_light]\nenabled = 'no'\n").is_err());
     Ok(())
 }

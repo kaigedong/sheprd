@@ -58,7 +58,7 @@ private struct ScreenLinkOpening: ViewModifier {
             if !opened { model.message = "That is no longer on \(computerName(target))." }
             return .handled
         })
-        .sheet(item: $file) { SharedFileViewer(file: $0, device: device) }
+        .sheet(item: $file) { SharedFileViewer(source: .shared($0, device)) }
     }
 
     private func computerName(_ device: String) -> String {

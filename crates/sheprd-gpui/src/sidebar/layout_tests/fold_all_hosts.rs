@@ -48,14 +48,45 @@ fn click(cx: &mut VisualTestContext, selector: &'static str, modifiers: Modifier
 }
 
 #[gpui::test]
+fn workspaces_title_takes_the_actions_when_they_fit(cx: &mut gpui::TestAppContext) {
+    let (view, cx) = open(cx, &["ssh:0123456789abcdef0123456789abcdef"]);
+    // Only saved profiles on a local connection have a pause action.
+    view.update(cx, |view, _| {
+        view.endpoints[0].connection.target = ConnectTarget::Local
+    });
+    for width in [385., 160.] {
+        view.update(cx, |view, cx| {
+            view.config.sidebar_style.activity_bar = true;
+            view.sidebar_width = Some(width);
+            cx.notify();
+        });
+        cx.run_until_parked();
+        cx.update(|window, cx| full_draw(window, cx).clear(cx));
+        let field = cx.debug_bounds("sidebar-search").unwrap();
+        let title = cx.debug_bounds("activity-title").unwrap();
+        let fold = cx.debug_bounds("sidebar-fold-hosts").unwrap();
+        let pause = cx.debug_bounds("sidebar-pause-remote").unwrap();
+        let toggle = cx.debug_bounds("toggle-sidebar").unwrap();
+        assert!(field.size.width >= px(width - 20.));
+        assert!(fold.right() <= pause.left());
+        assert!(pause.bottom() <= field.top());
+        if width > 160. {
+            assert!(title.contains(&fold.center()));
+            assert!(pause.right() <= toggle.left());
+            assert!(cx.debug_bounds("header-spaces-actions").is_none());
+        } else {
+            assert!(fold.top() >= title.bottom());
+            assert!(pause.right() <= title.right());
+        }
+    }
+}
+
+#[gpui::test]
 fn the_heading_button_collapses_every_host_then_expands_them(cx: &mut gpui::TestAppContext) {
     let (view, cx) = open(cx, &["ssh:a", "ssh:b"]);
     let heading = cx.debug_bounds("header-spaces").unwrap();
     let button = cx.debug_bounds("sidebar-fold-hosts").unwrap();
-    assert!(
-        heading.right() <= button.left(),
-        "the button follows the heading"
-    );
+    assert!(button.bottom() <= heading.top(), "actions sit above search");
     click(cx, "sidebar-fold-hosts", Modifiers::default());
     assert_eq!(collapsed(&view, cx), [true; 3]);
     assert!(cx.debug_bounds("host-ssh:b").is_some(), "headers stay");
@@ -139,9 +170,9 @@ fn the_button_is_a_keyboard_stop_in_the_sidebar(cx: &mut gpui::TestAppContext) {
         });
         full_draw(window, cx).clear(cx);
     });
-    // The heading's field, then its button, which Enter presses.
+    // Shift-Tab from search reaches the fold button above it. Enter activates it.
     cx.update(|window, cx| {
-        window.focus_next(cx);
+        window.focus_prev(cx);
         full_draw(window, cx).clear(cx);
     });
     let enter = gpui::Keystroke::parse("enter").unwrap();

@@ -160,29 +160,3 @@ impl Default for MachineCapabilities {
         Self::macos()
     }
 }
-
-/// OS-neutral capabilities reported by a guest agent.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct AgentCapabilities {
-    pub exec: bool,
-    pub screenshot: bool,
-    pub pointer: bool,
-    pub keyboard: bool,
-    pub text: bool,
-    pub desktop_ready: bool,
-}
-
-impl AgentCapabilities {
-    /// Derives common capabilities from legacy macOS permission booleans when
-    /// talking to an older macOS guest agent.
-    pub const fn from_macos_permissions(accessibility: bool, screen_recording: bool) -> Self {
-        Self {
-            exec: true,
-            screenshot: screen_recording,
-            pointer: accessibility,
-            keyboard: accessibility,
-            text: accessibility,
-            desktop_ready: true,
-        }
-    }
-}

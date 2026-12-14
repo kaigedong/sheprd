@@ -132,7 +132,9 @@ With Herdr's tab bar at the top (the default), the tab row is the title bar, as 
 
 **Back** and **Forward** walk the panes you focused, across tabs and workspaces, like a browser; Cmd-[ and Cmd-] and a mouse's side buttons do the same. A bottom tab bar brings back a full-width header.
 
-On Linux compositors that draw no window frame, such as GNOME on Wayland, Sheprd draws its own minimize, maximize, and close buttons. `show_window_controls` controls them elsewhere on Linux.
+Omarchy adds minimize, maximize, and close buttons to floating windows, so Sheprd hides its own buttons by default on Omarchy. Set `show_window_controls = true` to show them in both tiled and floating windows.
+
+On other Linux desktops, `show_window_controls` defaults to `true`. Sheprd always shows the buttons when the compositor requires client-side decorations, as on GNOME Wayland.
 
 ## Activity bar
 

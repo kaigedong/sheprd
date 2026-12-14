@@ -9,7 +9,7 @@
 //! terminal's title says it works on) is a move to the same status, which
 //! updates a Live Activity's step and alerts nobody.
 
-use super::{Chat, Kind, Notification, Privacy, triggers};
+use crate::push::{Chat, Kind, Notification, Privacy};
 use sheprd_client::protocol::AgentStatus;
 use std::collections::HashMap;
 
@@ -147,22 +147,19 @@ pub(crate) fn decide(agent: &Seen<'_>, moved: &Moved, privacy: Privacy) -> Optio
     if moved.to == Some(moved.from) {
         return None;
     }
-    let excerpt = agent
-        .task
-        .filter(|_| privacy == Privacy::Excerpt)
-        .map(triggers::excerpt);
-    let (kind, title) = match moved.to? {
-        AgentStatus::Blocked => (
-            Kind::TerminalAsking,
-            format!("{} needs an answer", agent.chat.agent),
-        ),
-        AgentStatus::Done if is_running(moved.from) => {
-            return Some(super::finish::finished(agent, privacy));
-        }
+    let (kind, status) = match moved.to? {
+        AgentStatus::Blocked => (Kind::TerminalAsking, "Needs an answer"),
+        AgentStatus::Done if is_running(moved.from) => (Kind::TerminalDone, "Done"),
         _ => return None,
     };
-    let body = triggers::body(excerpt, None);
-    let mut alert = Notification::new(&agent.chat, kind, title, body);
+    let task = match privacy {
+        Privacy::Generic => "",
+        Privacy::Excerpt => agent
+            .task
+            .filter(|task| !task.trim().is_empty())
+            .unwrap_or_else(|| agent.chat.task_title()),
+    };
+    let mut alert = Notification::outcome(&agent.chat, kind, task, status);
     alert.transcript = agent.observable;
     Some(alert)
 }

@@ -273,3 +273,148 @@ fn waiting_setups_are_bounded(cx: &mut gpui::TestAppContext) {
         })
     });
 }
+
+#[gpui::test]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn dispatched_worktree_chat_follows_the_destination_and_keeps_the_prompt(
+    cx: &mut gpui::TestAppContext,
+) {
+    use crate::{
+        embed::NewWorktreeEdit,
+        menu::worktree_backend::{Backend, installed::Probe},
+        worktree_landing::{Landing, Remembered},
+    };
+    use sheprd_chat_protocol::Agent;
+    let (view, cx) = cx.add_window_view(sidebar::layout_tests::fixture_window);
+    cx.update(|window, cx| {
+        view.update(cx, |view, cx| {
+            two_hosts(view);
+            view.hosted = true;
+            view.luau_new_worktree = true;
+            view.config.features.acp_chats = true;
+            view.chats.program = crate::chat::Program::Found("/opt/sheprd-acp".into());
+            view.chats
+                .agents
+                .record(&view.endpoints[0].id, vec![Agent::Claude, Agent::Codex]);
+            view.chats.agents.record("ssh:box", vec![Agent::Codex]);
+            let chosen = Landing::Chat(Agent::Codex);
+            Remembered::record(chosen, cx);
+            view.open_workspace_menu("w3", Default::default(), window, cx);
+            view.open_workspace_dialog(WorkspaceAction::NewWorktree, window, cx);
+            view.hosted_new_worktree_edit(
+                NewWorktreeEdit::Prompt(" Fix login\nTest it ".into()),
+                window,
+                cx,
+            );
+            view.hosted_new_worktree_edit(NewWorktreeEdit::Host("ssh:box".into()), window, cx);
+            let target = view.endpoints.last().unwrap().connection.target.clone();
+            let host = crate::teleport::host_for(&target).unwrap();
+            view.with_worktree(|view| {
+                view.menu.worktree.as_mut().unwrap().backend_probe =
+                    Some(Probe::fixture(target, true))
+            });
+            view.refresh_landing_chats();
+            let state = view.hosted_new_worktree();
+            let tiles = state["landing"]["chat"]["tiles"].as_array().unwrap();
+            assert_eq!(tiles.len(), 1);
+            assert_eq!(tiles[0]["key"], "chat-codex");
+            assert_eq!(tiles[0]["on"], true);
+            assert!(state["prompt"]["unasked"].is_null());
+            assert_eq!(view.selected_endpoint, 0);
+            // Submit through the real form. Stop at branch validation so
+            // this test never starts an SSH worker.
+            view.open_keybinds(window, cx);
+            assert_eq!(view.menu.page, Some(crate::menu::Page::Keybinds));
+            assert_eq!(view.hosted_new_worktree(), state);
+            assert_eq!(
+                view.worktree_prompt(cx).as_deref(),
+                Some("Fix login\nTest it")
+            );
+            view.with_worktree(|view| {
+                view.menu.input = Some(DialogInput::new("invalid branch".into()))
+            });
+            view.hosted_new_worktree_edit(NewWorktreeEdit::Submit, window, cx);
+            assert!(view.menu.error.is_none());
+            assert!(view.menu.worktree_error().is_some());
+            assert_eq!(view.menu.page, Some(crate::menu::Page::Keybinds));
+            assert!(view.dispatch_job.is_none());
+            for backend in [Backend::HERDR, Backend::CORE] {
+                let launch = view.dispatch_launch(Some(backend), &host).unwrap().unwrap();
+                assert_eq!(launch.landing, chosen);
+                assert_eq!(launch.prompt.as_deref(), Some("Fix login\nTest it"));
+            }
+            let local = crate::teleport::host_for(&sheprd_client::ConnectTarget::Local).unwrap();
+            assert!(matches!(
+                view.dispatch_launch(Some(Backend::CORE), &local),
+                Err(crate::Error::StaleWorkspace)
+            ));
+            assert!(view.dispatch_launch(None, &host).unwrap().is_none());
+            assert!(
+                view.dispatch_launch(Some(Backend::T3), &host)
+                    .unwrap()
+                    .is_none()
+            );
+        })
+    });
+}
+
+#[gpui::test]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn dispatched_worktree_chat_waits_for_its_herdr_1_pane_and_rejects_a_changed_route(
+    cx: &mut gpui::TestAppContext,
+) {
+    use crate::{
+        dispatch::{Dispatched, Job},
+        teleport::Created,
+        worktree_landing::{Landing, Launch, Picker},
+    };
+    let (view, cx) = cx.add_window_view(sidebar::layout_tests::fixture_window);
+    cx.update(|window, cx| {
+        view.update(cx, |view, cx| {
+            two_hosts(view);
+            let target = &view.endpoints.last().unwrap().connection.target;
+            let host = crate::teleport::host_for(target).unwrap();
+            let mut picker = Picker::new(
+                host,
+                Landing::Chat(sheprd_chat_protocol::Agent::Codex),
+                true,
+            );
+            picker.prompt = Some("Test login".into());
+            let created = Created {
+                endpoint_id: "ssh:box".into(),
+                workspace_id: "w3".into(),
+                root_pane: Some(crate::teleport::snapshot::CreatedPane {
+                    pane_id: "w3-1".into(),
+                    terminal_id: Some("terminal-3".into()),
+                }),
+                checkout: Some(setup_for("ssh:box", "w3", std::time::Instant::now()).checkout),
+            };
+            let mut job = Job::finished("Box", "app", Ok(Dispatched::Herdr1(created)));
+            job.launch = Some(Launch::new(&picker));
+            view.dispatch_job = Some(job);
+            view.poll_dispatch(window, cx);
+            let now = std::time::Instant::now();
+            view.poll_dispatch_setup(now, cx);
+            let (launch, pane) = view
+                .dispatch_setups
+                .front()
+                .unwrap()
+                .agent
+                .as_ref()
+                .unwrap();
+            assert_eq!(launch.landing, picker.chosen);
+            assert_eq!(launch.prompt, picker.prompt);
+            assert_eq!(pane.pane_id, "w3-1");
+            assert_eq!(pane.terminal_id.as_deref(), Some("terminal-3"));
+            // Even the same workspace id on a replacement device cannot
+            // receive this prompt or start its setup.
+            view.selected_endpoint = view.endpoints.len() - 1;
+            view.endpoints.last_mut().unwrap().connection.target =
+                sheprd_client::ConnectTarget::Local;
+            view.poll_dispatch_setup(now, cx);
+            assert!(view.dispatch_setups.is_empty());
+            assert!(view.worktree_script.is_none());
+            assert!(view.local_error.is_some());
+        });
+    });
+}

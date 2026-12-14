@@ -6,7 +6,6 @@ import android.net.Uri
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -21,6 +20,7 @@ import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.WifiOff
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -32,6 +32,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -41,11 +43,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import org.sheprd.model.AppFeedback
 import org.sheprd.model.LinkOpening
 import org.sheprd.model.ReplyLink
 import org.sheprd.model.RowText
+import org.sheprd.model.VideoSource
 import org.sheprd.remote.data.MachineLinkState
 import org.sheprd.remote.ui.theme.SheprdColors
 
@@ -63,6 +65,10 @@ fun openWebLink(context: Context, url: String, opening: LinkOpening) {
     if (!ReplyLink.isWeb(url)) return
     val uri = runCatching { Uri.parse(url) }.getOrNull() ?: return
     if (opening == LinkOpening.IN_APP) {
+        if (VideoSource.isStream(url)) {
+            VideoActivity.open(context, uri)
+            return
+        }
         runCatching {
             CustomTabsIntent.Builder().setShowTitle(true).build().launchUrl(context, uri)
             return
@@ -120,23 +126,18 @@ fun MachineStatusBadge(status: MachineLinkState, waiting: Int = 0) {
 }
 
 @Composable
-fun ContextRing(percent: Int, onClick: () -> Unit) {
-    val clamped = percent.coerceIn(0, 100)
-    val color = when {
-        clamped >= 85 -> SheprdColors.StatusBlocked
-        clamped >= 65 -> SheprdColors.StatusWorking
-        else -> MaterialTheme.colorScheme.primary
-    }
-    Box(
-        modifier = Modifier.size(34.dp).clip(CircleShape).clickable(onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Canvas(Modifier.size(28.dp)) {
+fun ContextRing(percent: Int?, enabled: Boolean, onClick: () -> Unit) {
+    val ring = ContextRingState(percent)
+    val track = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.22f)
+    val color = if (ring.warning) SheprdColors.PrHeld else MaterialTheme.colorScheme.primary
+    IconButton(onClick = onClick, enabled = enabled) {
+        Canvas(Modifier.size(20.dp).semantics { contentDescription = ring.description }) {
             val stroke = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round)
-            drawCircle(color = color.copy(alpha = 0.22f), style = stroke)
-            drawArc(color = color, startAngle = -90f, sweepAngle = 360f * (clamped / 100f), useCenter = false, style = stroke)
+            drawCircle(color = track, style = stroke)
+            if (ring.sweep > 0f) {
+                drawArc(color = color, startAngle = -90f, sweepAngle = ring.sweep, useCenter = false, style = stroke)
+            }
         }
-        Text("$clamped", style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold))
     }
 }
 

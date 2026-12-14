@@ -28,7 +28,27 @@ class ChatCreditTests {
         assertEquals("Light task: Sonnet would likely do, at ~0.4× the credit.", suggestion.text)
         assertEquals("Use Sonnet", suggestion.action)
         assertEquals(ChatCommand.SetOptionChoice("model", "sonnet"), suggestion.command)
+        val pace = credit.pace!!
+        assertEquals("1.5×", pace.rate)
+        assertEquals(1.5, pace.ratio, 1e-9)
+        assertEquals(CreditPaceWindow.WEEKLY, pace.window)
+        assertEquals("1d 4h", pace.runsOut)
+        assertEquals("3d 12h", pace.resetsIn)
+        assertFalse(pace.exhausted)
+        assertEquals("Using 1.5× weekly credit · runs out in 1d 4h", pace.line)
         assertTrue(credit.hint.contains("$4.12 at API prices"))
+        assertTrue(credit.hint.contains("Using 1.5× your weekly credit pace; runs out in 1d 4h"))
+    }
+
+    @Test
+    fun `pace reads calmly when under budget and warns when spent`() {
+        val calm = CreditPace(rate = "0.6×", ratio = 0.6, window = CreditPaceWindow.WEEKLY, resetsIn = "3d 12h")
+        assertEquals("Using 0.6× weekly credit · lasts until reset", calm.line)
+        assertEquals("Using 0.6× your weekly credit pace; lasts until reset in 3d 12h.", calm.hint)
+
+        val spent = CreditPace(rate = "2.0×", ratio = 2.0, window = CreditPaceWindow.MONTHLY, resetsIn = "4d 2h", exhausted = true)
+        assertEquals("Monthly credit spent · resets in 4d 2h", spent.line)
+        assertEquals("Monthly credit is spent; resets in 4d 2h.", spent.hint)
     }
 
     @Test

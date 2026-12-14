@@ -104,11 +104,16 @@ pub(crate) fn memory_guide(sheprd: &Path) -> String {
 
 /// How the agent lists a pull request the chat could not see it work on.
 pub(crate) fn pull_requests_guide(sheprd: &Path) -> String {
+    let sheprd = quoted(sheprd);
     format!(
         "Pull requests you create, push to, comment on, review, merge, or close show in \
          this chat's side rail, and so do those you only read. `gh pr` commands are picked \
-         up on their own; for one you changed another way, run `{} chat pr add URL`.\n",
-        quoted(sheprd)
+         up on their own; for one you changed another way, run `{sheprd} chat pr add URL`.\n\
+         When asked to merge a GitHub pull request, use Sheprd's `request_pull_request_merge` \
+         tool with its exact URL. Without that tool, run `{sheprd} chat rail add merge-N \
+         --title 'OWNER/REPO#N' --button 'Merge=merge:URL'`. Use Sheprd's GitHub sign-in \
+         unless the person explicitly requests another route. Tell them where to confirm \
+         (desktop sidebar or phone Pull requests). A request is not a completed merge.\n"
     )
 }
 
@@ -296,9 +301,29 @@ impl Context {
     /// identified prompt. Only the new turn changes; cached history stays put.
     pub(crate) fn before_prompt(&mut self, origin: Option<Origin>, prompt: &str) -> Option<String> {
         if self.direct {
-            // A finder could not look without its guide, so that still goes.
-            let find = self.find.take()?;
-            return Some(note::wrap(None, None, false, &note::find(&find)));
+            // A finder needs its guide, and clients showing `::next` buttons
+            // need the suggestion prompt on every ACP agent, including
+            // Antigravity. Other Sheprd notes stay out.
+            let mut body = String::new();
+            if let Some(find) = self.find.take() {
+                body.push_str(&note::find(&find));
+            }
+            let guest = origin.as_ref().and_then(|origin| origin.guest.as_ref());
+            let suggesting = origin
+                .as_ref()
+                .filter(|_| guest.is_none())
+                .filter(|origin| origin.suggests);
+            if let Some(origin) = suggesting {
+                if !body.is_empty() {
+                    body.push('\n');
+                }
+                body.push_str(&self.part(Kind::Suggest, Some(origin.clone())));
+                body.push_str(&self.shortcuts(Some(origin)));
+            }
+            if body.is_empty() {
+                return None;
+            }
+            return Some(note::wrap(None, None, false, &body));
         }
         // A guest's prompt says nothing of where the person is.
         let guest = origin.as_ref().and_then(|origin| origin.guest.clone());

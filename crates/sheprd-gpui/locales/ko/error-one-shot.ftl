@@ -1,3 +1,4 @@
+error-one-shot-api = Claude 요청에 실패했습니다 (HTTP { $status })
 error-one-shot-cancelled = Claude를 멈췄습니다
 error-one-shot-empty = Claude가 아무것도 답하지 않았습니다
 error-one-shot-failed = Claude가 오류로 멈췄습니다

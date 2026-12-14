@@ -383,7 +383,11 @@ struct CachedRegion {
 }
 
 impl Render for CachedRegion {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // Its body's marks show only while Moonframe places this region.
+        if let Some(marks) = Marks::of(window, cx) {
+            marks.note_drawn(self.body.entity_id());
+        }
         AnyView::from(self.body.clone()).cached(StyleRefinement::default().size_full())
     }
 }

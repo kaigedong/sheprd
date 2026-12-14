@@ -83,6 +83,114 @@ public struct ChatCredit: Decodable, Hashable, Sendable {
         case cheaper, dearer
     }
 
+    /// How fast the plan's budget window (usually weekly) is being used
+    /// compared to an even pace across it.
+    public struct Pace: Decodable, Hashable, Sendable {
+        public enum Window: String, Decodable, Hashable, Sendable {
+            case weekly, monthly, daily, session
+
+            public init(from decoder: Decoder) throws {
+                self = Self(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .session
+            }
+
+            var adjective: String {
+                switch self {
+                case .weekly: "weekly"
+                case .monthly: "monthly"
+                case .daily: "daily"
+                case .session: "5h"
+                }
+            }
+
+            var spokenAdjective: String {
+                switch self {
+                case .weekly: "weekly"
+                case .monthly: "monthly"
+                case .daily: "daily"
+                case .session: "5-hour"
+                }
+            }
+
+            var title: String {
+                switch self {
+                case .weekly: "Weekly"
+                case .monthly: "Monthly"
+                case .daily: "Daily"
+                case .session: "5h"
+                }
+            }
+        }
+
+        /// Pace multiplier against an even spend, such as `1.5×`.
+        public var rate: String
+        /// Numeric pace multiplier (`1.5` for `1.5×`).
+        public var ratio: Double
+        /// Which budget window this pace measures.
+        public var window: Window
+        /// Time until the window runs out at this pace (e.g. `1d 4h`), when
+        /// ahead of pace and not yet spent.
+        public var runsOut: String?
+        /// Time until the window resets (e.g. `3d 12h`).
+        public var resetsIn: String
+        /// Whether the window is already at 100% used.
+        public var exhausted: Bool
+
+        public init(
+            rate: String,
+            ratio: Double,
+            window: Window,
+            runsOut: String? = nil,
+            resetsIn: String,
+            exhausted: Bool = false
+        ) {
+            self.rate = rate
+            self.ratio = ratio
+            self.window = window
+            self.runsOut = runsOut
+            self.resetsIn = resetsIn
+            self.exhausted = exhausted
+        }
+
+        enum CodingKeys: String, CodingKey {
+            case rate, ratio, window, exhausted
+            case runsOut = "runs_out"
+            case resetsIn = "resets_in"
+        }
+
+        public init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            rate = try c.decode(String.self, forKey: .rate)
+            ratio = try c.decode(Double.self, forKey: .ratio)
+            window = try c.decodeIfPresent(Window.self, forKey: .window) ?? .session
+            runsOut = try c.decodeIfPresent(String.self, forKey: .runsOut)
+            resetsIn = try c.decode(String.self, forKey: .resetsIn)
+            exhausted = try c.decodeIfPresent(Bool.self, forKey: .exhausted) ?? false
+        }
+
+        /// The pace line under the spend line, such as
+        /// `Using 1.5× weekly credit · runs out in 1d 4h`.
+        public var line: String {
+            if exhausted {
+                return "\(window.title) credit spent · resets in \(resetsIn)"
+            }
+            if let runsOut {
+                return "Using \(rate) \(window.adjective) credit · runs out in \(runsOut)"
+            }
+            return "Using \(rate) \(window.adjective) credit · lasts until reset"
+        }
+
+        /// The pace sentence for VoiceOver.
+        public var spokenLine: String {
+            if exhausted {
+                return "\(window.title) credit is spent, resets in \(resetsIn)"
+            }
+            if let runsOut {
+                return "using \(rate) your \(window.spokenAdjective) credit pace, runs out in \(runsOut), resets in \(resetsIn)"
+            }
+            return "using \(rate) your \(window.spokenAdjective) credit pace, lasts until reset in \(resetsIn)"
+        }
+    }
+
     /// The model family the numbers are for, such as `claude-opus-5-5`.
     public var family: String
     /// One prompt at the chat's model and thinking level.
@@ -97,6 +205,8 @@ public struct ChatCredit: Decodable, Hashable, Sendable {
     /// Each other choice's factor, by setting id, then choice id.
     public var factors: [String: [String: String]]
     public var suggestion: Suggestion?
+    /// Pace against the plan's budget window (usually weekly), when known.
+    public var pace: Pace?
 
     public init(
         family: String,
@@ -106,7 +216,8 @@ public struct ChatCredit: Decodable, Hashable, Sendable {
         basis: Basis,
         spans: Int,
         factors: [String: [String: String]],
-        suggestion: Suggestion?
+        suggestion: Suggestion?,
+        pace: Pace? = nil
     ) {
         self.family = family
         self.prompt = prompt
@@ -116,9 +227,10 @@ public struct ChatCredit: Decodable, Hashable, Sendable {
         self.spans = spans
         self.factors = factors
         self.suggestion = suggestion
+        self.pace = pace
     }
 
-    enum CodingKeys: String, CodingKey { case family, prompt, chat, hour, basis, spans, factors, suggestion }
+    enum CodingKeys: String, CodingKey { case family, prompt, chat, hour, basis, spans, factors, suggestion, pace }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -130,6 +242,7 @@ public struct ChatCredit: Decodable, Hashable, Sendable {
         spans = try c.decodeIfPresent(Int.self, forKey: .spans) ?? 0
         factors = try c.decodeIfPresent([String: [String: String]].self, forKey: .factors) ?? [:]
         suggestion = try c.decodeIfPresent(Suggestion.self, forKey: .suggestion)
+        pace = try c.decodeIfPresent(Pace.self, forKey: .pace)
     }
 
     /// The line under the composer, in parts: `1.1%/prompt`,
@@ -147,6 +260,7 @@ public struct ChatCredit: Decodable, Hashable, Sendable {
         if let prompt { sentences.append("About \(prompt) of plan credit per prompt") }
         if let chat { sentences.append("this chat used \(chat.amount)") }
         sentences.append("the last hour used \(hour)")
+        if let pace { sentences.append(pace.spokenLine) }
         return sentences.joined(separator: ", ")
     }
 

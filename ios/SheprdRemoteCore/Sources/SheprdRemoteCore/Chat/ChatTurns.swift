@@ -188,14 +188,13 @@ public struct TurnFilterState: Equatable, Sendable {
         return (Array(turns.dropFirst(hidden)), hidden)
     }
 
-    /// Ensures `shownTurns` includes `id` when jumping from a peeked earlier
-    /// turn back to the full conversation.
+    /// Reveal just enough earlier turns to include a prompt or its reply.
     public static func expandedShownTurns(
         current: Int,
         allTurns: [ArraySlice<Entry>],
         jumpingTo id: EntryId
     ) -> Int {
-        guard let index = allTurns.firstIndex(where: { $0.first?.id == id }) else {
+        guard let index = allTurns.lastIndex(where: { turn in turn.contains { $0.id == id } }) else {
             return current
         }
         return max(current, allTurns.count - index)
@@ -297,10 +296,17 @@ extension ChatTurns {
                         for part in message.parts {
                             if case let .markdown(blocks) = part {
                                 for block in blocks {
-                                    rows.append(ChatTurnRow(
-                                        id: .markdownBlock(entry.id, blockIndex),
-                                        kind: .markdownBlock(block)
-                                    ))
+                                    // Only the Play button needs a hosted row. Keep adjacent
+                                    // text, code and interactive fences in their usual cells.
+                                    let kind: ChatTurnRow.Kind
+                                    if case let .paragraph(line) = block, ChatVideo(block) != nil {
+                                        kind = .agentMessage(
+                                            id: entry.id, text: line, message: AgentMessage(parts: [.markdown([block])])
+                                        )
+                                    } else {
+                                        kind = .markdownBlock(block)
+                                    }
+                                    rows.append(ChatTurnRow(id: .markdownBlock(entry.id, blockIndex), kind: kind))
                                     blockIndex += 1
                                 }
                             }

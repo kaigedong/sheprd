@@ -1,4 +1,5 @@
 # Optional Material Icon Theme pack for the native Details pane.
-command = ["python3", "material.py"]
-kind    = "process"
-publish = "latest"
+# Rust in src/luau_window/material.rs.
+kind     = "native"
+interval = 10.0
+publish  = "latest"

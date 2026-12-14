@@ -15,8 +15,11 @@
 //! measured from the ledger's prompt settings, with defaults until enough
 //! were sent. Factors compare the same work priced for each model and level.
 
+mod pace;
+
 use super::{PlanRead, TurnSetting};
 use crate::usage::{Speed, Tokens, price};
+pub use pace::{PaceWindow, WindowPace};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
 
@@ -125,6 +128,10 @@ pub struct ProviderFit {
     pub last_hour_dollars: f64,
     /// The window's latest read.
     pub used: Option<f64>,
+    /// How fast the provider's budget window (weekly when available) is being
+    /// used compared to an even pace across it.
+    #[serde(default)]
+    pub pace: Option<WindowPace>,
 }
 
 /// What a chat session has spent.
@@ -237,6 +244,12 @@ fn fit(
         .iter()
         .rev()
         .find(|read| read.provider == name && read.window == WINDOW && read.host == "local")
+        .or_else(|| {
+            reads
+                .iter()
+                .rev()
+                .find(|read| read.provider == name && read.host == "local")
+        })
         .map(|read| read.account.clone());
     let window: Vec<&PlanRead> = reads
         .iter()
@@ -286,6 +299,7 @@ fn fit(
         .collect();
     let (reply, effort_fits) = replies_of(replies, efforts, &mine);
     let hour = now - HOUR_MS;
+    let pace = pace::window_pace(name, account.as_ref(), reads, now);
     ProviderFit {
         provider: name.to_owned(),
         account: account.flatten(),
@@ -304,6 +318,7 @@ fn fit(
             .map(Reply::dollars)
             .sum(),
         used: window.last().map(|read| read.used),
+        pace,
     }
 }
 

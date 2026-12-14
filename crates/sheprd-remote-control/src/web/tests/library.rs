@@ -38,6 +38,7 @@ async fn the_library_needs_a_paired_phone() {
     let id = record(&state, "Private", 1, Kind::Mockup, b"<p>");
     for request in [
         get("/api/v2/library"),
+        post("/api/v2/library/video", json!({})),
         get(&format!("/api/v2/library/{id}/thumb")),
         get(&format!("/api/v2/library/{id}/file")),
         post("/api/v2/library/purge", json!({"before": 2})),

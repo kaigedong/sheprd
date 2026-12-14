@@ -146,6 +146,8 @@ pub(super) struct Branches {
 /// The dialog's tab state and the listings behind its tabs.
 pub(crate) struct WorktreeSource {
     pub(super) tab: Tab,
+    /// Explicit requests to bring the existing window forward.
+    pub(super) raise: u32,
     pub(crate) backend: Option<super::worktree_backend::Backend>,
     pub(super) backend_probe: Option<super::worktree_backend::installed::Probe>,
     /// The backend the last worktree was created on from this dialog, read
@@ -326,7 +328,7 @@ impl SheprdWindow {
     /// Whether the worktree comes from a listing on the current host,
     /// including while Moonframe shows its selection for review.
     pub(crate) fn worktree_listing(&self) -> bool {
-        self.menu.page == Some(Page::Dialog(WorkspaceAction::NewWorktree))
+        self.workspace_dialog_page() == Some(Page::Dialog(WorkspaceAction::NewWorktree))
             && self
                 .menu
                 .worktree
@@ -337,7 +339,7 @@ impl SheprdWindow {
     /// Whether the shared search field has focus, so typing belongs to it even
     /// while the branch form is showing.
     pub(crate) fn worktree_search_focused(&self, window: &gpui::Window, cx: &gpui::App) -> bool {
-        self.menu.page == Some(Page::Dialog(WorkspaceAction::NewWorktree))
+        self.workspace_dialog_page() == Some(Page::Dialog(WorkspaceAction::NewWorktree))
             && self
                 .menu
                 .worktree
@@ -348,7 +350,7 @@ impl SheprdWindow {
     /// Whether the branch form's name field has focus, so its typing, Enter
     /// aside, never reaches the branch draft.
     pub(crate) fn worktree_name_focused(&self, window: &gpui::Window, cx: &gpui::App) -> bool {
-        self.menu.page == Some(Page::Dialog(WorkspaceAction::NewWorktree))
+        self.workspace_dialog_page() == Some(Page::Dialog(WorkspaceAction::NewWorktree))
             && self
                 .menu
                 .worktree
@@ -385,7 +387,7 @@ impl SheprdWindow {
             window,
             |this, search, _: &crate::search_input::Changed, window, cx| {
                 let text = search.read(cx).text().to_owned();
-                this.search_worktree_sources(&text, window, cx);
+                this.with_worktree(|this| this.search_worktree_sources(&text, window, cx));
             },
         );
         let name = cx.new(SearchInput::new);
@@ -396,7 +398,9 @@ impl SheprdWindow {
         let naming = cx.subscribe_in(
             &name,
             window,
-            |this, _, _: &crate::search_input::Changed, _, cx| this.follow_worktree_name(cx),
+            |this, _, _: &crate::search_input::Changed, _, cx| {
+                this.with_worktree(|this| this.follow_worktree_name(cx))
+            },
         );
         // The branch is what most people type; the name is optional, since an
         // empty one lets the daemon name the workspace. The proposal starts
@@ -417,6 +421,7 @@ impl SheprdWindow {
         let prompt = self.new_worktree_prompt(cx);
         self.menu.worktree = Some(WorktreeSource {
             tab: Tab::New,
+            raise: 0,
             backend: None,
             backend_probe: None,
             last_backend: crate::worktree_landing::Remembered::backend(cx),
@@ -453,7 +458,7 @@ impl SheprdWindow {
 
     /// The listed repository is a GitLab project.
     pub(super) fn worktree_on_gitlab(&self) -> bool {
-        self.menu.worktree.as_ref().is_some_and(|source| {
+        self.menu.worktree_source().is_some_and(|source| {
             matches!(
                 source.lookup.forge(),
                 Some(repo_items::Forge::GitLab { .. })
@@ -538,7 +543,7 @@ impl SheprdWindow {
         window: &mut gpui::Window,
         cx: &mut Context<Self>,
     ) {
-        self.select_worktree_tab(Tab::Existing, window, cx);
+        self.with_worktree(|this| this.select_worktree_tab(Tab::Existing, window, cx));
     }
 
     pub(super) fn select_worktree_tab(
@@ -567,30 +572,25 @@ impl SheprdWindow {
         let retry_branches = !source.branches.listed && !source.branches.loading;
         let list_checkouts = !source.checkouts.listed && source.checkouts.request.is_none();
         match tab {
-            Tab::New => window.focus(&self.menu.focus, cx),
-            Tab::Existing => {
-                if list_checkouts {
-                    self.list_checkouts(cx);
-                }
-                window.focus(&search.read(cx).focus.clone(), cx);
-            }
-            Tab::Branches => {
-                if retry_branches {
-                    self.list_branches(cx);
-                }
-                window.focus(&search.read(cx).focus.clone(), cx);
-            }
-            Tab::Items(_) => {
-                window.focus(&search.read(cx).focus.clone(), cx);
-                self.list_repo_items();
-            }
+            Tab::Existing if list_checkouts => self.list_checkouts(cx),
+            Tab::Branches if retry_branches => self.list_branches(cx),
+            Tab::Items(_) => self.list_repo_items(),
+            _ => {}
         }
+        if self.menu.page.is_some() {
+            let focus = if tab == Tab::New {
+                self.menu.focus.clone()
+            } else {
+                search.read(cx).focus.clone()
+            };
+            window.focus(&focus, cx);
+        }
+        self.refresh_worktree_landing_host(cx);
         cx.notify();
     }
 
-    /// Ask the daemon for the repository's checkouts. The answer comes through
-    /// the window's one correlated dialog slot, so nothing is asked while a
-    /// creation or a removal is still waiting on it.
+    /// List through the same slot the form uses to open a checkout.
+    /// The standalone window has its own slot alongside the main menu.
     fn list_checkouts(&mut self, cx: &mut Context<Self>) {
         // Git keeps a kept workspace's checkouts; the app lists them itself.
         if self.kept_checkout().is_some() {
@@ -617,9 +617,11 @@ impl SheprdWindow {
                 .target
                 .as_ref()
                 .ok_or(crate::Error::StaleWorkspace)?;
-            self.endpoints[self.selected_endpoint]
-                .connection
-                .request_dialog(&target.boot_id, Method::WorktreeList, target.list_params())
+            self.request_checkout_direct(
+                &target.boot_id,
+                Method::WorktreeList,
+                target.list_params(),
+            )
         })();
         let Some(source) = &mut self.menu.worktree else {
             return;
@@ -636,13 +638,14 @@ impl SheprdWindow {
     /// Apply the daemon's worktree list when it is the answer the dialog is
     /// waiting for.
     pub(super) fn apply_checkout_list(&mut self, cx: &mut Context<Self>) {
+        let slot = self.checkout_slot();
         let Some(source) = &mut self.menu.worktree else {
             return;
         };
         let Some(request) = source.checkouts.request.as_deref() else {
             return;
         };
-        let Some((id, Some(result))) = &self.live.dialog_response else {
+        let Some((id, Some(result))) = slot.reply(&self.live) else {
             return;
         };
         if id != request {
@@ -683,28 +686,30 @@ impl SheprdWindow {
         source.branches.task = Some(cx.spawn(async move |this, cx| {
             let result = work.await;
             let _ = this.update(cx, |this, cx| {
-                if this.menu.endpoint_target != endpoint {
-                    return;
-                }
-                let Some(source) = this
-                    .menu
-                    .worktree
-                    .as_mut()
-                    .filter(|source| source.search.entity_id() == request)
-                else {
-                    return;
-                };
-                let branches = &mut source.branches;
-                branches.loading = false;
-                match result {
-                    Ok(entries) => {
-                        branches.entries = entries;
-                        branches.listed = true;
+                this.with_worktree(|this| {
+                    if this.menu.endpoint_target != endpoint {
+                        return;
                     }
-                    Err(error) => branches.message = Some(error.to_string()),
-                }
-                source.refresh();
-                cx.notify();
+                    let Some(source) = this
+                        .menu
+                        .worktree
+                        .as_mut()
+                        .filter(|source| source.search.entity_id() == request)
+                    else {
+                        return;
+                    };
+                    let branches = &mut source.branches;
+                    branches.loading = false;
+                    match result {
+                        Ok(entries) => {
+                            branches.entries = entries;
+                            branches.listed = true;
+                        }
+                        Err(error) => branches.message = Some(error.to_string()),
+                    }
+                    source.refresh();
+                    cx.notify();
+                })
             });
         }));
     }
@@ -841,6 +846,10 @@ impl SheprdWindow {
     /// Drain the listing worker: report what it found, and queue the creation a
     /// finished branch fetch was preparing for.
     pub(crate) fn poll_worktree_source(&mut self, cx: &mut Context<Self>) {
+        self.with_worktree(|this| this.poll_worktree_lookup(cx));
+    }
+
+    fn poll_worktree_lookup(&mut self, cx: &mut Context<Self>) {
         self.probe_worktree_backends(cx);
         let Some(source) = &mut self.menu.worktree else {
             return;

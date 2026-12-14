@@ -2,7 +2,7 @@
 //! behind an "Other" field, and a fan-out lane's host chip. Everything is
 //! drawn from the picker's prepared candidates.
 
-use super::{Candidate, Picker, Repository, Slot};
+use crate::dispatch::{Candidate, Picker, Repository, Slot};
 use crate::{SheprdWindow, config::corners, i18n::fl, toggles::radio};
 use gpui::{prelude::*, *};
 
@@ -55,6 +55,16 @@ pub(crate) fn cpu_level(value: f32) -> &'static str {
     }
 }
 
+impl Candidate {
+    pub(crate) fn worktree_label(&self) -> String {
+        if self.endpoint_id == crate::endpoint::LOCAL && self.online {
+            fl!("dispatch-local")
+        } else {
+            self.label.clone()
+        }
+    }
+}
+
 impl SheprdWindow {
     fn dispatch_meter(&self, value: Option<f32>, width: f32) -> Div {
         let theme = &self.theme;
@@ -102,6 +112,9 @@ impl SheprdWindow {
                 .is_some_and(|fan_out| fan_out.assign(lane, endpoint_id)),
         };
         if changed {
+            if matches!(slot, Slot::Dialog) {
+                self.refresh_worktree_landing_host(cx);
+            }
             self.menu.error = None;
         }
         cx.notify();
@@ -186,7 +199,7 @@ impl SheprdWindow {
     /// A new machine from `sandbox`, made when the dialog creates.
     fn sandbox_tile(
         &self,
-        sandbox: super::Sandbox,
+        sandbox: crate::dispatch::Sandbox,
         chosen: bool,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
@@ -370,7 +383,7 @@ impl SheprdWindow {
             ));
         }
         for &sandbox in picker.sandboxes() {
-            let picked = picker.destination() == super::Destination::Sandbox(sandbox);
+            let picked = picker.destination() == crate::dispatch::Destination::Sandbox(sandbox);
             tiles = tiles.child(self.sandbox_tile(sandbox, picked, cx));
         }
         let picker_view = div()
@@ -433,7 +446,7 @@ impl SheprdWindow {
                             .flex_1()
                             .min_w_0()
                             .truncate()
-                            .child(candidate.label.clone()),
+                            .child(candidate.worktree_label()),
                     )
                     .children(
                         tag(candidate, is_first)
@@ -453,7 +466,7 @@ impl SheprdWindow {
             );
         }
         for &sandbox in picker.sandboxes() {
-            let picked = picker.destination() == super::Destination::Sandbox(sandbox);
+            let picked = picker.destination() == crate::dispatch::Destination::Sandbox(sandbox);
             rows = rows.child(self.sandbox_tile(sandbox, picked, cx));
         }
         let column = div()
@@ -613,7 +626,7 @@ impl SheprdWindow {
 }
 
 /// The provider's name and what it calls a machine, for a sandbox tile.
-pub(crate) fn sandbox_names(sandbox: super::Sandbox) -> (&'static str, &'static str) {
+pub(crate) fn sandbox_names(sandbox: crate::dispatch::Sandbox) -> (&'static str, &'static str) {
     #[cfg(feature = "cloud")]
     return (crate::cloud::name(sandbox), crate::cloud::noun(sandbox));
     #[cfg(not(feature = "cloud"))]

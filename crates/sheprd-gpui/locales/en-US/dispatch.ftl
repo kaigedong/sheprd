@@ -25,6 +25,9 @@ dispatch-sandbox-own = Its own files and limits
 dispatch-sandbox-made = Made when you create
 dispatch-created-unopened = Created { $path } on { $host }, but the destination changed or could not be shown. The checkout remains on that host.
 
+# This computer as the destination of a new checkout.
+dispatch-local = Local
+
 # A host tile's facts.
 dispatch-cores-free =
     { $count ->

@@ -53,6 +53,8 @@ pub(crate) fn picture_caption(chat: &ChatPane, picture: Picture) -> Option<Strin
 enum Showing {
     /// The conversation's own.
     Chat(Picture),
+    /// A linked file, decoded with the same limits as a transcript picture.
+    File(std::path::PathBuf, Drawn),
     /// The rail's Shared here section.
     Shared(Box<shared::Gallery>),
 }
@@ -102,6 +104,15 @@ impl Viewer {
         let picture = match &self.showing {
             Showing::Chat(picture) => *picture,
             Showing::Shared(gallery) => return Some(gallery.frame()),
+            Showing::File(path, drawn) => {
+                return Some(Frame {
+                    caption: Some(assets::saved_name(path)),
+                    next: false,
+                    previous: false,
+                    position: None,
+                    show: Show::Ready(drawn),
+                });
+            }
         };
         let Shown::Ready(drawn) = chat.prepared.visuals.shown(picture.id) else {
             return None;
@@ -115,9 +126,9 @@ impl Viewer {
         })
     }
 
-    /// Whether it shows the library's pictures rather than the transcript's.
-    pub(in crate::chat) fn is_shared(&self) -> bool {
-        matches!(self.showing, Showing::Shared(_))
+    /// Whether the viewer owns its picture independently of the transcript.
+    pub(in crate::chat) fn owns_picture(&self) -> bool {
+        !matches!(self.showing, Showing::Chat(_))
     }
 
     /// The textures only the viewer holds, and the library thumbnails it
@@ -125,6 +136,7 @@ impl Viewer {
     pub(in crate::chat) fn into_released(self) -> (Vec<Arc<RenderImage>>, Vec<shared::Thumb>) {
         match self.showing {
             Showing::Chat(_) => (Vec::new(), Vec::new()),
+            Showing::File(_, drawn) => (vec![drawn.texture], Vec::new()),
             Showing::Shared(gallery) => gallery.into_released(),
         }
     }
@@ -187,6 +199,37 @@ impl SheprdWindow {
         cx: &mut Context<Self>,
     ) {
         self.show_chat_viewer(pane_id, Showing::Chat(picture), window, cx);
+    }
+
+    pub(crate) fn open_attachment_image(
+        &mut self,
+        pane_id: &str,
+        path: std::path::PathBuf,
+        image: Drawn,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.show_chat_viewer(pane_id, Showing::File(path, image), window, cx);
+    }
+
+    fn open_picture_outside(&mut self, pane_id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(viewer) = self
+            .chats
+            .pane(pane_id)
+            .and_then(|pane| pane.viewer.as_ref())
+            .filter(|viewer| !viewer.closing)
+        else {
+            return;
+        };
+        match &viewer.showing {
+            Showing::File(path, _) => self.open_in_system_app(path.clone(), cx),
+            Showing::Shared(_) => self.open_shared_outside(pane_id, window, cx),
+            Showing::Chat(_) => {
+                if let Some((image, caption)) = self.open_chat_picture(pane_id) {
+                    self.open_encoded_picture(image, caption, cx);
+                }
+            }
+        }
     }
 
     fn show_chat_viewer(
@@ -298,6 +341,7 @@ impl SheprdWindow {
         };
         let current = match &mut viewer.showing {
             Showing::Chat(picture) => *picture,
+            Showing::File(..) => return,
             Showing::Shared(gallery) => {
                 if gallery.step(forward) {
                     self.load_shared_picture(pane_id, cx);
@@ -457,6 +501,19 @@ impl SheprdWindow {
             }));
             toolbar_items.push(copy_button.into_any_element());
             toolbar_items.push(download_button.into_any_element());
+            let pane_id = chat.target.pane_id.clone();
+            toolbar_items.push(
+                button(
+                    "chat-viewer-external",
+                    "icons/external.svg",
+                    fl!("chat-file-outside"),
+                )
+                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                    cx.stop_propagation();
+                    this.open_picture_outside(&pane_id, window, cx);
+                }))
+                .into_any_element(),
+            );
         }
         let controls = (!toolbar_items.is_empty()).then(|| {
             div()

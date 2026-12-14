@@ -108,11 +108,15 @@ impl ChatState {
 
 /// Locates `sheprd-acp` (or `herdr-acp`) beside this executable or on `PATH`.
 pub fn find_program() -> Option<PathBuf> {
-    let names: &[&str] = if cfg!(windows) {
-        &["sheprd-acp.exe", "herdr-acp.exe"]
-    } else {
-        &["sheprd-acp", "herdr-acp"]
-    };
+    find_beside(&["sheprd-acp", "herdr-acp"])
+}
+
+/// Locates the first of `names` beside this executable or on `PATH`.
+pub fn find_beside(names: &[&str]) -> Option<PathBuf> {
+    let names = names
+        .iter()
+        .map(|name| format!("{name}{}", std::env::consts::EXE_SUFFIX))
+        .collect::<Vec<_>>();
     let beside = std::env::current_exe()
         .ok()
         .and_then(|exe| std::fs::canonicalize(exe).ok())
@@ -137,7 +141,7 @@ pub fn find_program() -> Option<PathBuf> {
         dirs.push(PathBuf::from(dir));
     }
     for dir in dirs {
-        for name in names {
+        for name in &names {
             let candidate = dir.join(name);
             if candidate.is_file() {
                 return Some(candidate);

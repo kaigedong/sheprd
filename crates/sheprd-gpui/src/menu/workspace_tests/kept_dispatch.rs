@@ -212,6 +212,7 @@ fn a_herdr_1_dispatch_still_follows_its_workspace(cx: &mut TestAppContext) {
                 Ok(Dispatched::Herdr1(Created {
                     endpoint_id: "ssh:box".into(),
                     workspace_id: "w9".into(),
+                    root_pane: None,
                     checkout: None,
                 })),
             ));

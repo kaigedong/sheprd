@@ -10,15 +10,12 @@ use super::{
 };
 use crate::SheprdWindow;
 use gpui::{Context, Window};
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+use std::sync::{Arc, Mutex, PoisonError};
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     rc::Rc,
     sync::mpsc::{self, Receiver, SyncSender, TrySendError},
-};
-#[cfg(any(target_os = "macos", target_os = "linux"))]
-use std::{
-    collections::HashSet,
-    sync::{Arc, Mutex, PoisonError},
 };
 #[cfg(target_os = "macos")]
 use wry::raw_window_handle::HasWindowHandle;
@@ -135,6 +132,7 @@ pub(crate) struct Pages {
     parked: HashMap<TabId, super::parking::Parked>,
     /// What starts a new fetch budget for each host's page when it reloads.
     host_loads: HashMap<TabId, PageLoads>,
+    offline: HashSet<TabId>,
     /// Reads local pages' files; started with the first page.
     preview: Option<Rc<Preview>>,
     /// The theme the kit serves local pages, and the colors it came from.
@@ -172,6 +170,7 @@ impl Default for Pages {
             #[cfg(target_os = "macos")]
             parked: HashMap::new(),
             host_loads: HashMap::new(),
+            offline: HashSet::new(),
             preview: None,
             theme: Default::default(),
             light: None,
@@ -221,15 +220,14 @@ fn report(sender: &SyncSender<Event<Source>>, event: Event<Source>) {
 }
 
 /// The handlers every page has, its own or a popup's, reporting as `source`.
-/// `allow_related_popup` is `false` for tabs with a local preview folder so a
-/// web popup never shares a local tab's `WebContext` / scheme handler.
+/// A web popup must never share a local tab's preview scheme handler.
 /// `loads` hears when a host's page starts loading, at the top level or on
 /// reload, which gives it a new fetch budget.
 fn with_handlers<'a>(
     builder: wry::WebViewBuilder<'a>,
     source: Source,
     outbox: &Outbox,
-    allow_related_popup: bool,
+    navigation: Navigation,
     loads: Option<PageLoads>,
 ) -> wry::WebViewBuilder<'a> {
     let (title, loaded, posted, popup) = (
@@ -240,9 +238,12 @@ fn with_handlers<'a>(
     );
     builder
         .with_devtools(cfg!(debug_assertions))
-        .with_navigation_handler(move |url| navigable_from(source, &url))
+        .with_navigation_handler(move |url| navigation.allows(&url))
         .with_new_window_req_handler(move |url, features| {
-            new_window(source, url, features, &popup, allow_related_popup)
+            if navigation == Navigation::Confined {
+                return wry::NewWindowResponse::Deny;
+            }
+            new_window(source, url, features, &popup, navigation == Navigation::Web)
         })
         // Nothing a page offers is saved to disk.
         .with_download_started_handler(|_, _| false)
@@ -267,13 +268,6 @@ fn with_handlers<'a>(
         })
 }
 
-/// Whether a page at `opener` may open a new window or tab. Chat pages are
-/// not tabs in the store and may load without a click, so they cannot spawn
-/// popups or reach external hosts via `window.open`.
-fn allows_new_window(opener: Source) -> bool {
-    !matches!(opener, Source::Tab(id) if id.is_panel())
-}
-
 /// Answers a page's request for a new window. On macOS and Linux X11/XWayland
 /// the popup is built now, linked to its opener; elsewhere, or when that
 /// fails, the address opens in a new, unrelated tab.
@@ -284,10 +278,6 @@ fn new_window(
     outbox: &Outbox,
     allow_related_popup: bool,
 ) -> wry::NewWindowResponse {
-    if !allows_new_window(opener) {
-        let _ = (url, features, allow_related_popup);
-        return wry::NewWindowResponse::Deny;
-    }
     #[cfg(target_os = "macos")]
     if allow_related_popup
         && let (Some(mtm), Ok(address)) = (objc2::MainThreadMarker::new(), WebUrl::try_from(&*url))
@@ -296,7 +286,13 @@ fn new_window(
     {
         let key = NEXT_POPUP.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let source = Source::Popup(key);
-        let builder = with_handlers(wry::WebViewBuilder::new(), source, outbox, true, None);
+        let builder = with_handlers(
+            wry::WebViewBuilder::new(),
+            source,
+            outbox,
+            Navigation::Web,
+            None,
+        );
         let closed = outbox.closed.clone();
         let built = super::popup::build(
             builder,
@@ -331,7 +327,13 @@ fn new_window(
     {
         let key = NEXT_POPUP.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let source = Source::Popup(key);
-        let builder = with_handlers(wry::WebViewBuilder::new(), source, outbox, true, None);
+        let builder = with_handlers(
+            wry::WebViewBuilder::new(),
+            source,
+            outbox,
+            Navigation::Web,
+            None,
+        );
         let closed = outbox.closed.clone();
         let built = super::popup::build(builder, features.opener, &parent, move || {
             closed
@@ -361,32 +363,36 @@ fn new_window(
     wry::NewWindowResponse::Deny
 }
 
-/// Pages leave only for web addresses and the preview scheme. Anything
-/// else, such as `file:` or an application's custom scheme, stays unopened
-/// rather than reaching the OS.
-fn navigable(url: &str) -> bool {
-    url == "about:blank"
-        || url.starts_with("about:srcdoc")
-        || url.starts_with("herdr-preview://localhost/")
-        || WebUrl::try_from(url).is_ok()
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Navigation {
+    /// Chat panels and offline attachments cannot leave the preview or open popups.
+    Confined,
+    Local,
+    Web,
 }
 
-/// Whether the page `source` may go to `url`. A chat's page is the agent's
-/// and may load without a click, so it stays on its own local page: going
-/// to the web would reach a host no one chose. Popups are always web pages
-/// and never navigate to the local preview scheme.
-fn navigable_from(source: Source, url: &str) -> bool {
-    match source {
-        Source::Tab(id) if id.is_panel() => {
-            url == "about:blank"
-                || url.starts_with("about:srcdoc")
-                || super::PostedFrom::of(url) == super::PostedFrom::Preview
+impl Navigation {
+    fn for_tab(id: TabId, offline: bool, has_folder: bool) -> Self {
+        if id.is_panel() || offline {
+            Self::Confined
+        } else if has_folder {
+            Self::Local
+        } else {
+            Self::Web
         }
-        #[cfg(any(target_os = "macos", target_os = "linux"))]
-        Source::Popup(_) => {
-            url == "about:blank" || url.starts_with("about:srcdoc") || WebUrl::try_from(url).is_ok()
+    }
+
+    fn allows(self, url: &str) -> bool {
+        if url == "about:blank" || url.starts_with("about:srcdoc") {
+            return true;
         }
-        _ => navigable(url),
+        match self {
+            Self::Confined => super::PostedFrom::of(url) == super::PostedFrom::Preview,
+            Self::Local => {
+                url.starts_with("herdr-preview://localhost/") || WebUrl::try_from(url).is_ok()
+            }
+            Self::Web => WebUrl::try_from(url).is_ok(),
+        }
     }
 }
 
@@ -456,28 +462,6 @@ impl Pages {
         window: &mut Window,
         cx: &mut Context<SheprdWindow>,
     ) -> crate::Result<()> {
-        self.ensure_with_csp(tab, None, window, cx)
-    }
-
-    /// Like [`Self::ensure`], but serves the page's preview responses with
-    /// [`super::preview::OFFLINE_CSP`] in the `Content-Security-Policy` HTTP
-    /// header so auto-loaded chat pages cannot reach the network.
-    pub(crate) fn ensure_offline(
-        &mut self,
-        tab: &Tab,
-        window: &mut Window,
-        cx: &mut Context<SheprdWindow>,
-    ) -> crate::Result<()> {
-        self.ensure_with_csp(tab, Some(super::preview::OFFLINE_CSP), window, cx)
-    }
-
-    fn ensure_with_csp(
-        &mut self,
-        tab: &Tab,
-        csp: Option<&'static str>,
-        window: &mut Window,
-        cx: &mut Context<SheprdWindow>,
-    ) -> crate::Result<()> {
         // A machine's display takes a page's place, without a web view. The
         // machine runs on this computer, so a tab of another host's
         // workspace never gets it.
@@ -515,6 +499,8 @@ impl Pages {
         {
             return Ok(());
         }
+        let offline = matches!(location, Location::Local { file } if file.offline());
+        let csp = offline.then_some(super::preview::OFFLINE_CSP);
         let id = tab.id;
         let preview = match &self.preview {
             Some(preview) => preview.clone(),
@@ -558,11 +544,14 @@ impl Pages {
         if let Some(loads) = &loads {
             self.host_loads.insert(id, loads.clone());
         }
+        if offline {
+            self.offline.insert(id);
+        }
         let builder = with_handlers(
             wry::WebViewBuilder::new(),
             Source::Tab(id),
             &self.outbox,
-            root.is_none(),
+            Navigation::for_tab(id, offline, root.is_some()),
             loads,
         )
         .with_focused(false)
@@ -573,7 +562,7 @@ impl Pages {
         } else {
             ""
         })
-        .with_initialization_script(if csp.is_some() {
+        .with_initialization_script(if offline {
             super::preview::OFFLINE_SCRIPT
         } else {
             ""
@@ -774,6 +763,7 @@ impl Pages {
         }
         self.building.remove(&id);
         self.host_loads.remove(&id);
+        self.offline.remove(&id);
         self.shown.retain(|shown| *shown != id);
         self.drawn.borrow_mut().remove(&id);
         // Dropping the page hides it; the platform releases its view with
@@ -792,6 +782,12 @@ impl Pages {
     /// Loads `location` in tab `id`'s page. A page still being built loads
     /// the latest such location once built.
     pub(crate) fn load(&mut self, id: TabId, location: &Location) {
+        // An explicit address change needs a fresh view without the
+        // attachment's fixed navigation policy and private folder.
+        if self.offline.contains(&id) && matches!(location, Location::Web { .. }) {
+            self.close(id);
+            return;
+        }
         if let Some(build) = self.building.get_mut(&id) {
             build.location = Some(location.clone());
             return;

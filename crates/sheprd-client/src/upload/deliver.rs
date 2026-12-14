@@ -122,14 +122,17 @@ mod posix {
     use crate::{
         StorageOperation,
         ssh::{ChildGuard, quote},
-        upload::posix::{check, copy, finish, retry, shell, total_size, write_bytes},
+        upload::posix::{
+            check, copy, finish, retry, set_nonblocking, shell, spawn_piped, total_size,
+            write_bytes,
+        },
     };
     use std::{
         fs::{self, File},
         io::{self, Read, Write},
         os::unix::fs::PermissionsExt,
         path::Path,
-        process::{ChildStdin, ChildStdout, Stdio},
+        process::Stdio,
         time::{Duration, Instant},
     };
 
@@ -482,36 +485,6 @@ complete=1
     }
 
     const MAX_TRAILING_DRAIN: usize = 64 * 1024;
-
-    fn set_nonblocking(fd: &impl std::os::fd::AsFd) -> Result<()> {
-        rustix::io::ioctl_fionbio(fd, true).map_err(|e| Error::UploadIo(io::Error::from(e)))
-    }
-
-    /// Spawn a delivery route with separate nonblocking stdin/stdout pipes.
-    /// Closing `stdin` sends EOF cleanly without relying on `AF_UNIX`
-    /// `socketpair` half-close (`shutdown(SHUT_WR)`), which can stall a reader
-    /// on macOS under concurrent load.
-    fn spawn_piped(mut command: Command) -> Result<(ChildStdin, ChildStdout, ChildGuard)> {
-        command
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            // Remote diagnostics may contain secrets or terminal controls.
-            .stderr(Stdio::null());
-        let mut child = ChildGuard(command.spawn().map_err(Error::UploadIo)?);
-        let stdin = child
-            .0
-            .stdin
-            .take()
-            .ok_or_else(|| Error::UploadIo(io::ErrorKind::BrokenPipe.into()))?;
-        let stdout = child
-            .0
-            .stdout
-            .take()
-            .ok_or_else(|| Error::UploadIo(io::ErrorKind::BrokenPipe.into()))?;
-        set_nonblocking(&stdin)?;
-        set_nonblocking(&stdout)?;
-        Ok((stdin, stdout, child))
-    }
 
     fn stream_tar(
         dir: &Path,

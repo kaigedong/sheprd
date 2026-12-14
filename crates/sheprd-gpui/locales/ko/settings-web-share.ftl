@@ -1,0 +1,12 @@
+settings-web-share-title = 웹 공유
+settings-web-share-description = 첫 번째 릴레이를 거쳐, 공개 HTTPS 주소로 어느 브라우저에서든 이 컴퓨터의 웹 앱을 엽니다.
+settings-web-share-note = 첫 번째 릴레이의 웹 영역 아래 공개 주소에서 웹 앱을 제공합니다. Let's Encrypt 인증서는 이 컴퓨터만 가집니다. 브라우저는 여전히 여기서 승인하는 코드로 페어링합니다.
+settings-web-share-off = 꺼짐
+settings-web-share-not-running = 원격 제어와 함께 시작합니다.
+settings-web-share-waiting = 첫 번째 릴레이를 기다리는 중입니다.
+settings-web-share-no-zone = { $relay }은(는) 웹 공유를 제공하지 않습니다.
+settings-web-share-issuing = { $url }의 인증서를 받는 중
+settings-web-share-ready = { $url }
+settings-web-share-ready-warning = { $url } — 경고: { $warning }
+settings-web-share-failed = 인증서를 받지 못했습니다: { $error }
+settings-web-share-copy = 주소 복사

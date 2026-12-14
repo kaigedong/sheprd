@@ -58,6 +58,16 @@ thread_local! {
     static LEAVING: Cell<bool> = const { Cell::new(false) };
 }
 
+/// A draft can change during a long machine shutdown. If it holds the
+/// final quit, allow machines to start and be saved on a later attempt.
+fn hold_for_editors(cx: &mut App) -> bool {
+    let hold = crate::window::hold_editor_quit(cx);
+    if hold && LEAVING.replace(false) {
+        vm::reopen();
+    }
+    hold
+}
+
 /// Installs the platform app-quit handler once.
 pub(super) fn install(cx: &mut App) {
     if INSTALLED.replace(true) {
@@ -92,7 +102,11 @@ pub(crate) fn request_quit(cx: &mut App) {
         drain_running(waiter.clone(), running).await;
         WAITING.set(false);
         LEAVING.set(true);
-        waiter.update(|cx| cx.quit());
+        waiter.update(|cx| {
+            if !hold_for_editors(cx) {
+                cx.quit();
+            }
+        });
     })
     .detach();
 }
@@ -157,10 +171,16 @@ extern "C-unwind" fn should_terminate(
     _: &AnyObject,
 ) -> NSApplicationTerminateReply {
     let running = vm::running();
-    let app = vm::app().filter(|_| !running.is_empty() && !LEAVING.get());
-    let Some(app) = app else {
+    let Some(app) = vm::app() else {
         return NSApplicationTerminateReply::TerminateNow;
     };
+    // Dock and system termination requests bypass the app's Quit action.
+    if app.update(hold_for_editors) {
+        return NSApplicationTerminateReply::TerminateCancel;
+    }
+    if running.is_empty() || LEAVING.get() {
+        return NSApplicationTerminateReply::TerminateNow;
+    }
     let event = NSAppleEventManager::sharedAppleEventManager().currentAppleEvent();
     let way = if event.is_some() {
         Way::Reply
@@ -301,7 +321,8 @@ fn wait_macos(app: AsyncApp, names: Vec<super::Name>, way: Way) {
             }
             Way::Reply => {
                 if let Some(mtm) = MainThreadMarker::new() {
-                    NSApplication::sharedApplication(mtm).replyToApplicationShouldTerminate(true);
+                    let hold = waiter.update(hold_for_editors);
+                    NSApplication::sharedApplication(mtm).replyToApplicationShouldTerminate(!hold);
                 }
             }
         }

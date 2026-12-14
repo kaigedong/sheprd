@@ -61,6 +61,7 @@ impl Element {
                 "stop",
                 "open_url",
                 "draft_review",
+                "draft_all_reviews",
                 "refresh_reviews",
                 "trigger_review",
                 "draft_greptile",
@@ -84,6 +85,7 @@ impl Element {
                 "stop",
                 "open_url",
                 "draft_review",
+                "draft_all_reviews",
                 "refresh_reviews",
                 "trigger_review",
                 "draft_greptile",
@@ -247,6 +249,8 @@ pub enum Action {
     OpenUrl(String),
     /// Draft a safe fix prompt for review finding `finding_id` in the active chat.
     ChatDraftReview(String),
+    /// Draft one fix prompt for every open finding in the active chat.
+    ChatDraftAllReviews,
     /// Refresh review service insights for the active chat.
     ChatRefreshReviews,
     /// Queue a new review of the active chat's pull request.

@@ -148,8 +148,6 @@ pub(crate) enum Page {
     Usage(crate::usage::Provider),
     /// A daemon refused the handshake until one side is updated.
     VersionMismatch,
-    /// Suggestions waiting when the person comes back after hours away.
-    WelcomeBack,
     Workspace,
     /// Asks whether to trust a repository's worktree script before it runs.
     WorktreeScript,

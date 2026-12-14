@@ -4,6 +4,10 @@
 
 local SHEPRD = "provider:sheprd"
 local meta_row = use "sheprd-meta-row"
+local agent_card = use "sheprd-agent-card"
+
+-- The lift of the selected column entry, as the Agents panel lifts its selected card.
+local LIFT_SHADOW = "0 1px 2px #0000000f, 0 3px 10px #00000014"
 
 local function is_random_slug(s: string?): boolean
 	if type(s) ~= "string" or s == "" then return false end
@@ -180,9 +184,8 @@ return mod {
 					style = {
 						padding = { x = 9, y = 8 },
 						radius = 10,
-						border = "all",
-						border_color = if sel then theme.accent else theme.active,
-						background = if sel then theme.active else theme.surface,
+						background = if sel then theme.background elseif theme.foreground then `{theme.foreground}0d` else theme.surface,
+						shadow = if sel then LIFT_SHADOW else nil,
 					},
 					ui.row {
 						align = "center",
@@ -243,29 +246,24 @@ return mod {
 			local primary_agent = entry.primary_agent
 			local title, used_note, is_quiet = smart_ws_title(ws, primary_agent)
 			local proj_label = ws.project_name or ws.repo
-			local st_col = (theme.status and theme.status[ws.agent_status]) or theme.muted
 			return ui.column {
 				key = `hwt_{i}`,
 				grow = true,
 				gap = "none",
 				style = { padding = { bottom = 6 } },
-				ui.column {
-					grow = true,
-					gap = "none",
+				agent_card {
+					look = "tile",
+					stack = "none",
+					selected = ws.focused == true,
+					unread = (primary_agent and primary_agent.unread == true) or false,
+					status = ws.agent_status,
+					theme = theme,
 					msg = { focus_workspace = ws.id, endpoint = ws.endpoint or chosen.id },
 					to = SHEPRD,
 					context = { menu = "workspace", workspace = ws.id, endpoint = ws.endpoint or chosen.id },
-					style = {
-						padding = { x = 10, y = 8 },
-						radius = 10,
-						border = "all",
-						border_color = if ws.focused then theme.accent elseif ws.agent_status == "blocked" then theme.danger else theme.active,
-						background = if ws.focused then theme.active else theme.surface,
-					},
 					ui.row {
 						align = "center",
 						gap = "small",
-						ui.row { width = 7, height = 7, shrink = false, style = { radius = 4, background = st_col } },
 						if proj_label and proj_label ~= "" and proj_label ~= title then
 							ui.text { proj_label, size = "small", weight = "semibold", tone = "muted", truncate = true }
 						else false,

@@ -368,6 +368,7 @@ impl SheprdWindow {
                 update.bells = 0;
                 update.window_title = None;
                 update.dialog_response = None;
+                update.worktree_response = None;
                 parked.live = update;
                 changed = true;
             }

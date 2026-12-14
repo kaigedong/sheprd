@@ -23,6 +23,11 @@ impl SheprdWindow {
         self.pr_actions.track(target);
         let mut changed = self.pr_actions.poll();
         if self.pr_actions.take_settled() {
+            if let Some(outcome) = self.pr_actions.outcome() {
+                for url in &outcome.merged_urls {
+                    self.menu.pr_cache.mark_merged(url);
+                }
+            }
             if self.main_signed_in()
                 && let Some(input) = self.git_input()
             {

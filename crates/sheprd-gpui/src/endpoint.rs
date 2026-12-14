@@ -613,6 +613,7 @@ impl SheprdWindow {
             image.cancel();
         }
         self.clear_pending_input();
+        self.menu.close_standalone_worktree();
         self.menu.reset();
         self.selection_epoch += 1;
         self.discard_composition(cx);

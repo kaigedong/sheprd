@@ -49,6 +49,9 @@ struct Saved {
     /// Unix seconds.
     #[serde(default)]
     last_seen: Option<u64>,
+    /// Unix seconds of the latest return whose suggestion was opened.
+    #[serde(default)]
+    recap_seen: Option<u64>,
     #[serde(default)]
     quiet: Vec<Quiet>,
 }
@@ -152,6 +155,21 @@ impl Store {
 
     pub(crate) fn revision(&self) -> u64 {
         self.revision
+    }
+
+    pub(crate) fn recap_seen(&self) -> Option<u64> {
+        self.saved.recap_seen
+    }
+
+    pub(super) fn opened(&mut self, now: SystemTime) {
+        let returned = self
+            .shown(now)
+            .find(|item| item.kind == Kind::Away)
+            .map(|item| unix(item.at));
+        if returned.is_some() && self.saved.recap_seen != returned {
+            self.saved.recap_seen = returned;
+            self.save();
+        }
     }
 
     fn save(&self) {

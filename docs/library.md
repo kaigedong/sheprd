@@ -10,7 +10,9 @@ Each item keeps the agent's caption, the chat it was sent in, the agent, the
 computer, and the repository. Search looks in all of them. **All**, **Media**,
 **Mockups**, **Files**, and **Links** narrow the list, as do the computer,
 repository, and sender menus. **Show in Chat** goes back to the chat while it
-is still open. A chat's side rail lists its own latest items under **Shared
+is still open. On iPhone and iPad, it follows the thread even if its pane
+changed and reveals the original message when it is in the phone's chat
+history. A chat's side rail lists its own latest items under **Shared
 here**. A picture there opens over the chat, newest first: the left and right
 arrow keys show the chat's others, and Escape closes it.
 
@@ -37,6 +39,25 @@ Only Sheprd chats are recorded (`sheprd-acp`). An agent running in a plain
 terminal is not. The first time the library opens it also takes in the chat
 threads Sheprd already kept; a file they linked that has since been deleted is
 left out.
+
+On iPhone, iPad and Android, tap **Play** on a video in an agent’s reply.
+Use a Markdown link in its own paragraph, such as
+`[Walkthrough](</Users/me/Movies/short demo.mp4>)`. The app looks up the
+video in the chat computer’s Library and downloads it on tap. Update Sheprd
+on that computer to use Play in chat. The computer matches the conversation,
+reply and path against saved items. It never opens a path supplied by the
+phone. Repeated clips still have one Library item, with a local index of up
+to 50,000 video cards. Older versions kept only the latest reply for each
+item, so earlier links from before the update may need the Library.
+
+iPhone and iPad open the Library viewer with Save and Share. On Android, choose
+**Play** in the Library or tap the video in chat to watch it inside Sheprd.
+
+Shared video files also open in the player. When web links open in Sheprd,
+direct HTTPS movie and HLS links play there too. Ordinary web pages and
+links set to open externally keep their usual behavior. Playback depends
+on the device’s supported formats. To watch a file that was never sent in
+chat, open [workspace Files](mobile-worktree-files.md).
 
 ## Where it lives
 

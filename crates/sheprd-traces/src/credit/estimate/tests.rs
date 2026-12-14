@@ -343,3 +343,142 @@ fn a_chat_across_plans_shows_dollars_not_an_added_share() {
     assert_eq!(chat.replies, session_start + 1);
     assert!(chat.dollars > 0.);
 }
+
+#[test]
+fn pace_prefers_weekly_and_projects_exhaustion() {
+    let now = 1_000 * HOUR_MS;
+    let week_s = 7 * 86_400;
+    let half_week_ms = week_s * 500;
+    let reads = [
+        // 5-hour session window with a different pace should yield to weekly.
+        PlanRead {
+            at: now - 5 * MINUTE,
+            host: "local".into(),
+            provider: "claude".into(),
+            account: Some("me".into()),
+            window: "session".into(),
+            used: 10.,
+            resets_at: Some(now + 2 * HOUR_MS),
+            length_s: Some(5 * 3600),
+        },
+        // Halfway through the 7-day week with 75% used => 1.5x pace, runs out in 1d 4h.
+        PlanRead {
+            at: now,
+            host: "local".into(),
+            provider: "claude".into(),
+            account: Some("me".into()),
+            window: "weekly".into(),
+            used: 75.,
+            resets_at: Some(now + half_week_ms),
+            length_s: Some(week_s),
+        },
+    ];
+    let fit = estimate(&reads, &[], &[], now);
+    let pace = fit.provider("claude").unwrap().pace.unwrap();
+    assert_eq!(pace.window, PaceWindow::Weekly);
+    assert!((pace.ratio - 1.5).abs() < 1e-6, "{pace:?}");
+    assert_eq!(pace.runs_out_s, Some(28 * 3600));
+    assert_eq!(pace.resets_in_s, 84 * 3600);
+}
+
+#[test]
+fn pace_waits_for_one_percent_and_skips_stale_or_expired_reads() {
+    let now = 1_000 * HOUR_MS;
+    let week_s = 7 * 86_400;
+    // Brand-new weekly window (30 minutes elapsed < 1% of 7 days) with a
+    // session read alongside it: weekly owns the provider, so pace waits
+    // instead of transiently flipping to the 5-hour window.
+    let early = [
+        read(now - 5 * MINUTE, 40., now + 2 * HOUR_MS),
+        PlanRead {
+            at: now,
+            host: "local".into(),
+            provider: "claude".into(),
+            account: Some("me".into()),
+            window: "weekly".into(),
+            used: 2.,
+            resets_at: Some(now + week_s * 1000 - 30 * MINUTE),
+            length_s: Some(week_s),
+        },
+    ];
+    assert_eq!(
+        estimate(&early, &[], &[], now)
+            .provider("claude")
+            .unwrap()
+            .pace,
+        None
+    );
+
+    // Expired weekly reset leaves no weekly pace; stale read also yields None.
+    let expired = [PlanRead {
+        at: now - 5 * MINUTE,
+        host: "local".into(),
+        provider: "claude".into(),
+        account: Some("me".into()),
+        window: "weekly".into(),
+        used: 60.,
+        resets_at: Some(now - MINUTE),
+        length_s: Some(week_s),
+    }];
+    assert_eq!(
+        estimate(&expired, &[], &[], now)
+            .provider("claude")
+            .unwrap()
+            .pace,
+        None
+    );
+
+    let stale = [PlanRead {
+        at: now - 4 * HOUR_MS,
+        host: "local".into(),
+        provider: "claude".into(),
+        account: Some("me".into()),
+        window: "weekly".into(),
+        used: 60.,
+        resets_at: Some(now + 3 * 24 * HOUR_MS),
+        length_s: Some(week_s),
+    }];
+    assert_eq!(
+        estimate(&stale, &[], &[], now)
+            .provider("claude")
+            .unwrap()
+            .pace,
+        None
+    );
+}
+
+#[test]
+fn pace_falls_back_to_named_daily_windows_for_gemini() {
+    let now = 1_000 * HOUR_MS;
+    let day_s = 86_400;
+    let reads = [
+        PlanRead {
+            at: now,
+            host: "local".into(),
+            provider: "gemini".into(),
+            account: None,
+            window: "Flash".into(),
+            used: 20.,
+            resets_at: Some(now + 12 * HOUR_MS),
+            length_s: Some(day_s),
+        },
+        PlanRead {
+            at: now,
+            host: "local".into(),
+            provider: "gemini".into(),
+            account: None,
+            window: "Pro".into(),
+            used: 75.,
+            resets_at: Some(now + 12 * HOUR_MS),
+            length_s: Some(day_s),
+        },
+    ];
+    let pace = estimate(&reads, &[], &[], now)
+        .provider("gemini")
+        .unwrap()
+        .pace
+        .unwrap();
+    assert_eq!(pace.window, PaceWindow::Daily);
+    assert!((pace.ratio - 1.5).abs() < 1e-6);
+    assert_eq!(pace.runs_out_s, Some(4 * 3600));
+}

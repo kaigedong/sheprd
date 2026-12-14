@@ -2,14 +2,13 @@
 //! with why it is offered and one action. Back after hours away, it offers
 //! an agent that says what needs the person; on a day of unusual usage, the
 //! Usage section; and whatever scripts and agents offer through
-//! `sheprd suggest add`. A window shows them in a Welcome back card when the
-//! person returns, and behind the status bar's suggestions chip.
+//! `sheprd suggest add`. They wait behind the status bar's lightbulb
+//! until the person opens the list.
 //!
 //! The list is the app's, shared by its windows; only when the person was
 //! last seen, and what they dismissed lately, outlive a restart.
 // i18n: migrated
 
-mod card;
 mod chip;
 #[cfg(feature = "integration-test")]
 pub(crate) mod native;
@@ -38,7 +37,7 @@ const MIN_USAGE_RATIO: f32 = 1.2;
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct SuggestionsConfig {
-    /// Offer suggestions at all: the Welcome back card and the chip.
+    /// Offer suggestions at all.
     pub enabled: bool,
     /// Offer an agent that says what needs the person after an absence.
     pub away: bool,
@@ -98,7 +97,7 @@ impl Switch {
 }
 
 impl SuggestionsConfig {
-    /// How long the person must be gone to be welcomed back, or `None`
+    /// How long the person must be gone to get a return suggestion, or `None`
     /// when absences offer nothing.
     pub(crate) fn away_after(&self) -> Option<Duration> {
         let hours = self.away_hours;

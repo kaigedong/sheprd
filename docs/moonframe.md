@@ -56,7 +56,7 @@ The window layout is defined in `crates/sheprd-gpui/moonframe/app`:
 | `mods/details/main.luau` | The optional worktree details pane, opened from the title bar with Moonframe tools enabled |
 | `mods/turns/main.luau` | The optional chat turn timeline in the left gutter, with Moonframe tools enabled, always shown once a prompt is sent (smaller ticks when the gutter is narrow): a tight stack of ticks in the gutter's middle, one per prompt, the prompt and the start of its reply on the card under the pointer, the turn being read marked, and a click back to a prompt. The shell floats it where Sheprd laid the gutter out |
 | `mods/build/main.luau` | Hosts the shared worktree build strip with its branch and pull request link |
-| `mods/new_worktree/main.luau` | All five tabs share one New worktree dialog. New shows the two-column form. Existing, Branch, PR and Issues mount Sheprd’s search and results in the `worktree_listing` region. Picking a result prefills the form for review. Back returns to the filtered list. Only Create or Open starts work |
+| `mods/new_worktree/main.luau` | All five tabs share a native New worktree window. The mod subscribes to `provider/sheprd_new_worktree` and opens its window through `app:window`. The `worktree_window` view reports native closes for the current session. New shows the two-column form. Existing, Branch, PR and Issues mount Sheprd’s search and results in the `worktree_listing` region. Picking a result prefills the form for review. Back returns to the filtered list. Only Create or Open starts work |
 | `mods/status/main.luau` | Hosts the classic status bar with `region = "status"`, including the version and update button, configured controls, and mod items |
 | `mods/panel/main.luau` | Hosts the classic right-hand panel with `region = "panel"`: each Sheprd mod's section placed there (`places = ["panel"]`, see [mods](mods.md#a-mod-panel-section)) and the changed files. The shell mounts it right of the terminals at the width Sheprd reports as `panel` (zero while closed), and Sheprd slides it, resizes it from its left edge, and leaves it out of the `body` region |
 | `components/sheprd-*.luau` | Reusable Luau rows, Orca status marks (working spinner, blocked question bubble, completed check and idle dot), and section headings for custom mods |
@@ -102,8 +102,8 @@ workspace or an unknown status clears it. This is native
 (`crates/sheprd-gpui/src/window/edge_light.rs`), not a Luau mod: it follows
 both sides of each macOS window corner and uses square corners in fullscreen.
 
-**Settings > Indicators > Edge Lighting** offers **Show Edge Lighting** to
-switch the perimeter light off entirely. **Auto (status)**, a preset, or a
+It is off by default. **Settings > Indicators > Edge Lighting** offers
+**Show Edge Lighting** to switch the perimeter light on. **Auto (status)**, a preset, or a
 custom `#RRGGBB` color picks its tint; the stroke width (1–12 logical pixels)
 and trail length (5–50% of the perimeter) shape it. Off darkens the edge for
 agent interaction cues too. The same values are available as
@@ -203,7 +203,7 @@ runs only the views that read them:
 | --- | --- |
 | `app.sheprd_device_load` | Each listed device's load by its `id`, apart from `app.sheprd` so that a sample, every few seconds, runs only the views that show it: in the shape of `app.sheprd_load`, `cpu` and `memory` while the load is shown, and `gpu`, with `busy` and `memory`, while the sidebar shows the GPU, with their `history` and `meter` once `sidebar_load = "detailed"`. A device without a reading has no entry |
 | `app.sheprd_load` | The selected host's load as Sheprd's own status bar shows it, or `nil` while hidden: `cpu` and `memory` as percentages with `cpu_color` and `memory_color`, the labels `cpu_label` and `memory_label` in `label_color`, and while the bar is detailed `history` (the CPU sparkline, oldest first: `value` as a fraction and `color`, or `false` before it is sampled), `meter` (memory: `used`, `color`) and `track`; `unavailable` when the host never answered. While the GPU is shown and the host has a card, `gpu` holds its line, alone when CPU and memory are hidden: `busy` and `memory` (video memory) as percentages with `busy_color` and `memory_color`, the labels `busy_label` and `memory_label` in `label_color`, and while its detail is detailed `history` (of `busy`), `meter` (of `memory`) and `track` |
-| `app.sheprd_new_worktree` | The New worktree dialog is `nil` while closed. Its fields include `listing` (the source key while searching, `nil` on a form), `review` (the picked source’s `key`, `label`, whether the branch is `editable`, and a `shell_only` explanation for an existing Herdr 1 checkout), `session` (new per opening, for the fields' ids), `title`, `repo`, `tabs` (`key`, `label`, `count`, `enabled`, `selected`, `hint`), `captions`, `name` (`placeholder` and prefilled `value`), `branch` (`value`, as Sheprd formats it), `prompt` (`placeholder`, and `unasked`, why a typed prompt would not be sent), `hosts` (`rows` and, while `open`, `rest`: `id`, `label`, `cpu` as a fraction, `level` `ok`/`warn`/`critical`, `spare` cores, `tag`, `picked`, `online`; a new machine from a cloud provider is a row with `sandbox`, its index, instead of `id`; and `more`, the field's words), `base` (`label`, `commit`, `enabled`, `note`, `open`, `rows` of `index`, `label`, `commit`, `chosen`), `backends` (`key`, `label`, `on`, `enabled`), `backend_hint`, `t3_note`, `landing` (`terminal` and `chat`, each `label` and `tiles` of `key`, `label`, `icon`, `on`), `folder`, `creates`, `create`, `create_send`, `armed`, `waiting`, `error`. Sheprd uses its classic dialog if your saved layout omits `new_worktree` or your saved dialog omits `worktree_listing` |
+| `app.sheprd_new_worktree` | The New worktree window's state is `nil` while closed. Its fields include `listing` (the source key while searching, `nil` on a form), `review` (the picked source’s `key`, `label`, whether the branch is `editable`, and a `shell_only` explanation for an existing Herdr 1 checkout), `session` (new per opening, for the fields' ids), `raise` (increments when the user asks to bring the existing draft forward), `title`, `repo`, `tabs` (`key`, `label`, `count`, `enabled`, `selected`, `hint`), `captions`, `name` (`placeholder` and prefilled `value`), `branch` (`value`, as Sheprd formats it), `prompt` (`placeholder`, and `unasked`, why a typed prompt would not be sent), `hosts` (`rows` and, while `open`, `rest`: `id`, `label`, `cpu` as a fraction, `level` `ok`/`warn`/`critical`, `spare` cores, `tag`, `picked`, `online`; a new machine from a cloud provider is a row with `sandbox`, its index, instead of `id`; and `more`, the field's words), `base` (`label`, `commit`, `enabled`, `note`, `open`, `rows` of `index`, `label`, `commit`, `chosen`), `backends` (`key`, `label`, `on`, `enabled`), `backend_hint`, `t3_note`, `landing` (`terminal` and `chat`, each `label` and `tiles` of `key`, `label`, `icon`, `on`), `folder`, `creates`, `create`, `create_send`, `armed`, `waiting`, `error`. Sheprd uses its classic dialog if your saved layout still mounts `new_worktree` or your saved mod omits `worktree_listing` or `worktree_window` |
 | `app.sheprd_theme` | `accent`, `active`, `added` and `removed` (change counts), `background`, `danger`, `dirty` and `dirty_ink` (the uncommitted-work chip), `foreground`, `muted`, `on_accent` and `on_muted` (text over those), `sidebar`, `sidebar_size` (the named size nearest the sidebar font's size over the UI size), `status` (each agent status's color), `subtext`, `success`, `surface`, `warning` |
 
 Moonframe's own widgets follow Sheprd's theme and UI font without reading these.
@@ -212,11 +212,11 @@ Moonframe's own widgets follow Sheprd's theme and UI font without reading these.
 
 ## Menus
 
-The menu bar is Sheprd's own, as its window has it (Sheprd, File, Edit, View,
-Terminal, Window), with Moonframe's Developer menu before
-Window: Developer Mode and, while it is on, Components, Reload Modules, Undo
-and Redo, Inspect Element, Developer Tools and Slow Animations. A menu item reaches Sheprd
-wherever the focus is, in the Luau layout or a terminal.
+Moonframe uses Sheprd’s menus (Sheprd, File, Edit, View, Terminal, Workspace,
+Tab, Pane, Agent, Tools, Window, Help) and adds **Developer** before **Window**.
+Turn on **Developer Mode** there to access Components, Reload Modules, Undo
+and Redo, Inspect Element, Developer Tools and Slow Animations. Menu actions
+reach Sheprd whether focus is in the Luau layout or a terminal.
 
 ## Asking Sheprd for something
 
@@ -244,7 +244,7 @@ Send a message with `to = "provider:sheprd"`:
 | `{ chat_turn = pane, revision = id }` | Scrolls the chat in `pane` back to the prompt `id`, as the revision timeline sends it with `select = { chat_turn = pane }`. One not loaded yet is paged back to, unless the user scrolls away meanwhile. A prompt the chat no longer has is left alone |
 | `{ device_key = key }` | A key the open picker took (`up`, `down`, `left`, `right`, `enter`, `backspace`, `delete`, `escape`), as Sheprd's own picker reads it |
 | `{ devices_overview = true }` | Opens the Devices overview, as the picker's activity card does |
-| `{ new_worktree = what, ... }` | Edits the open New worktree dialog using `name`, `branch` and `prompt` with the text as `value`; `host` with its `id`; `sandbox` and `base` with a row's `index`; `backend` and `landing` with a `key` from the state; `tab` with a tab's `key` (sending the current tab from a review returns to its results); `more_hosts`, `base_list`, `submit` and `cancel` alone |
+| `{ new_worktree = what, ... }` | Edits the open New worktree window using `name`, `branch` and `prompt` with the text as `value`; `host` with its `id`; `sandbox` and `base` with a row's `index`; `backend` and `landing` with a `key` from the state; `tab` with a tab's `key` (sending the current tab from a review returns to its results); `more_hosts`, `base_list`, `submit` and `cancel` alone |
 | `{ usage = id }`, `{ usage_refresh = true }` | Opens a usage provider's panel above the status bar, or reads usage again |
 
 A row on another device adds `endpoint = id` to its message; without it the

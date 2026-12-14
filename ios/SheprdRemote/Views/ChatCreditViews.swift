@@ -2,21 +2,35 @@ import SheprdRemoteCore
 import SwiftUI
 
 /// The chat's plan credit under the composer: one prompt, the chat so far,
-/// and the last hour, in the "Time and counts" role (footnote, monospaced
-/// digits) in the secondary color. One line; a narrow chat truncates it.
+/// the last hour, and the plan's budget pace on a second line when known, in
+/// the "Time and counts" role (footnote, monospaced digits).
 struct CreditLine: View {
     let credit: ChatCredit
 
+    private func paceColor(_ pace: ChatCredit.Pace) -> Color {
+        if pace.exhausted { return Tokens.ToneInk.attention }
+        if pace.runsOut != nil { return Tokens.ToneInk.waiting }
+        return .secondary
+    }
+
     var body: some View {
-        Text(verbatim: credit.line)
-            .font(.footnote.monospacedDigit())
-            .foregroundStyle(.secondary)
-            .lineLimit(1)
-            .truncationMode(.tail)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, Tokens.Space.l)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(credit.spokenLine)
+        VStack(alignment: .leading, spacing: Tokens.Space.xxs) {
+            Text(verbatim: credit.line)
+                .font(.footnote.monospacedDigit())
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .truncationMode(.tail)
+            if let pace = credit.pace {
+                Text(verbatim: pace.line)
+                    .font(.footnote.monospacedDigit())
+                    .foregroundStyle(paceColor(pace))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, Tokens.Space.l)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(credit.spokenLine)
     }
 }
 

@@ -26,6 +26,7 @@ use unicode_segmentation::UnicodeSegmentation;
 mod heading;
 mod pulls;
 mod results;
+mod style;
 
 pub(super) use heading::Heading;
 #[cfg(test)]

@@ -1,5 +1,6 @@
 # Why Claude, run once on its own to suggest a name, gave no answer.
 
+error-one-shot-api = Claude request failed (HTTP { $status })
 error-one-shot-cancelled = Claude was stopped
 error-one-shot-empty = Claude answered nothing
 error-one-shot-failed = Claude stopped with an error

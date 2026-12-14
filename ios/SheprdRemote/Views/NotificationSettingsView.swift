@@ -11,6 +11,7 @@ struct NotificationSettingsView: View {
     private var style = LiveActivityStyle.standardChoice.rawValue
     @AppStorage(ActivityGrouping.defaultKey) private var defaultMultiple = false
     @AppStorage(ActivityGrouping.allHostsKey) private var allHosts = false
+    @AppStorage(ActivityTokens.prReadyKey) private var prReady = false
     @State private var showingStyle = false
 
     private enum Grouping { case host, agent, shared }
@@ -18,6 +19,14 @@ struct NotificationSettingsView: View {
     var body: some View {
         List {
             PushRelaySection()
+            Section {
+                Toggle("Ready to Merge", isOn: $prReady)
+                    .onChange(of: prReady) { Task { await model.tokens.sync() } }
+            } header: {
+                Text("Pull Requests")
+            } footer: {
+                Text("Notify me when a workspace pull request on a paired computer becomes ready to merge. Tap the alert to open it.")
+            }
             if !model.computers.isEmpty {
                 Section {
                     NavigationLink(value: AgentSettingsPage.deskHold) {

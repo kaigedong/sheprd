@@ -95,6 +95,7 @@ fn bound_identity_changes_with_session_permissions_or_provider() {
     let mut t = Transcript::new("Codex");
     assert!(chat_key(&id, &t).is_none());
     t.session = Some(sheprd_chat_protocol::SessionInfo {
+        restored_entries: Default::default(),
         id: "synthetic".into(),
         cwd: None,
         title: None,

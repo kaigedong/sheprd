@@ -115,6 +115,13 @@ final class AppDelegate: NSObject, UIApplicationDelegate, @preconcurrency UNUser
             model.signing.open(request)
             return
         }
+        if response.actionIdentifier == AlertPresentation.openPullRequestAction
+            || (response.actionIdentifier == UNNotificationDefaultActionIdentifier && info[AlertKeys.prReady] as? Bool == true) {
+            if let address = info[AlertKeys.pullRequest] as? String, let pull = AlertPullRequest(address) {
+                model.openPullRequest(pull)
+            }
+            return
+        }
         if response.actionIdentifier == UNNotificationDefaultActionIdentifier {
             let name = model.computers.first { $0.fingerprint == Fingerprint(computer) }?.name ?? ""
             let terminal = info[AlertKeys.terminal] as? Bool ?? false
@@ -124,12 +131,6 @@ final class AppDelegate: NSObject, UIApplicationDelegate, @preconcurrency UNUser
                 ChatLink(computer: name, computerId: computer, pane: pane, terminal: terminal).url,
                 question: question
             )
-            return
-        }
-        if response.actionIdentifier == AlertPresentation.openPullRequestAction {
-            if let address = info[AlertKeys.pullRequest] as? String, let pull = AlertPullRequest(address) {
-                model.openPullRequest(pull)
-            }
             return
         }
         let permission = (info[AlertKeys.permission] as? NSNumber).map { PermissionId($0.uint64Value) }

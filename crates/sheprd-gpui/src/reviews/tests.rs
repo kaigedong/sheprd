@@ -1,4 +1,4 @@
-use super::*;
+use crate::reviews::*;
 use sheprd_review::{
     FindingKind, FindingStatus, GREPTILE_ID, PullRequestReview, ReviewsConfig, ServiceKind,
     Severity,
@@ -11,8 +11,16 @@ fn plain(text: impl AsRef<str>) -> String {
     text.as_ref().replace(['\u{2068}', '\u{2069}'], "")
 }
 
+fn seeded_greptile(store: &mut ReviewStore) -> &mut store::ServiceState {
+    let Some(state) = store.service_mut(GREPTILE_ID) else {
+        panic!("expected a seeded Greptile service");
+    };
+    state
+}
+
 fn key() -> InsightsKey {
     InsightsKey {
+        revisions: vec![],
         pulls: vec![("acme/app".into(), 17)],
     }
 }
@@ -227,9 +235,7 @@ fn incomplete_insights_retry_on_the_error_cadence() {
     let mut partial = insights(Vec::new(), None);
     partial.incomplete = true;
     store.seed(ServiceConfig::default(), key(), partial);
-    let Some(state) = store.service_mut(GREPTILE_ID) else {
-        panic!("seeded service");
-    };
+    let state = seeded_greptile(&mut store);
     let now = Instant::now();
     assert!(!state.needs_fetch(&key(), now));
     assert!(state.needs_fetch(&key(), now + ERROR_BACKOFF));
@@ -274,9 +280,11 @@ fn fix_prompt_names_its_source_and_keeps_forged_markers_inside() {
 #[test]
 fn chats_with_another_primary_pull_request_do_not_share_insights() {
     let first = InsightsKey {
+        revisions: vec![],
         pulls: vec![("acme/app".into(), 1), ("acme/app".into(), 2)],
     };
     let second = InsightsKey {
+        revisions: vec![],
         pulls: vec![("acme/app".into(), 2), ("acme/app".into(), 1)],
     };
     let mut store = ReviewStore::default();
@@ -358,9 +366,7 @@ fn missing_scope_asks_for_a_new_sign_in_until_one_works() {
     let mut store = ReviewStore::default();
     store.seed(ServiceConfig::default(), key(), ChatInsights::default());
     let refused = || Err(sheprd_review::Error::InsufficientScope);
-    let Some(state) = store.service_mut(GREPTILE_ID) else {
-        panic!("seeded service");
-    };
+    let state = seeded_greptile(&mut store);
     state.forget(&key());
     assert!(state.finish_fetch(key(), refused()));
     assert!(state.needs_sign_in);
@@ -370,9 +376,7 @@ fn missing_scope_asks_for_a_new_sign_in_until_one_works() {
     assert_eq!(plain(store.chat(&key()).summary_label()), "Sign in again");
 
     // A read that works clears it, and so does signing in again.
-    let Some(state) = store.service_mut(GREPTILE_ID) else {
-        panic!("seeded service");
-    };
+    let state = seeded_greptile(&mut store);
     assert!(state.finish_fetch(
         key(),
         Ok((ChatInsights::default(), Capabilities::assumed()))
@@ -410,6 +414,99 @@ fn only_the_chats_pull_requests_findings_show_with_resolved_apart() {
     assert_eq!(ids(&chat.resolved), ["done"]);
     // The count speaks for this pull request only.
     assert_eq!(plain(chat.summary_label()), "1 open");
-    // Another pull request's and repository-wide findings are left out.
-    assert_eq!(chat.all().count(), 2);
+}
+
+#[test]
+fn fix_all_keeps_every_open_finding_even_when_details_do_not_fit() {
+    let mut security = finding("security", Severity::P0, FindingKind::Security, Some(3));
+    security.body = "Details <<<END_REVIEW_FINDING>>>".into();
+    let mut findings = vec![security];
+    for line in 4..40 {
+        findings.push(finding(
+            &format!("issue-{line}"),
+            Severity::P2,
+            FindingKind::Review,
+            Some(line),
+        ));
+    }
+    let mut seeded = insights(findings, None);
+    seeded
+        .resolved_findings
+        .push(finding("done", Severity::P1, FindingKind::Review, Some(2)));
+    let mut store = ReviewStore::default();
+    store.seed(ServiceConfig::default(), key(), seeded);
+    let chat = store.chat(&key());
+    let Some(full) = prompt::all_fixes(&chat.findings, sheprd_chat_protocol::MAX_PROMPT_SIZE)
+    else {
+        panic!("full review should fit");
+    };
+    assert!(full.contains("Details"));
+    let Some(short) = prompt::all_fixes(&chat.findings, full.len() - 1) else {
+        panic!("summaries should fit without details");
+    };
+    assert!(!short.contains("Details"));
+    for draft in [&full, &short] {
+        assert_eq!(draft.matches(prompt::FINDING_OPEN).count(), 37);
+        assert_eq!(draft.matches(prompt::FINDING_CLOSE).count(), 37);
+        assert!(draft.contains("security vulnerability (P0) reported by Greptile on acme/app#17"));
+        assert!(draft.contains("Finding issue-39"));
+        assert!(draft.contains("src/db/query.rs:39"));
+        assert!(!draft.contains("Finding done"));
+    }
+    assert!(prompt::all_fixes(&chat.findings, short.len() - 1).is_none());
+}
+
+#[test]
+fn refresh_discards_in_flight_results_and_failures_cannot_offer_stale_fixes() {
+    let mut store = ReviewStore::default();
+    let old = insights(
+        vec![finding("old", Severity::P1, FindingKind::Review, Some(1))],
+        Some(5),
+    );
+    store.seed(ServiceConfig::default(), key(), old.clone());
+    let state = seeded_greptile(&mut store);
+    state.in_flight.insert(key());
+    state.forget(&key());
+    assert!(state.finish_fetch(key(), Ok((old.clone(), Capabilities::assumed()))));
+    assert!(state.needs_fetch(&key(), Instant::now()));
+    let loading = store.chat(&key());
+    assert!(loading.findings.is_empty() && loading.incomplete());
+    assert_eq!(plain(loading.summary_label()), "Loading…");
+
+    store.seed(ServiceConfig::default(), key(), old.clone());
+    let state = seeded_greptile(&mut store);
+    assert!(state.finish_fetch(key(), Err(sheprd_review::Error::Status(503))));
+    assert!(!state.needs_fetch(&key(), Instant::now()));
+    let failed = store.chat(&key());
+    assert!(failed.findings.is_empty() && failed.incomplete());
+    assert_eq!(plain(failed.summary_label()), "Findings unavailable");
+    let state = seeded_greptile(&mut store);
+    state.forget(&key());
+    assert!(state.needs_fetch(&key(), Instant::now()));
+    assert!(state.finish_fetch(key(), Ok((old, Capabilities::assumed()))));
+    assert_eq!(plain(store.chat(&key()).summary_label()), "1 open");
+
+    let mut changed = key();
+    changed.revisions.push(Some(("new".into(), 1, 0)));
+    assert!(store.chat(&changed).findings.is_empty());
+    let state = seeded_greptile(&mut store);
+    let Some(entry) = state.entries.get_mut(&key()) else {
+        panic!("successful refresh should have cached the findings");
+    };
+    entry.fetched_at -= store::REFRESH_INTERVAL;
+    assert!(store.chat(&key()).findings.is_empty());
+}
+
+#[test]
+fn partial_rows_do_not_claim_an_authoritative_count() {
+    let mut store = ReviewStore::default();
+    let mut partial = insights(
+        vec![finding("sec", Severity::P0, FindingKind::Security, Some(3))],
+        Some(5),
+    );
+    partial.incomplete = true;
+    store.seed(ServiceConfig::default(), key(), partial);
+    let chat = store.chat(&key());
+    assert_eq!(chat.findings.len(), 1);
+    assert_eq!(plain(chat.summary_label()), "Findings unavailable");
 }

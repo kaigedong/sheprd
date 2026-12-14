@@ -137,6 +137,12 @@ fn the_agent_row_spins_while_a_shell_runs_after_the_turn(cx: &mut TestAppContext
     let mut stream = attach_with(&view, &program, idle_with_a_shell(), cx);
     poll(&view, &program, cx);
     assert_eq!(row_status(&view, cx), AgentStatus::Working);
+    let blocks_cleanup = |cx: &mut VisualTestContext| {
+        view.read_with(cx, |view, _| {
+            view.chats.pane("w1:p1").unwrap().session.blocks_cleanup()
+        })
+    };
+    assert!(blocks_cleanup(cx));
 
     send(
         &mut stream,
@@ -151,6 +157,7 @@ fn the_agent_row_spins_while_a_shell_runs_after_the_turn(cx: &mut TestAppContext
         poll(&view, &program, cx);
         row_status(&view, cx) == AgentStatus::Idle
     });
+    assert!(!blocks_cleanup(cx));
     // Only the row's look moved: the daemon's status, which notifications
     // and waits follow, stayed idle.
     assert_eq!(

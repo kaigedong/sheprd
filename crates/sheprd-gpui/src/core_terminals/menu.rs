@@ -295,7 +295,7 @@ impl SheprdWindow {
             self.menu.page = Some(Page::RenameCore);
             // A tab is named for what its panes hold; a pane keeps its own.
             if matches!(target, Target::Tab(_)) {
-                self.offer_naming(crate::naming::Field::CoreTab);
+                self.offer_naming(crate::naming::Field::CoreTab, cx);
             }
             cx.notify();
             return;

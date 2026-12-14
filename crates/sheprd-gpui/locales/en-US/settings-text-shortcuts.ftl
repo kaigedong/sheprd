@@ -1,5 +1,5 @@
 settings-text-shortcuts-section = Text Shortcuts
-settings-text-shortcuts-lead = Prompts you send often. Pin favorites to keep them at the top, and order the rest automatically by most used or manually. In a chat, type / or use the shortcuts button beside +: one sends at once when the message is empty, or is added to what you are writing. Each computer keeps them for every device, so your phone and every connected computer share one list.
+settings-text-shortcuts-lead = Prompts you send often. Pin favorites to keep them at the top, and order the rest automatically by most used or manually. In a chat, type / or click + to insert a shortcut into your draft. Edit it before sending. Each computer keeps them for every device, so your phone and every connected computer share one list.
 settings-text-shortcuts-add = Add a shortcut
 settings-text-shortcuts-add-description = Text you send often, such as asking the agent to carry on.
 settings-text-shortcuts-add-button = Add

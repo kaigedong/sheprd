@@ -6,7 +6,7 @@
 use crate::{
     SheprdWindow,
     i18n::{Localize, fl},
-    teleport::NewCheckout,
+    teleport::{NewCheckout, snapshot::CreatedPane},
     window::Flash,
     worktree_scripts::{Checkout, Launch, ScriptKind},
 };
@@ -26,6 +26,8 @@ pub(crate) struct Setup {
     pub(crate) repo: String,
     pub(crate) checkout: NewCheckout,
     pub(crate) until: Instant,
+    /// The creation reply names the pane. Focus may already have changed.
+    pub(crate) agent: Option<(crate::worktree_landing::Launch, CreatedPane)>,
 }
 
 impl Setup {
@@ -42,6 +44,7 @@ impl Setup {
             repo,
             checkout,
             until: now + WAIT,
+            agent: None,
         }
     }
 }
@@ -70,22 +73,46 @@ impl SheprdWindow {
             tracing::warn!("a dispatched worktree's host was never shown for its setup");
             self.show_flash(Flash::warning(fl!("dispatch-setup-gave-up")), cx);
         }
-        if self.script_slot_busy() || !self.live.status.is_connected() {
+        if !self.live.status.is_connected() {
             return;
         }
         let shown = &self.endpoints[self.selected_endpoint].id;
         let Some(snapshot) = self.live.snapshot.as_ref() else {
             return;
         };
+        // Agent startup uses the created pane, independent of the slot for
+        // opening script tabs. A busy slot must not hold up the first prompt.
+        let busy = self.script_slot_busy();
         let ready = self.dispatch_setups.iter().position(|setup| {
-            &setup.endpoint_id == shown
+            (!busy || setup.agent.is_some())
+                && &setup.endpoint_id == shown
                 && snapshot
                     .workspaces
                     .iter()
                     .any(|workspace| workspace.workspace_id == setup.workspace_id)
         });
         let boot = snapshot.boot_id.clone();
-        let Some(setup) = ready.and_then(|index| self.dispatch_setups.remove(index)) else {
+        let Some(index) = ready else {
+            return;
+        };
+        if let Some((agent, pane)) = self
+            .dispatch_setups
+            .get_mut(index)
+            .and_then(|setup| setup.agent.take())
+        {
+            let target = &self.endpoints[self.selected_endpoint].connection.target;
+            if crate::teleport::host_for(target).as_ref().ok() != Some(&agent.host) {
+                self.dispatch_setups.remove(index);
+                self.local_error = Some(crate::Error::StaleWorkspace.localize());
+                cx.notify();
+                return;
+            }
+            self.land_in_pane(agent, &pane.pane_id, pane.terminal_id.as_deref(), cx);
+        }
+        if busy {
+            return;
+        }
+        let Some(setup) = self.dispatch_setups.remove(index) else {
             return;
         };
         let launch = Launch {

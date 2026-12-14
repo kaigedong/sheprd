@@ -24,4 +24,5 @@ chat-automations-check-conflicts = Conflicts
 chat-automations-check-ci = CI
 chat-automations-check-greptile = Greptile
 chat-automations-check-approved = Approved
+chat-automations-check-merged = Merged
 chat-automations-not-started = The run did not start; see the Automations section.

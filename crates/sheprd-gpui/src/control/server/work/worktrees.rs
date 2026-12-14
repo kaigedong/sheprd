@@ -576,11 +576,28 @@ pub(super) fn dialog<'a>(
         },
         _ => None,
     };
+    if !delete && view.menu.standalone_session().is_some() {
+        return Response::error(ErrorCode::Failed, "A New worktree draft is already open");
+    }
     view.open_workspace_dialog_for(&id, action, Point::default(), window, cx);
-    if view.menu.page != Some(Page::Dialog(action)) {
+    if view.menu.page != Some(Page::Dialog(action)) && (delete || !view.luau_new_worktree_open()) {
         view.dismiss_menu(window, cx);
         return Response::error(ErrorCode::Failed, "The worktree dialog did not open");
     }
+    if !delete {
+        return view.with_worktree(|view| fill_dialog(view, dialog, agent, window, cx));
+    }
+    bring_forward(window, cx);
+    Response::done("Opened the worktree dialog; review and confirm in Sheprd")
+}
+
+fn fill_dialog(
+    view: &mut SheprdWindow,
+    dialog: Dialog,
+    agent: Option<sheprd_chat_protocol::Agent>,
+    window: &mut Window,
+    cx: &mut Context<SheprdWindow>,
+) -> Response {
     match dialog {
         Dialog::Create(Create {
             branch,

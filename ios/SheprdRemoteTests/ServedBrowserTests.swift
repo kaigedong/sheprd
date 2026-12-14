@@ -84,6 +84,27 @@ final class ServedBrowserTests: XCTestCase {
         XCTAssertEqual(server.receivedRequestCount, 2)
     }
 
+    func testFirstPromptUsesFreshPinnedPoolAfterSameAddressReconnect() async throws {
+        let server = try await LoopbackHTTPSServer.start(body: "{}")
+        defer { server.stop() }
+        var computer = try XCTUnwrap(DemoFleet.computers.first)
+        computer.fingerprint = Fingerprint(certificate: server.certificateDER)
+        let sessions = Sessions()
+        sessions.connected(computer, at: server.origin)
+        let first = try XCTUnwrap(sessions.liveClient(for: computer.device))
+        XCTAssertTrue(first === sessions.liveClient(for: computer.device))
+        sessions.disconnected(computer.device)
+        XCTAssertNil(sessions.liveClient(for: computer.device))
+        sessions.connected(computer, at: server.origin)
+        let next = try XCTUnwrap(sessions.liveClient(for: computer.device))
+        XCTAssertFalse(first.session === next.session)
+        XCTAssertEqual(next.session.configuration.httpMaximumConnectionsPerHost, 2)
+        let refusal = try await next.command(.prompt(text: "hello", attachments: [], shortcuts: []),
+                                             pane: "chat", bearer: "test-token")
+        XCTAssertNil(refusal)
+        XCTAssertEqual(server.receivedRequestCount, 1)
+    }
+
     func testFleetOfflineErrorSurvivesWebKitProcessBoundary() {
         let bridged = BrowserTabURL.schemeError(FleetError.offline("m4max"))
         let roundTripped = NSError(domain: bridged.domain, code: bridged.code, userInfo: bridged.userInfo)

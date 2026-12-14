@@ -318,20 +318,6 @@ pub(crate) fn menus(config: &Config) -> Vec<Menu> {
                     },
                 ),
                 MenuItem::separator(),
-                #[cfg(not(any(target_os = "linux", windows)))]
-                MenuItem::action(
-                    fl!("menus-next-tab"),
-                    RunCommand {
-                        command: Command::NextTab,
-                    },
-                ),
-                #[cfg(not(any(target_os = "linux", windows)))]
-                MenuItem::action(
-                    fl!("menus-previous-tab"),
-                    RunCommand {
-                        command: Command::PreviousTab,
-                    },
-                ),
                 MenuItem::action(
                     fl!("menus-back"),
                     RunCommand {
@@ -428,9 +414,7 @@ pub(crate) fn menus(config: &Config) -> Vec<Menu> {
             ],
         }),
     ];
-    if IN_WINDOW {
-        menus.extend(catalog::desktop());
-    }
+    menus.extend(catalog::desktop());
     menus.extend([
         Menu {
             name: fl!("menus-window").into(),

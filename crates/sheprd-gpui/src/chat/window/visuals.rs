@@ -56,7 +56,7 @@ impl SheprdWindow {
 
     /// The chat panes on screen: the window's terminal group's, then those
     /// of the herdr-core tabs shown. A popup covers the terminal's.
-    fn visible_chat_panes(&self, cx: &App) -> Vec<String> {
+    pub(in crate::chat) fn visible_chat_panes(&self, cx: &App) -> Vec<String> {
         let mut visible = self.on_screen_chat_panes(cx);
         visible.retain(|pane| self.chats.shown(pane));
         visible

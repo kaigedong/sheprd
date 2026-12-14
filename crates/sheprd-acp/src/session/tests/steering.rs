@@ -1,5 +1,5 @@
-use super::*;
 use crate::harness::steer;
+use crate::session::tests::*;
 
 /// A session whose agent steers, as Sheprd's own translators do.
 fn steering() -> Harness {
@@ -284,4 +284,18 @@ fn an_unsteered_follow_up_starts_the_next_turn_on_a_steering_agent() {
     assert_eq!(users(&harness), ["one", "two"]);
     assert_eq!(harness.transcript().queued.len(), 1);
     assert_eq!(harness.transcript().queued[0].text, "three");
+}
+
+#[test]
+fn a_queued_slash_command_waits_for_its_own_turn() {
+    let mut h = steering();
+    h.update(json!({"sessionUpdate":"available_commands_update",
+        "availableCommands":[{"name":"compact","description":"Summarize"}]}));
+    let first = prompt(&mut h, 0, "one");
+    let id = typed(&mut h, "/compact");
+    h.command(0, Command::SendNow { id });
+    assert!(h.sent().is_empty());
+    assert!(!h.transcript().queued[0].steered);
+    h.respond(first, json!({"stopReason":"end_turn"}));
+    assert_eq!(users(&h), ["one", "/compact"]);
 }

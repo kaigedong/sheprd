@@ -405,6 +405,7 @@ fn a_jump_opens_the_fold_that_paging_back_brings_over_its_prompt(cx: &mut TestAp
     // The loaded entries hold only the brought conversation's last prompt,
     // with nothing before it to fold.
     let info = sheprd_chat_protocol::SessionInfo {
+        restored_entries: Default::default(),
         can_steer: false,
         continued: Some(EntryId(105)),
         cwd: None,

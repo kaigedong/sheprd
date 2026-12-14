@@ -2371,7 +2371,8 @@ manual multi-machine and phone steps left unticked in its QA list.
      the app's own SSH (`fleet::plain`, `fleet::agent`), Sheprd copies the
      agent build for the host's platform (`fleet::agent::build`, below),
      unless the host holds the same bytes; writes and restarts a systemd user unit (with
-     lingering asked for) or a launchd agent (in the account's
+     lingering asked for, except on systemd-homed accounts, whose agent
+     stops at logout) or a launchd agent (in the account's
      graphical session when it is logged in at the screen, else its user
      domain, so a Mac reached only over SSH runs it too) running `run` on this
      computer's relays (its own host record's); reads `status --json`,

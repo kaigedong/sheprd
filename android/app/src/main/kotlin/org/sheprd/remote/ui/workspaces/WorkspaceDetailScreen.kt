@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountTree
+import androidx.compose.material.icons.filled.Merge
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -25,7 +27,7 @@ import androidx.compose.material.icons.filled.Computer
 import androidx.compose.material.icons.filled.Difference
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Error
-import androidx.compose.material.icons.filled.OpenInNew
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Terminal
@@ -98,7 +100,10 @@ import org.sheprd.remote.ui.components.openWebLink
 import org.sheprd.model.HomeRow
 import org.sheprd.remote.ui.home.rememberLabelEditor
 import org.sheprd.remote.ui.design.ChatAgentRow
-import org.sheprd.remote.ui.design.PullRequestPill
+import org.sheprd.remote.ui.design.RepositoryAvatar
+import org.sheprd.remote.ui.design.current
+import org.sheprd.remote.ui.design.icon
+import org.sheprd.remote.ui.design.ink
 import org.sheprd.remote.ui.design.TagPill
 import org.sheprd.remote.ui.design.TerminalAgentRow
 import org.sheprd.model.isTestFile
@@ -115,6 +120,7 @@ private const val REDIAL_SHOWN_MS = 650L
 private data class WorkspaceDetailSlice(
     val machine: MachineState? = null,
     val workspace: Home.Workspace? = null,
+    val pull: WorkspacePull? = null,
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -127,6 +133,8 @@ fun WorkspaceDetailScreen(
     onOpenChat: (PaneKey, String) -> Unit,
     onOpenTerm: (PaneKey, String) -> Unit,
     onOpenPull: (GitHubPullSummary) -> Unit,
+    onOpenWorkspace: (WorkspaceKey) -> Unit,
+    onNewWorkspace: (String?, String?) -> Unit,
     onOpenAutomations: (WorkspaceKey) -> Unit,
     onOpenChanges: (WorkspaceKey) -> Unit,
     onOpenIssue: (org.sheprd.github.GitHubIssueSummary) -> Unit,
@@ -150,7 +158,7 @@ fun WorkspaceDetailScreen(
             .map { st ->
                 val m = st.machines.firstOrNull { it.computer.device == key.device }
                 val ws = m?.home?.workspaces?.firstOrNull { it.id == key.workspace }
-                WorkspaceDetailSlice(m, ws)
+                WorkspaceDetailSlice(m, ws, ws?.workspacePull(st.pullRequests))
             }
             .distinctUntilChanged()
     }.collectAsState(initial = WorkspaceDetailSlice())
@@ -163,7 +171,8 @@ fun WorkspaceDetailScreen(
 
     val launcher = remember(fleet, key) { LauncherAgentsLoad { fleet.newOptions(key.device).map { it.agents } } }
     var refreshing by remember { mutableStateOf(false) }
-    var changedCount by remember { mutableStateOf<Int?>(null) }
+    var showWorktrees by remember(key) { mutableStateOf(false) }
+    var changedCount by remember(key, workspace?.branch, workspace?.uncommitted) { mutableStateOf<Int?>(null) }
     var renaming by remember { mutableStateOf(false) }
     var newName by remember { mutableStateOf("") }
     var confirmingClose by remember { mutableStateOf(false) }
@@ -181,12 +190,12 @@ fun WorkspaceDetailScreen(
     // On every connection, as agents can be installed or removed while it is away.
     LaunchedEffect(launcher, online) { if (online) launcher.follow() else launcher.disconnected() }
     suspend fun loadChangedCount() {
-        if (workspace?.branch != null) {
+        if (online && workspace?.branch != null) {
             fleet.loadChanges(key.device, key.workspace, ChangeScope.UNCOMMITTED).onSuccess { changedCount = it.total }
         }
     }
     // Apart from the agents, so neither waits for the other.
-    LaunchedEffect(key, machine?.status) { loadChangedCount() }
+    LaunchedEffect(key, online, workspace?.branch, workspace?.uncommitted) { loadChangedCount() }
 
     /** Reads again what the computer does not push, or redials it when it is not connected. */
     fun refresh() {
@@ -235,6 +244,10 @@ fun WorkspaceDetailScreen(
             return
         }
 
+        if (showWorktrees) {
+            WorkspaceWorktrees(fleet, key, workspace, onOpenWorkspace, onNewWorkspace) { showWorktrees = false }
+        }
+
         PullToRefreshBox(
             isRefreshing = refreshing,
             onRefresh = ::refresh,
@@ -255,49 +268,65 @@ fun WorkspaceDetailScreen(
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
                     ) {
                         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(workspace.cwd, style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                workspace.branch?.let { TagPill(it) }
-                                if (workspace.uncommitted == true) UncommittedMark()
-                                workspace.pullRequest?.takeIf { workspace.hostedPull() == null }?.let { pr ->
-                                    Box(modifier = Modifier.clickable { openWebLink(context, pr.url, settings.linkOpening) }) {
-                                        PullRequestPill(pr)
-                                    }
-                                }
-                            }
+                            val repository = workspace.worktree?.label ?: workspace.label
+                            val checkout = workspace.branch ?: workspace.label
+                            ListItem(
+                                headlineContent = { Text(repository, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                supportingContent = if (checkout == repository) null else {
+                                    { Text(checkout, fontFamily = FontFamily.Monospace, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                                },
+                                leadingContent = { RepositoryAvatar(repository) },
+                                trailingContent = { Icon(Icons.Default.AccountTree, contentDescription = "Worktrees") },
+                                modifier = Modifier.clickable { showWorktrees = true },
+                            )
                             ListItem(
                                 headlineContent = { Text(machine.computer.name) },
                                 leadingContent = { Icon(Icons.Default.Computer, contentDescription = null) },
                                 trailingContent = { MachineStatusBadge(machine.presentedStatus) },
                                 modifier = Modifier.clickable { onOpenComputer(machine.computer.device) },
                             )
+                            detail.pull?.let { pull ->
+                                ListItem(
+                                    headlineContent = { Text("Pull request #${pull.badge.number}") },
+                                    supportingContent = { Text(pull.caption, maxLines = 3, overflow = TextOverflow.Ellipsis) },
+                                    leadingContent = {
+                                        Icon(
+                                            if (pull.native == null) Icons.AutoMirrored.Filled.OpenInNew else Icons.Default.Merge,
+                                            contentDescription = if (pull.native == null) "Open in browser" else null,
+                                        )
+                                    },
+                                    trailingContent = {
+                                        val tone = pull.badge.tone
+                                        Icon(tone.icon(), contentDescription = null, tint = tone.ink().current)
+                                    },
+                                    modifier = Modifier.clickable {
+                                        if (pull.native != null) onOpenPull(pull.native)
+                                        else openWebLink(context, pull.badge.url, settings.linkOpening)
+                                    },
+                                )
+                            }
                             ListItem(
                                 headlineContent = { Text("Agent history") },
                                 leadingContent = { Icon(Icons.Default.History, contentDescription = null) },
                                 modifier = Modifier.clickable { history = org.sheprd.remote.ui.chat.ContinuationDestination(key) },
                             )
-                            workspace.hostedPull()?.let { pull ->
+                            if (workspace.branch != null) {
                                 ListItem(
-                                    headlineContent = { Text("Pull request #${pull.number}") },
-                                    supportingContent = { Text(pull.title.ifBlank { pull.tone.label }, maxLines = 2) },
-                                    trailingContent = { workspace.pullRequest?.let { PullRequestPill(it) } },
-                                    modifier = Modifier.clickable { onOpenPull(pull) },
+                                    headlineContent = { Text("Changes") },
+                                    supportingContent = { Text(changesCaption(changedCount, workspace.uncommitted)) },
+                                    leadingContent = {
+                                        if (workspace.uncommitted == true || (changedCount ?: 0) > 0) UncommittedMark()
+                                        else Icon(Icons.Default.Difference, contentDescription = null)
+                                    },
+                                    modifier = Modifier.clickable { onOpenChanges(key) },
                                 )
+                                FilesEntry(fleet, key, workspace.branch, online, onOpenFiles)
                             }
                             ListItem(
                                 headlineContent = { Text("Automations") },
                                 leadingContent = { Icon(Icons.Default.Bolt, contentDescription = null) },
                                 modifier = Modifier.clickable { onOpenAutomations(key) },
                             )
-                            if (workspace.branch != null) {
-                                ListItem(
-                                    headlineContent = { Text("Review Changes") },
-                                    supportingContent = { Text(changedCount?.let { "$it changed file(s)" } ?: "Uncommitted & branch diff") },
-                                    leadingContent = { Icon(Icons.Default.Difference, contentDescription = null) },
-                                    modifier = Modifier.clickable { onOpenChanges(key) },
-                                )
-                                FilesEntry(fleet, key, workspace.branch, online, onOpenFiles)
-                            }
                         }
                     }
                 }
@@ -442,30 +471,39 @@ fun WorkspaceDetailScreen(
     }
 
     if (renaming && workspace != null) {
-        val namerPane = workspace.chats.firstOrNull { it.summary?.connected == true }?.pane
+        val namerPane = workspace.chats.filter { it.summary?.connected == true }
+            .maxByOrNull { maxOf(it.summary?.turnStartedMs ?: 0L, it.summary?.lastTurnEndedMs ?: 0L) }?.pane
+        val namingScope = rememberCoroutineScope()
+        var asking by remember { mutableStateOf(false) }
+        var namingError by remember { mutableStateOf<String?>(null) }
         AlertDialog(
             onDismissRequest = { renaming = false },
             title = { Text("Rename Workspace") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = newName, onValueChange = { newName = it }, singleLine = true, label = { Text("Name") })
+                    OutlinedTextField(value = newName, onValueChange = { newName = it; namingError = null }, enabled = !asking, singleLine = true, label = { Text("Name") })
                     if (namerPane != null) {
-                        TextButton(onClick = {
-                            scope.launch {
+                        TextButton(enabled = !asking, onClick = {
+                            asking = true
+                            namingError = null
+                            namingScope.launch {
                                 fleet.suggestWorkspaceTitle(PaneKey(key.device, namerPane))
                                     .onSuccess { suggested -> newName = suggested }
+                                    .onFailure { namingError = it.message ?: "Could not suggest a name." }
+                                asking = false
                             }
                         }) {
                             Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("Ask Agent for Name")
+                            Text(if (asking) "Asking for a name…" else "Ask Agent for Name")
                         }
                     }
+                    namingError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 }
             },
             confirmButton = {
                 TextButton(
-                    enabled = newName.isNotBlank(),
+                    enabled = !asking && newName.isNotBlank(),
                     onClick = {
                         renaming = false
                         scope.launch {
@@ -668,7 +706,7 @@ internal fun ChangesScreen(
                                     }
                                     check.url?.let { url ->
                                         IconButton(onClick = { openWebLink(context, url, settings.linkOpening) }) {
-                                            Icon(Icons.Default.OpenInNew, contentDescription = "Open check")
+                                            Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = "Open check")
                                         }
                                     }
                                 }

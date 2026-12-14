@@ -196,6 +196,7 @@ pages! {
     chat: Chat, chat_data;
     code: Code, none;
     notifications: Notifications, none;
+    sound: Sound, none;
     integrations: Integrations, none;
     plugins: Plugins, plugin_preview;
     #[cfg(feature = "cloud")]

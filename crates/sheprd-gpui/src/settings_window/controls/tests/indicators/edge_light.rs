@@ -78,7 +78,8 @@ fn typed_hex_stays_open_until_a_busy_save_finishes(cx: &mut TestAppContext) {
     );
 }
 
-/// The off switch is the light's own key, and it flips from the saved value.
+/// The switch is the light's own key, and it flips from the saved value,
+/// which is off by default.
 #[gpui::test]
 fn edge_light_switch_saves_its_flip(cx: &mut TestAppContext) {
     let (_, cx, edits) = indicators_page(cx);
@@ -93,6 +94,6 @@ fn edge_light_switch_saves_its_flip(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert_eq!(
         std::mem::take(&mut *edits.lock().unwrap()),
-        [Preference::EdgeLightEnabled(false)]
+        [Preference::EdgeLightEnabled(true)]
     );
 }

@@ -990,8 +990,6 @@ return mod {
 			switcher_btn,
 			if layouts_enabled and not state.zen then ui.mount "move_cue" else false,
 			if not state.zen then ui.mount "build" else false,
-			-- The new worktree dialog, over the whole window while open.
-			ui.mount "new_worktree",
 		}
 	end,
 }

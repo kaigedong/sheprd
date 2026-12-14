@@ -131,10 +131,10 @@ internal object ClipboardPictures {
         }.map { Uri.fromFile(it) }
     }
 
-    /** Deletes those of [pictures] that [paste] made; photos picked from the library are left alone. */
+    /** Deletes clipboard and camera cache files only; photos picked from the library are left alone. */
     fun discard(context: Context, pictures: List<Uri>) {
-        val directory = directory(context)
-        delete(pictures.filter { it.scheme == "file" }.mapNotNull { it.path }.map(::File).filter { it.parentFile == directory })
+        val directories = setOf(directory(context), File(context.cacheDir, "camera"))
+        delete(pictures.filter { it.scheme == "file" }.mapNotNull { it.path }.map(::File).filter { it.parentFile?.let(directories::contains) == true })
     }
 
     private fun delete(files: List<File>) {

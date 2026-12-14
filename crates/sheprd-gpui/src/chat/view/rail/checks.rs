@@ -408,7 +408,7 @@ impl SheprdWindow {
 
     /// Puts `prompt` in `pane_id`'s composer after any draft there, and
     /// focuses it so the user reads it before sending.
-    fn draft_chat_prompt(
+    pub(crate) fn draft_chat_prompt(
         &mut self,
         pane_id: &str,
         prompt: &str,

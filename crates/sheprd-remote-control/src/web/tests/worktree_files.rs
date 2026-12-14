@@ -1,5 +1,5 @@
-use super::*;
 use crate::hub::Workspace;
+use crate::web::tests::*;
 use serde_json::{Value, json};
 
 fn post(token: &str, body: Value) -> HttpRequest<Body> {
@@ -50,6 +50,33 @@ async fn a_paired_phone_must_hold_the_current_checkout_to_read_or_save() {
         .unwrap()
         .to_owned();
     assert!(!checkout.is_empty());
+    let clip = cwd.join("sample.MP4");
+    let bytes = "v".repeat(1024 * 1024 + 1);
+    std::fs::write(&clip, &bytes).unwrap();
+    let mut video =
+        json!({"action":"video","branch":"topic","checkout":"stale","path":"sample.MP4"});
+    assert_eq!(request(video.clone()).await["error"], "moved");
+    video["checkout"] = json!(checkout);
+    assert_eq!(
+        send(&state, post("wrong", video.clone())).await.0,
+        StatusCode::UNAUTHORIZED
+    );
+    let (status, headers, content) = send(&state, post(&token, video.clone())).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(headers[header::CONTENT_TYPE], "application/octet-stream");
+    assert_eq!(headers[header::CACHE_CONTROL], "no-store");
+    assert_eq!(content, bytes);
+    std::os::unix::fs::symlink(&clip, cwd.join("link.mp4")).unwrap();
+    for denied in ["link.mp4", "sample.txt", "../sample.mp4", ".env.mov"] {
+        video["path"] = json!(denied);
+        assert_eq!(request(video.clone()).await["error"], "denied");
+    }
+    std::fs::File::create(&clip)
+        .unwrap()
+        .set_len(512 * 1024 * 1024 + 1)
+        .unwrap();
+    video["path"] = json!("sample.MP4");
+    assert_eq!(request(video).await["error"], "large");
     let mut body = json!({"action":"read","branch":"topic","checkout":"stale","path":"sample.txt"});
     assert_eq!(request(body.clone()).await["error"], "moved");
     body["checkout"] = json!(checkout);

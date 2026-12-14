@@ -170,9 +170,8 @@ impl Browser {
         }
     }
 
-    /// Where each page drew in the frame being drawn, which the window's
-    /// backgrounds leave unpainted.
-    #[cfg(target_os = "macos")]
+    /// Where each page drew, used to present chat pages and to leave their
+    /// bounds unpainted on macOS.
     pub(crate) fn drawn_pages(&self) -> super::page::Drawn {
         self.pages.drawn()
     }

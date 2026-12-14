@@ -79,6 +79,7 @@ import org.sheprd.model.InlineTextSize
 import org.sheprd.model.InteractionPayload
 import org.sheprd.model.MarkdownBlock
 import org.sheprd.model.ScreenEffect
+import org.sheprd.model.VideoSource
 import org.sheprd.remote.ui.chat.component.ChatComponents
 import org.sheprd.remote.ui.chat.component.ComponentFenceCard
 import org.sheprd.remote.ui.chat.component.ComponentKey
@@ -285,6 +286,10 @@ private fun androidx.compose.ui.text.AnnotatedString.Builder.appendInlineMarkdow
             textDecoration = TextDecoration.Underline,
         ),
     )
+    if (text.startsWith("https://") && text.length <= 8192 && VideoSource.isStream(text)) {
+        withLink(LinkAnnotation.Clickable(text, linkStyles) { onOpenLink(text) }) { append(text) }
+        return
+    }
     var i = 0
     while (i < text.length) {
         when {
@@ -336,7 +341,7 @@ private fun androidx.compose.ui.text.AnnotatedString.Builder.appendInlineMarkdow
                 val end = if (mid > i) text.indexOf(')', mid + 2) else -1
                 if (mid > i && end > mid) {
                     val label = text.substring(i + 1, mid)
-                    val target = text.substring(mid + 2, end).trim()
+                    val target = text.substring(mid + 2, end).trim().removeSurrounding("<", ">")
                     if (target.isNotEmpty()) {
                         withLink(
                             LinkAnnotation.Clickable(

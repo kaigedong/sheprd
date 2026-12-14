@@ -410,6 +410,7 @@ impl SheprdWindow {
             RailSection::Automations,
             Heading {
                 badge_color,
+                action: None,
                 below_header: None,
                 full: (item_count.max(1) as f32) * ROW_HEIGHT + 24.,
                 step: folded_step,

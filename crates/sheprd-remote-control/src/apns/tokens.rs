@@ -92,6 +92,9 @@ pub(crate) struct ActivityToken {
 pub(crate) struct Registration {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub(crate) single_activity: bool,
+    /// This phone opted into workspace pull request alerts.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) pr_ready: bool,
     /// Changes when the phone ends all cards (for example on entering Private).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) activity_epoch: Option<uuid::Uuid>,

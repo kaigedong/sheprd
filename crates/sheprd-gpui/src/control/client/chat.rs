@@ -96,6 +96,7 @@ pub(super) fn chat(command: ChatCommand, context: &Context) -> crate::Result<Out
                 pane,
             }
         }
+        ChatCommand::Commands { pane } => ChatOp::Commands { pane },
         ChatCommand::Shortcuts => ChatOp::Shortcuts,
         ChatCommand::Suggestions { pane } => ChatOp::Suggestions { pane },
         ChatCommand::Favorite { switch, pane } => ChatOp::Favorite { switch, pane },
@@ -137,6 +138,38 @@ pub(super) fn chat(command: ChatCommand, context: &Context) -> crate::Result<Out
             }
             let text: Vec<String> = chats.iter().map(describe).collect();
             Output::data(text.join("\n"), &json)
+        }
+        Response::Chat {
+            reply:
+                Reply::Commands {
+                    pane_id,
+                    commands,
+                    complete,
+                },
+        } => {
+            let json =
+                serde_json::json!({"pane_id":pane_id,"commands":commands,"complete":complete});
+            if commands.is_empty() && complete {
+                return Ok(Output::data("No commands in this chat", &json)?.nothing());
+            }
+            let mut lines = commands
+                .iter()
+                .map(|row| {
+                    crate::notifications::safe_text(
+                        &format!(
+                            "/{} {}  {}",
+                            row.name,
+                            row.hint.as_deref().unwrap_or_default(),
+                            row.description
+                        ),
+                        512,
+                    )
+                })
+                .collect::<Vec<_>>();
+            if !complete {
+                lines.push("Command list truncated".to_owned());
+            }
+            Output::data(lines.join("\n"), &json)
         }
         Response::Chat {
             reply:

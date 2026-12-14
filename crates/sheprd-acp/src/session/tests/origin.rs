@@ -108,6 +108,22 @@ fn antigravity_gets_the_persons_prompt_without_sheprd_annotations() {
     assert_eq!(sent, ["make the change"]);
     assert!(!sent.iter().any(|text| text.contains("Do not inject")));
     finish(&mut harness, id);
+
+    // When the client displays `::next` buttons, Antigravity receives the
+    // suggestion prompt without other Sheprd annotations.
+    let mut suggesting = DESKTOP;
+    suggesting.suggests = true;
+    harness.command(0, from(Some(suggesting), "finish it"));
+    let (id, sent) = sent_prompt(&harness);
+    assert_eq!(sent.len(), 2);
+    assert!(
+        sent[0].contains("`::next Commit and open a PR`"),
+        "{sent:?}"
+    );
+    assert!(!sent[0].contains("Do not inject"), "{sent:?}");
+    assert!(!sent[0].contains("desktop app"), "{sent:?}");
+    assert_eq!(sent[1], "finish it");
+    finish(&mut harness, id);
 }
 
 #[test]

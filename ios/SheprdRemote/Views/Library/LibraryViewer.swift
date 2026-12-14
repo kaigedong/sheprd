@@ -10,12 +10,12 @@ struct LibraryViewer: View {
     @Environment(\.dismiss) private var dismiss
     let opening: LibraryOpening
     /// Opens a chat, once the viewer has closed.
-    let leave: (Route) -> Void
+    let leave: (LibraryDestination) -> Void
     @State private var downloads = LibraryDownloads()
 
     var body: some View {
         let entry = opening.entry
-        let show: (Route) -> Void = { route in
+        let show: (LibraryDestination) -> Void = { route in
             leave(route)
             dismiss()
         }
@@ -45,7 +45,7 @@ private struct LibraryPictures: View {
     @Environment(\.dismiss) private var dismiss
     let entries: [LibraryEntry]
     let downloads: LibraryDownloads
-    let show: (Route) -> Void
+    let show: (LibraryDestination) -> Void
     @State private var selection: String
     @State private var scrolled: ScrollPosition
     @State private var chromeHidden = false
@@ -54,7 +54,7 @@ private struct LibraryPictures: View {
     /// Pictures that came whole but that this phone cannot draw.
     @State private var undrawable: Set<String> = []
 
-    init(entries: [LibraryEntry], selection: String, downloads: LibraryDownloads, show: @escaping (Route) -> Void) {
+    init(entries: [LibraryEntry], selection: String, downloads: LibraryDownloads, show: @escaping (LibraryDestination) -> Void) {
         self.entries = entries
         self.downloads = downloads
         self.show = show
@@ -187,7 +187,7 @@ private struct LibraryPage: View {
     @Environment(AppModel.self) private var model
     let entry: LibraryEntry
     let downloads: LibraryDownloads
-    let show: (Route) -> Void
+    let show: (LibraryDestination) -> Void
     @State private var code: String?
 
     var body: some View {
@@ -223,7 +223,7 @@ private struct LibraryFile: View {
     @Environment(\.dismiss) private var dismiss
     let entry: LibraryEntry
     let downloads: LibraryDownloads
-    let show: (Route) -> Void
+    let show: (LibraryDestination) -> Void
 
     var body: some View {
         Group {
@@ -375,7 +375,7 @@ private struct LibraryDetails: View {
     @Environment(AppModel.self) private var model
     let entry: LibraryEntry
     let downloads: LibraryDownloads
-    let show: (Route) -> Void
+    let show: (LibraryDestination) -> Void
     @State private var saving = Saving.idle
     @State private var problem: String?
     @State private var exporting = false

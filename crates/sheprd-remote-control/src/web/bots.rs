@@ -108,7 +108,7 @@ fn refusal(error: Error) -> Failure {
         Error::Denied => StatusCode::FORBIDDEN,
         Error::Conflict | Error::Busy => StatusCode::CONFLICT,
         Error::Limit => StatusCode::TOO_MANY_REQUESTS,
-        Error::Model => StatusCode::BAD_GATEWAY,
+        Error::Model | Error::Credentials | Error::Sandbox => StatusCode::BAD_GATEWAY,
         Error::Clock | Error::Io(_) => StatusCode::INTERNAL_SERVER_ERROR,
         _ => StatusCode::BAD_REQUEST,
     };

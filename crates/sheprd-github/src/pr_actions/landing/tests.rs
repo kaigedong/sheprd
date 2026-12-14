@@ -1,6 +1,6 @@
 #![allow(clippy::unwrap_used)]
 
-use super::*;
+use crate::pr_actions::landing::*;
 use crate::pr_actions::{Action, perform};
 use crate::pull_request::fixture;
 
@@ -187,6 +187,57 @@ fn merging_a_stacked_pull_request_lands_it_with_the_layers_below() {
     assert_eq!(puts[0].0, "/repos/example/project/pulls/1364/merge-async");
     assert_eq!(puts[0].1["merge_method"], "rebase");
     assert!(outcome.message.contains("below it"));
+    assert_eq!(
+        outcome.merged_urls,
+        [
+            "https://github.com/example/project/pull/1362",
+            "https://github.com/example/project/pull/1364",
+        ]
+    );
+    assert_eq!(outcome.url, Some(stacked.url));
+}
+
+#[test]
+fn a_lower_layer_stays_merged_after_a_lagging_refresh() {
+    use crate::pull_request::{Cache, Input, State};
+    use std::time::Instant;
+
+    let top = Target::try_from(&pull_request::ready_stacked_fixture().unwrap()).unwrap();
+    let result = outcome(
+        &json!({"status": "merged"}),
+        &top,
+        Landing::Stack(MergeMethod::Merge),
+    )
+    .unwrap();
+    let lower = pull_request::restack_fixture().unwrap();
+    let input = Input {
+        checkout: None,
+        repo_key: Some("/repo/.git".into()),
+        branch: lower.head_ref_name.clone(),
+    };
+    let now = Instant::now();
+    let mut cache = Cache::default();
+    cache.seed(input.clone(), lower.clone(), now);
+    for url in &result.merged_urls {
+        cache.mark_merged(url);
+    }
+    assert_eq!(cache.by_url(&lower.url).unwrap().state, State::Merged);
+    cache.seed(input, lower.clone(), now);
+    assert_eq!(cache.by_url(&lower.url).unwrap().state, State::Merged);
+}
+
+#[test]
+fn only_a_completed_stack_merge_confirms_lower_layers() {
+    let stacked = Target::try_from(&pull_request::ready_stacked_fixture().unwrap()).unwrap();
+    for (status, landing) in [
+        ("pending", Landing::Stack(MergeMethod::Merge)),
+        ("enqueued", Landing::Queue),
+    ] {
+        let result = outcome(&json!({"status": status}), &stacked, landing).unwrap();
+        assert!(result.merged_urls.is_empty());
+    }
+    let already = outcome(&json!({"status": "merged"}), &stacked, Landing::Queue).unwrap();
+    assert_eq!(already.merged_urls, [stacked.url]);
 }
 
 #[test]
@@ -205,6 +256,7 @@ fn an_accepted_landing_whose_result_cannot_be_read_is_not_called_a_failure() {
         },
     )
     .unwrap();
+    assert!(outcome.merged_urls.is_empty());
     assert_eq!(reads, 1, "a failed read is not retried");
     assert!(outcome.message.contains("accepted"), "{}", outcome.message);
     assert_eq!(outcome.url.as_deref(), Some(target().url.as_str()));

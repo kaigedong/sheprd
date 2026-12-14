@@ -37,12 +37,11 @@ Right-click a workspace or worktree row to open its popover. Double-click a row 
 
 ### Naming with an agent
 
-The Rename dialog of a workspace, and of a tab (right-click the tab, then **Rename**), can ask an agent for a name:
+In a workspace or tab’s **Rename** dialog, choose **Name with** followed by the agent’s name. Sheprd runs a separate session on this computer with a short excerpt of recent chats and terminal output. A busy agent can keep working. The naming prompt and reply stay out of your conversation.
 
-- **Name with Claude** (or **Name with Codex** where Codex is working) runs that agent once on its own on this computer. It reads the end of the chats and terminals there and suggests a title of a few words. Nothing is sent to them, so their sessions and context are untouched. Codex runs with no shell, no file access, none of your Codex configuration and no MCP servers, and is stopped if it tries to use any tool; when it cannot answer, as when it is signed out, Claude does. Where another agent is working, Claude names it. It needs `claude` (or `codex`) installed on this computer.
-- **Ask Claude** (or Codex, or whichever agent is working there) asks that agent in its own conversation, a chat's or a terminal agent's, and reads its answer back. The question and the answer stay in that conversation. An agent that is waiting for your answer is not asked; reply to it first.
+Sheprd uses Codex with GPT-6 Luna, Claude with Haiku, or Copilot with Claude Haiku 4.5. Install and sign in to the corresponding CLI on the computer. If the request fails, Sheprd shows an error and keeps the current name. It never retries with a different provider. For a terminal without an agent, the dialog offers Claude.
 
-Either way the name is applied as soon as it comes and the dialog closes, as if you had pressed **Rename**. If you type a name of your own while the agent works, yours stays in the field instead. Turn on **Settings > Chat > Automatically rename spaces** to have a space named this way once its agent has answered its first prompt.
+On a phone, **Ask** uses the most recently active connected chat in the workspace. The paired computer reads the recent conversation and runs the naming session. Android puts the suggestion in the field for you to review. On iOS and desktop, the name is applied as soon as it comes and the dialog closes, as if you had pressed **Rename**. If you type a name of your own while the agent works, yours stays in the field instead. Turn on **Settings > Chat > Automatically rename spaces** to have a space named this way once its agent has answered its first prompt.
 
 Closing a workspace ends its terminals but never touches checkout files or branches. Before it closes, Sheprd checks every affected local checkout for uncommitted files and for commits that are on no remote-tracking branch. If it finds either, or cannot check (for example on a remote host), you type `close` to confirm.
 
@@ -50,9 +49,9 @@ For moving a worktree to another machine, see [Teleport](teleport.md).
 
 ## Creating a worktree
 
-Choose **New worktree** from a workspace's menu, or press Cmd-N (Ctrl+Shift+N on Linux and Windows) to open the New worktree dialog for the focused workspace. From a linked worktree, the new worktree starts from that worktree's branch.
+Choose **New worktree** from a workspace's menu, or press Cmd-N (Ctrl+Shift+N on Linux and Windows) to create a worktree for the focused workspace. In Moonframe, **New worktree** opens in its own resizable window. You can keep using the main window while you draft the first prompt. From a linked worktree, the new worktree starts from that worktree's branch.
 
-- The dialog opens on the **Branch** field with a proposed name selected, so typing replaces it. Characters Git does not allow in a branch name become a dash as you type.
+- The **Branch** field starts with a proposed name. Characters Git does not allow in a branch name become a dash as you type.
 - **Backend** shows what will open the checkout. Choose **Herdr**, **T3 Code**, or **tmux** when available on the destination host. Sheprd remembers your last choice and defaults to Herdr. Herdr uses Herdr 2 when available and falls back to Herdr 1. The tmux option requires a build with the `tmux` feature. T3 Code opens a thread in the checkout through a paired server on that host. Pair once with `sheprd-t3 pair --token-file ~/.sheprd-t3-token`.
 - **Name** is optional. Left empty, the daemon picks the workspace name. A name you type also shapes the proposed branch: "Fix login" proposes `worktree/fix-login`, until you edit the branch yourself.
 - A branch that already exists is checked out as it is. One still checked out in another worktree is refused with Git's message.
@@ -68,11 +67,13 @@ Herdr 2 (herdr-core) and tmux keep no worktrees, so in a workspace Sheprd keeps 
 
 ## Where a new worktree opens
 
-The New worktree dialog's **Opens in** row chooses what the new checkout's first pane shows: **Terminal**, a plain shell, or one of the agents installed on the host, such as `claude` or `codex`. Sheprd starts the agent in that shell once the checkout exists, even if you closed the dialog while it was being created.
+In **New worktree**, choose a shell or a terminal agent under **Terminal**, or pick an agent under **Chat** to open an ACP chat. With **Herdr**, you can enter a **First prompt**. **Create and send** starts the selected agent in the new checkout and sends that prompt, even if you close the dialog while the checkout is being created.
 
-The agents are looked up on the host when the dialog opens. Your choice is offered first next time, in every window and after a restart; if the host lacks it, the dialog falls back to Terminal. If the agent fails to start, the window says so and the shell stays open in the new checkout.
+**Where** shows **Local** first and selects it by default when this computer is available. Otherwise the current host stays selected. Choosing another host keeps it visible, even if you picked it from **More hosts**.
 
-> **Note.** The **Opens in** row is not shown on a Windows client, for WSL distributions, or when the dialog creates the checkout on another host.
+Changing **Where** refreshes the agents for that host and keeps your selection if it’s available there. If the host lacks the agent, the dialog falls back to Terminal and keeps the prompt in the form so you can pick another agent. Sheprd remembers your last choice across windows and restarts.
+
+The agent picker is unavailable on Windows clients, for WSL distributions, and for new machines that have yet to be provisioned.
 
 ## Worktree scripts
 

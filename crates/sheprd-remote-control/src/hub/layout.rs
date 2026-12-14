@@ -45,6 +45,16 @@ pub(crate) struct Workspace {
 pub(super) const TMUX_UNLISTED: &str = "tmux:chats";
 
 impl Workspace {
+    /// A workspace id can survive a change of checkout or branch.
+    pub(crate) fn matches_pull(
+        &self,
+        entry: &crate::control::pull_requests::WorkspacePullRequest,
+    ) -> bool {
+        entry.workspace_id == self.id
+            && entry.cwd == self.cwd
+            && self.branch.as_deref() == Some(entry.branch.as_str())
+    }
+
     /// The unlisted core and tmux groups take their cwd from one terminal
     /// and can span checkouts.
     pub(crate) fn checkout_folder(&self) -> Option<&str> {

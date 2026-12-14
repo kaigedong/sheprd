@@ -24,5 +24,13 @@
     "choice": "sonnet",
     "name": "Sonnet",
     "factor": "~0.4×"
+  },
+  "pace": {
+    "rate": "1.5×",
+    "ratio": 1.5,
+    "window": "weekly",
+    "runs_out": "1d 4h",
+    "resets_in": "3d 12h",
+    "exhausted": false
   }
 }

@@ -39,3 +39,5 @@ features-moonframe-tools = Moonframe 도구
 features-moonframe-tools-description = Moonframe 창에 레이아웃 편집기 버튼, 워크트리 세부 정보 패널 전환 버튼, 채팅 응답 타임라인을 표시합니다.
 features-moonframe-window = Moonframe 창(베타)
 features-moonframe-window-description = Moonframe과 Luau로 구성한 베타 창을 사용합니다. 끄면 기존 창으로 돌아갑니다. 변경 사항은 Sheprd를 다시 시작하면 적용됩니다. macOS에서는 ⌥ Option을 누른 채 Sheprd를 시작하면 다른 창을 한 번 열 수 있습니다.
+features-onboarding-tour = 환영 투어(베타)
+features-onboarding-tour-description = 처음 실행할 때 환영 투어를 보여 주고, 도움말 메뉴와 명령 팔레트에 투어 시작을 더합니다. 끄면 다듬는 동안 투어를 숨깁니다.

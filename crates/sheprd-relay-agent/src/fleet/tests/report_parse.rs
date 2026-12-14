@@ -23,6 +23,7 @@ fn the_largest_status_reads_back_within_the_limit_with_room_to_spare() {
     let report = Report {
         authorized: crate::authorized::MAX_ENTRIES,
         fleet: Some(largest()),
+        homed: true,
         identity: "i".repeat(43),
         relays,
         route: "r".repeat(43),

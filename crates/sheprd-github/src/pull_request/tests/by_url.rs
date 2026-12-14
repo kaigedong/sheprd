@@ -1,4 +1,4 @@
-use super::*;
+use crate::pull_request::tests::*;
 use crate::pull_request::{ReviewDecision, Tone, View};
 
 #[test]
@@ -206,5 +206,32 @@ fn dropped_pull_requests_are_bounded() {
         store
             .by_url("https://github.com/example/project/pull/0")
             .is_none()
+    );
+}
+
+#[test]
+fn confirmed_merge_survives_stale_reads_and_branch_reuse() {
+    let mut cache = Cache::default();
+    let now = Instant::now();
+    let input = Input {
+        checkout: None,
+        repo_key: Some("/repo/.git".into()),
+        branch: "feature".into(),
+    };
+    let mut pr = fixture().unwrap();
+    pr.state = State::Open;
+    let url = pr.url.clone();
+    cache.seed(input.clone(), pr.clone(), now);
+    cache.mark_merged(&url.to_ascii_lowercase());
+    assert!(cache.store.borrow().confirmed_merged(&url));
+    assert_eq!(cache.by_url(&url).unwrap().tone(), Tone::Merged);
+    cache.seed(input.clone(), pr.clone(), now);
+    assert_eq!(cache.by_url(&url).unwrap().state, State::Merged);
+    pr.number = 9;
+    pr.url = "https://github.com/example/project/pull/9".into();
+    cache.seed(input.clone(), pr, now);
+    assert_eq!(
+        cache.peek_input(&View::default(), &input).unwrap().state,
+        State::Open
     );
 }

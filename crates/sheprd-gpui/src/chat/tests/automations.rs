@@ -1,4 +1,4 @@
-//! The composer's automations button, its popover, and the strip that
+//! Automations under +, the popover, and the strip that
 //! follows a run the chat started. Nothing here starts a run: clicking Run
 //! would ask this machine's `herdr-automate`, so the strip is drawn from a
 //! run read to its end.
@@ -59,17 +59,18 @@ fn pane_id(view: &Entity<SheprdWindow>, cx: &mut VisualTestContext) -> String {
 }
 
 #[gpui::test]
-fn the_button_shows_only_when_the_host_offers_an_automation(cx: &mut TestAppContext) {
+fn plus_shows_automations_only_when_the_host_offers_an_automation(cx: &mut TestAppContext) {
     let (view, _peer, cx) = open(cx, ConnectTarget::Local);
     let program = Program::new();
     let _stream = attach_with(&view, &program, snapshot(), cx);
-    assert!(cx.debug_bounds("chat-shortcuts").is_some());
+    click(cx, "chat-attach");
+    poll(&view, &program, cx);
     assert!(cx.debug_bounds("chat-automations").is_none());
     offer(&view, cx);
     poll(&view, &program, cx);
-    let shortcuts = cx.debug_bounds("chat-shortcuts").unwrap();
+    let files = cx.debug_bounds("chat-attach-files").unwrap();
     let automations = cx.debug_bounds("chat-automations").unwrap();
-    assert!(shortcuts.right() <= automations.left());
+    assert!(files.right() <= automations.left());
 }
 
 #[gpui::test]
@@ -78,6 +79,8 @@ fn the_popover_lists_the_automation_with_a_scope_switch(cx: &mut TestAppContext)
     let program = Program::new();
     let _stream = attach_with(&view, &program, snapshot(), cx);
     offer(&view, cx);
+    poll(&view, &program, cx);
+    click(cx, "chat-attach");
     poll(&view, &program, cx);
     click(cx, "chat-automations");
     poll(&view, &program, cx);
@@ -99,7 +102,7 @@ fn the_popover_lists_the_automation_with_a_scope_switch(cx: &mut TestAppContext)
     assert_eq!(scope(&view, cx), ChatScope::All);
     // The switch keeps the popover open.
     assert!(cx.debug_bounds("chat-automations-popover").is_some());
-    click(cx, "chat-automations");
+    click(cx, "chat-attach");
     poll(&view, &program, cx);
     assert!(cx.debug_bounds("chat-automations-popover").is_none());
 }

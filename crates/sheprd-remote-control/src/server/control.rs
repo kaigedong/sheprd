@@ -175,7 +175,7 @@ pub(crate) fn answer(state: &State, stop: &watch::Sender<bool>, request: Request
         Request::InstallLink { file } => {
             use crate::relay::install::{Refusal, open};
             return match open(state, &file) {
-                Ok(link) => Response::InstallLink(link),
+                Ok(opened) => Response::InstallLink(opened.link),
                 Err(refusal) => Response::Error {
                     code: match refusal {
                         Refusal::Gone => ErrorCode::Other,

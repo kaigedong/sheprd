@@ -3,14 +3,16 @@ use std::cell::Cell;
 
 #[test]
 fn embedded_and_custom_mp3_decode_without_a_device() {
-    for sound in [Sound::Done, Sound::Request] {
-        let source = decode(sound, None).unwrap();
-        let max_samples =
-            source.sample_rate().get() as usize * source.channels().get() as usize * 15;
-        let samples: Vec<_> = source.take(max_samples + 1).collect();
-        assert!(!samples.is_empty() && samples.len() <= max_samples);
-        assert!(samples.iter().all(|sample| sample.is_finite()));
-        assert!(samples.iter().any(|sample| sample.abs() > 0.001));
+    for &theme in SoundTheme::ALL {
+        for sound in [Sound::Done, Sound::Request] {
+            let source = decode(sound, None, theme).unwrap();
+            let max_samples =
+                source.sample_rate().get() as usize * source.channels().get() as usize * 15;
+            let samples: Vec<_> = source.take(max_samples + 1).collect();
+            assert!(!samples.is_empty() && samples.len() <= max_samples);
+            assert!(samples.iter().all(|sample| sample.is_finite()));
+            assert!(samples.iter().any(|sample| sample.abs() > 0.001));
+        }
     }
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("custom.mp3");
@@ -20,10 +22,12 @@ fn embedded_and_custom_mp3_decode_without_a_device() {
     )
     .unwrap();
     assert_eq!(
-        decode(Sound::Done, Some(&path))
+        decode(Sound::Done, Some(&path), SoundTheme::Classic)
             .unwrap()
             .collect::<Vec<_>>(),
-        decode(Sound::Request, None).unwrap().collect::<Vec<_>>()
+        decode(Sound::Request, None, SoundTheme::Classic)
+            .unwrap()
+            .collect::<Vec<_>>()
     );
 }
 
@@ -45,10 +49,12 @@ fn custom_failures_preserve_sources_and_fall_back() {
         ));
         assert!(std::error::Error::source(&error).is_some());
         assert_eq!(
-            decode(Sound::Done, Some(&path))
+            decode(Sound::Done, Some(&path), SoundTheme::Classic)
                 .unwrap()
                 .collect::<Vec<_>>(),
-            decode(Sound::Done, None).unwrap().collect::<Vec<_>>()
+            decode(Sound::Done, None, SoundTheme::Classic)
+                .unwrap()
+                .collect::<Vec<_>>()
         );
     }
     std::fs::File::create(&path)
@@ -74,7 +80,7 @@ fn custom_failures_preserve_sources_and_fall_back() {
         ));
         assert!(std::error::Error::source(&error).is_some());
     }
-    assert!(decode(Sound::Request, Some(dir.path())).is_ok());
+    assert!(decode(Sound::Request, Some(dir.path()), SoundTheme::Classic).is_ok());
     #[cfg(unix)]
     {
         std::fs::remove_file(&path).unwrap();
@@ -90,7 +96,7 @@ fn custom_failures_preserve_sources_and_fall_back() {
             Err(Error::Sound(crate::sound::Error::FileSize))
         ));
     }
-    assert!(decode(Sound::Request, Some(&path)).is_ok());
+    assert!(decode(Sound::Request, Some(&path), SoundTheme::Classic).is_ok());
 }
 
 #[test]
@@ -156,7 +162,7 @@ fn normal_completion_and_source_duration_are_bounded() {
     let count = source.take(rate * 16).count();
     assert!((rate * 15..=rate * 15 + rate / 1000).contains(&count));
     let (player, mut output) = Player::new();
-    player.append(decode(Sound::Done, None).unwrap());
+    player.append(decode(Sound::Done, None, SoundTheme::Classic).unwrap());
     let (_sender, errors) = mpsc::sync_channel(1);
     let now = Instant::now();
     assert!(

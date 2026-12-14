@@ -1,7 +1,9 @@
-use super::*;
+use crate::machine::agent::{CONNECT, Request, SLACK};
 use sheprd_control_protocol::protocol::tabs::{
-    MACHINE_AGENT_WAIT_SECONDS, MAX_MACHINE_TYPE_CHARS, MachineButton, TabOp,
+    MACHINE_AGENT_WAIT_SECONDS, MACHINE_TYPE_GAP_MS, MACHINE_TYPE_SECONDS, MAX_MACHINE_TYPE_CHARS,
+    MachineButton, TabOp,
 };
+use std::time::Duration;
 
 /// The longest text takes the agent over 32 seconds to type, and may first
 /// wait for another request's: the host waits for both, and the command line
@@ -10,7 +12,7 @@ use sheprd_control_protocol::protocol::tabs::{
 fn the_longest_typing_is_waited_for_by_the_host_and_the_command_line() {
     let text = "é".repeat(MAX_MACHINE_TYPE_CHARS);
     let typing = Duration::from_millis(MACHINE_TYPE_GAP_MS * MAX_MACHINE_TYPE_CHARS as u64);
-    let wait = posting(&Request::Type { text: text.clone() });
+    let wait = Request::Type { text: text.clone() }.posting_time();
     assert!(wait >= typing * 2, "{wait:?}");
     let line = TabOp::MachineType {
         name: "a".into(),
@@ -23,12 +25,13 @@ fn the_longest_typing_is_waited_for_by_the_host_and_the_command_line() {
 /// A click waits behind typing under way too, within the command's wait.
 #[test]
 fn a_click_waits_out_typing_under_way() {
-    let wait = posting(&Request::Click {
+    let wait = Request::Click {
         x: 1,
         y: 1,
         button: MachineButton::Left,
         count: 1,
-    });
+    }
+    .posting_time();
     assert!(wait >= Duration::from_secs(MACHINE_TYPE_SECONDS));
     assert!(Duration::from_secs(MACHINE_AGENT_WAIT_SECONDS) > CONNECT + wait + SLACK);
 }

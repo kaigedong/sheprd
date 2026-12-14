@@ -21,7 +21,7 @@ use gpui::{prelude::*, *};
 /// How a merge control looks.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Look {
-    Primary,
+    Neutral,
     Outline,
     Disabled,
     Warning,
@@ -109,7 +109,7 @@ impl SheprdWindow {
         };
         let row = div().flex().flex_col().gap(px(6.));
         let (row, note) = match (auto, state) {
-            (_, MergeButton::Merging) => (row.child(merge(MERGE_NOW, label, Look::Primary)), None),
+            (_, MergeButton::Merging) => (row.child(merge(MERGE_NOW, label, Look::Neutral)), None),
             (Some(auto), _) => {
                 let label = if auto.stopped {
                     fl!("chat-rail-auto-merge-stopped")
@@ -119,7 +119,7 @@ impl SheprdWindow {
                 let note = (state == MergeButton::Blocked).then(|| why_not_ready(pr));
                 (row.child(toggle(label, Look::Warning)), note)
             }
-            (None, MergeButton::Ready) => (row.child(merge(MERGE_NOW, label, Look::Primary)), None),
+            (None, MergeButton::Ready) => (row.child(merge(MERGE_NOW, label, Look::Neutral)), None),
             (None, MergeButton::Confirm) => {
                 (row.child(merge(MERGE_NOW, label, Look::Warning)), None)
             }
@@ -178,8 +178,9 @@ impl SheprdWindow {
         let theme = &self.theme;
         let hues = super::super::Hues::of(theme);
         let fill = theme.primary();
+        let active = theme.active;
         let (bg, border, text) = match look {
-            Look::Primary => (rgb(fill), rgb(fill), rgb(theme.text_on(fill))),
+            Look::Neutral => (rgb(active).opacity(0.), rgb(active), rgb(theme.foreground)),
             Look::Outline => (rgb(fill).opacity(0.), rgb(fill), rgb(fill)),
             Look::Disabled => (rgb(theme.active), rgb(theme.active), rgb(theme.muted)),
             Look::Warning => (
@@ -205,6 +206,9 @@ impl SheprdWindow {
             .flex()
             .items_center()
             .justify_center()
+            .when(look == Look::Neutral, |button| {
+                button.hover(move |style| style.bg(rgb(active)))
+            })
             .when(look != Look::Disabled, |button| button.cursor_pointer())
             .child(div().truncate().child(label))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())

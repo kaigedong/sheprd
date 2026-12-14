@@ -630,7 +630,7 @@ struct Launched {
     chat_endpoint: Option<EndpointId>,
 }
 
-fn synthetic_position(step_position: u32, index: u32) -> u32 {
+pub(crate) fn synthetic_position(step_position: u32, index: u32) -> u32 {
     if index == 0 {
         step_position
     } else {

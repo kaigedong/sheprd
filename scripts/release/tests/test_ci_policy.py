@@ -345,6 +345,9 @@ class CiPolicy(unittest.TestCase):
                                   site_inputs=inputs, site=site),
                              expected, (inputs, site))
 
+    def test_website_runs_browser_tests(self):
+        self.assertIn("\n          node website/tools/test_homepage.cjs\n", JOBS["website"])
+
     def test_merges_do_not_cancel_the_run_on_main(self):
         # Merges land faster than a full run takes.
         self.assertIn("\n  group: ci-${{ github.workflow }}-${{ github.ref }}\n"

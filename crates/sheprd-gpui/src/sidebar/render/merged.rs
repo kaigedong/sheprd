@@ -265,7 +265,7 @@ impl SheprdWindow {
                 let chevron_key = fold_key.clone();
                 let pick_proj_id = project_id.clone();
                 let pick_proj_name = first_meta.project_name.clone();
-                let proj_selected = self.sidebar_link.is_project_picked(project_id);
+                let proj_selected = self.sidebar_link.is_project_picked(None, project_id);
                 let count_label = if first_meta.host_count > 1 {
                     format!("{} · {}h", indices.len(), first_meta.host_count)
                 } else {
@@ -290,6 +290,7 @@ impl SheprdWindow {
                     .on_click(cx.listener(move |this, _, _, cx| {
                         if this.sidebar_link.three_pane {
                             this.record_sidebar_project_pick(
+                                None,
                                 pick_proj_id.clone(),
                                 pick_proj_name.clone(),
                             );

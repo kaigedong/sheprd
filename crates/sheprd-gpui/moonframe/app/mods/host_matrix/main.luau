@@ -4,6 +4,7 @@
 
 local SHEPRD = "provider:sheprd"
 local meta_row = use "sheprd-meta-row"
+local agent_card = use "sheprd-agent-card"
 
 local PRIORITY = { blocked = 0, working = 1, done = 2, idle = 3, unknown = 4 }
 
@@ -178,24 +179,19 @@ return mod {
 			for _, item in ipairs(filtered) do
 				local ws = item.ws
 				local a = item.primary
-				local st_col = (theme.status and theme.status[item.st]) or theme.muted
 				local proj_label = ws.project_name or ws.repo
-				table.insert(cards, ui.column {
-					gap = "none",
-					shrink = false,
-					cursor = "pointer",
+				table.insert(cards, agent_card {
+					look = "tile",
+					stack = "none",
+					grow = false,
+					selected = ws.focused == true,
+					unread = (a and a.unread == true) or false,
+					status = item.st,
+					theme = theme,
 					msg = { open_workspace = { id = ws.id, endpoint = ws.endpoint or h.id } },
-					style = {
-						background = if ws.focused then theme.active else theme.surface,
-						radius = 10,
-						border = "all",
-						border_color = if ws.focused then theme.accent elseif item.st == "blocked" then (theme.danger or "#dc3545") else theme.active,
-						padding = { x = 11, y = 8 },
-					},
 					ui.row {
 						align = "center",
 						gap = "small",
-						ui.row { width = 7, height = 7, shrink = false, style = { radius = 4, background = st_col } },
 						if proj_label and proj_label ~= "" then ui.text { proj_label, size = "small", weight = "semibold", tone = "muted", truncate = true } else false,
 						ui.spacer(),
 						if item.ag and item.ag.count > 1 then ui.text { `{item.ag.count}×`, size = "small", tone = "muted" } else false,

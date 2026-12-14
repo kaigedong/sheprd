@@ -129,13 +129,20 @@ fn a_caller_in_a_core_terminal_converts_its_own_terminal() {
 mod shortcuts;
 
 #[gpui::test]
-fn suggestions_read_only_the_target_chat(cx: &mut gpui::TestAppContext) {
+fn palette_commands_and_suggestions_read_only_the_target_chat(cx: &mut gpui::TestAppContext) {
     use crate::control::protocol::chat::SuggestionInfo;
     use sheprd_chat_protocol::{Cursor, Entry, EntryId, EntryKind, ServerMessage, Transcript};
     let (view, cx) = cx.add_window_view(fixture_window);
     switch::attach_gemini_pane(&view, cx);
     view.update(cx, |view, _| {
         let mut transcript = Transcript::new("Gemini");
+        transcript
+            .commands
+            .push(sheprd_chat_protocol::SlashCommand {
+                name: "review".into(),
+                hint: None,
+                description: "Review changes".into(),
+            });
         transcript.entries.push(Entry {
             id: EntryId(1),
             kind: EntryKind::Agent {
@@ -153,6 +160,21 @@ fn suggestions_read_only_the_target_chat(cx: &mut gpui::TestAppContext) {
             .unwrap();
     });
     cx.cx.update(|cx| {
+        let Response::Chat {
+            reply: Reply::Commands {
+                commands, complete, ..
+            },
+        } = serve(
+            call(ChatOp::Commands {
+                pane: Some("p1".into()),
+            }),
+            cx,
+        )
+        else {
+            panic!("expected commands")
+        };
+        assert!(complete);
+        assert_eq!(commands[0].name, "review");
         let request = |pane: &str| {
             call(ChatOp::Suggestions {
                 pane: Some(pane.into()),

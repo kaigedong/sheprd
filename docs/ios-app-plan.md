@@ -260,6 +260,15 @@ mirrored. Bearer auth as today (`Authorization: Bearer TOKEN`).
 `GET /api/v2/chat/{pane}` answers a `chat_snapshot` message (below)
 without its `type`.
 
+For a truncated chat, **Load earlier messages** requests
+`GET /api/v2/chat/{pane}/history?epoch=UUID&before=ENTRY_ID`. Use the current
+cursor’s epoch and the oldest displayed entry ID. The reply carries
+`entries` (up to 100 strictly earlier entries, oldest first), `has_more`,
+and `trimmed` (the computer cannot supply the rest). Only the requesting
+phone sees the page. It keeps pages apart from the live cursor and cache,
+drops them on a new epoch or when leaving the chat, and stops requesting
+more after 32 pages or 24 MiB of image data. Older daemons return 404.
+
 `GET /api/v2/search?q=TEXT` searches what was said in every chat the
 daemon follows: user and agent messages, ignoring case and runs of
 whitespace. The query is 2 to 100 characters, or the answer is 400. It
@@ -482,12 +491,15 @@ app learns the pane it should open:
   the agent can take up to 30 s. A refusal, such as a busy agent or one
   Herdr reports no session for, is a `409` whose `error` the phone shows;
   every refusal comes before the agent is touched, and leaves it running.
-- `POST /api/v2/chat/{pane}/summarize` asks Claude, run once on its own,
-  where the chat stands, from the end of its transcript, whatever the
-  chat's agent: Codex and Gemini cannot run without tools or MCP servers.
-  Claude runs with no tools, no MCP server, only the user's own settings,
-  and no saved session, in a fresh private folder and its own process
-  group, which ends with it; it is stopped after 90 s. Nothing reaches the
+- `POST /api/v2/chat/{pane}/summarize` asks an isolated agent to summarize the end
+  of the transcript. Codex chats try Codex first with no file access, project
+  instructions, shell, user configuration, or MCP servers. If it is missing,
+  fails, or gives no answer, Claude gets the same excerpt. Other chats use
+  Claude directly. Claude runs without tools or MCP servers and reads only
+  user settings. Each run uses a fresh private folder, saves no session,
+  and ends its process group on exit. A 90 s timeout stops the request
+  without fallback. A failure names the agent and can report an API status
+  or recovery step without exposing raw output. Nothing reaches the
   chat itself. It answers `202` at once, or `400` when nothing was said yet or three summaries are
   already running, and the result reaches every phone as the chat's
   `summary.row_summary` on `home`: `{"state": "pending", "since_ms"}`,

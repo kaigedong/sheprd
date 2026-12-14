@@ -168,7 +168,6 @@ fn agent_picker_and_auto_accepting_fit_on_one_line_at_default_width(cx: &mut Tes
         );
         for selector in [
             "chat-attach",
-            "chat-shortcuts",
             "chat-agent-picker",
             "chat-setting-model",
             "chat-setting-effort",

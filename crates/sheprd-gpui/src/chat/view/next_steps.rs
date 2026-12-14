@@ -4,9 +4,10 @@
 //! one chip to continue with has no ✕: typing puts it away. A suggestion
 //! naming a text shortcut shows its title and sends its text.
 
-use super::super::{
+use crate::chat::{
     chats::{ChatPane, Menu},
     next_steps::{Chip, chips, offer},
+    view::shortcuts::TEXT_SHORTCUT_ICON,
 };
 use crate::i18n::fl;
 use crate::{SheprdWindow, config::corners, notifications::safe_text};
@@ -68,6 +69,19 @@ impl SheprdWindow {
                 .text_color(rgb(ink))
                 .cursor_pointer()
                 .hover(|chip| chip.border_color(rgb(theme.primary())))
+                .when(chip.shortcut.is_some(), |button| {
+                    button.child(
+                        svg()
+                            .path(TEXT_SHORTCUT_ICON)
+                            .id("shortcut-icon")
+                            .debug_selector(move || format!("chat-next-shortcut-{index}"))
+                            .role(Role::Image)
+                            .aria_label(fl!("chat-shortcuts-button"))
+                            .flex_none()
+                            .size(small)
+                            .text_color(rgb(ink)),
+                    )
+                })
                 .child(div().min_w_0().child(safe_text(&chip.label, 200)))
                 .child(
                     svg()

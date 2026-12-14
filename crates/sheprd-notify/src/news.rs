@@ -171,6 +171,11 @@ impl<W: Copy + Eq + Hash> Heard<W> {
         self.posts.retain(|(_, terminal, _)| !muted(terminal));
     }
 
+    /// Keep only sounds heard at the given times, leaving system notifications alone.
+    pub fn retain_sounds(&mut self, audible: impl Fn(Instant) -> bool) {
+        self.due.retain(|(heard, _, _)| audible(*heard));
+    }
+
     /// Drops the system notifications waiting out their delay; their
     /// sounds still play.
     pub fn forget_posts(&mut self) {

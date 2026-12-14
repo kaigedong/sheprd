@@ -12,6 +12,7 @@ import org.sheprd.remote.data.AnnouncementsController
 import org.sheprd.remote.data.AppRepository
 import org.sheprd.remote.data.FleetController
 import org.sheprd.remote.data.HttpAnnouncementSource
+import org.sheprd.remote.data.MorningReturn
 import org.sheprd.remote.data.PrefsAnnouncementStore
 import org.sheprd.remote.deploy.ServerDeployController
 import org.sheprd.remote.system.SheprdNotifications
@@ -25,6 +26,7 @@ import org.sheprd.remote.vault.VaultFileStore
  * receivers share one live connection pool and cached state.
  */
 class SheprdApp : Application() {
+    internal val morning by lazy { MorningReturn(this) }
     lateinit var repository: AppRepository
         private set
     lateinit var fleet: FleetController

@@ -294,8 +294,8 @@ impl SheprdWindow {
         });
         cx.spawn(async move |this, cx| {
             let result = listed.await;
-            let _ =
-                this.update(cx, |this, cx| {
+            let _ = this.update(cx, |this, cx| {
+                this.with_worktree(|this| {
                     let open: Vec<_> = match &result {
                         Ok(checkouts) => checkouts
                             .iter()
@@ -329,7 +329,8 @@ impl SheprdWindow {
                     }
                     source.refresh();
                     cx.notify();
-                });
+                })
+            });
         })
         .detach();
     }
@@ -464,7 +465,12 @@ impl SheprdWindow {
     /// Lands Git work a kept workspace's dialog finished off the UI thread.
     pub(crate) fn poll_kept_worktree(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         for done in std::mem::take(&mut self.kept_worktree_done) {
-            self.land_kept_done(done, window, cx);
+            if matches!(&done, KeptDone::Checkout { request, .. } if self.menu.worktree_request() == Some(request.as_str()))
+            {
+                self.with_worktree(|this| this.land_kept_done(done, window, cx));
+            } else {
+                self.land_kept_done(done, window, cx);
+            }
         }
     }
 

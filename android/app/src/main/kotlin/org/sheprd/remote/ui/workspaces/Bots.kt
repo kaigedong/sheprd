@@ -25,16 +25,21 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonObjectBuilder
+import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
 import org.sheprd.model.Created
-import org.sheprd.model.PaneKey
 import org.sheprd.model.NewOptions
 import org.sheprd.model.NewWorkspaceRequest
+import org.sheprd.model.PaneKey
 import org.sheprd.remote.data.FleetController
+import org.sheprd.remote.net.BotBackend
 import org.sheprd.remote.net.BotPage
 import org.sheprd.remote.net.DeviceKey
 import org.sheprd.remote.net.RemoteStatusException
+import org.sheprd.remote.net.formatCommandTokens
+import org.sheprd.remote.net.parseCommandTokens
 import org.sheprd.remote.net.sharedBot
 import org.sheprd.remote.ui.chat.ChatDrafts
 import org.sheprd.remote.ui.design.ComposerAction
@@ -80,6 +85,7 @@ internal fun Created.prepareBotChat(device: String, prompt: String): PaneKey? {
 private fun operation(op: String, fields: JsonObjectBuilder.() -> Unit = {}): JsonObject =
     buildJsonObject { put("op", op); fields() }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun BotsPanel(
     title: String,
@@ -95,7 +101,9 @@ private fun BotsPanel(
     var selected by remember { mutableStateOf<String?>(null) }
     var thread by remember { mutableStateOf<String?>(null) }
     var editing by remember { mutableStateOf(false) }
-    var profile by remember { mutableStateOf(BotPage.Profile("", "", "", "", "")) }
+    var profile by remember { mutableStateOf(BotPage.Profile("")) }
+    var acpCommandText by remember { mutableStateOf("") }
+    var providerKeyDraft by remember { mutableStateOf("") }
     var inviting by remember { mutableStateOf(false) }
     var label by remember { mutableStateOf("") }
     var key by remember { mutableStateOf("") }
@@ -115,6 +123,7 @@ private fun BotsPanel(
     val bot = data?.bots?.firstOrNull { it.id == selected }
     val rev = data?.revision ?: 0L
     val owner = fleet != null && device != null
+    val runtimeLocked = bot != null && !data?.chats.isNullOrEmpty()
 
     fun clear() {
         paused = false
@@ -131,6 +140,8 @@ private fun BotsPanel(
         key = ""
         brief = ""
         label = ""
+        acpCommandText = ""
+        providerKeyDraft = ""
         problem = null
     }
 
@@ -169,10 +180,11 @@ private fun BotsPanel(
     fun run(op: String, body: JsonObject) = work {
         val next = if (fleet != null && device != null) fleet.bots(device, body.toString()) else sharedBot(invite, body.toString())
         if (!owner && next.accepted) prefs.edit().putString("last", invite).apply()
-        if (op == "list" || op == "delete") clear() else selected = next.bots.firstOrNull()?.id
+        if (op == "list" || op == "delete") clear()
+        else if (op != "set_key") selected = next.bots.firstOrNull()?.id
         paused = false
         page = next
-        editing = false
+        if (op != "set_key") editing = false else providerKeyDraft = ""
         if (op == "edit" || op == "create") {
             folder = profile.folder
             agent = profile.agent
@@ -251,16 +263,102 @@ private fun BotsPanel(
         }
         Column(Modifier.weight(1f).verticalScroll(scroll), verticalArrangement = Arrangement.spacedBy(Tokens.Space.m)) {
             if (editing) {
+                val backend = profile.backendKind
                 Text("Private profile", style = MaterialTheme.typography.titleMedium)
                 FilledField(profile.name, { profile = profile.copy(name = it) }, "Name")
                 FilledField(profile.instructions, { profile = profile.copy(instructions = it) }, "Instructions")
                 FilledField(profile.skill, { profile = profile.copy(skill = it) }, "Skill instructions")
                 FilledField(profile.memory, { profile = profile.copy(memory = it) }, "Private memory")
                 Text("Clear memory to stop including it in new prompts. Earlier messages remain.")
-                if (data?.chats.isNullOrEmpty() || bot == null) {
-                    FilledField(profile.model, { profile = profile.copy(model = it) }, "Optional Ollama model")
+                Text("Text & shared bot backend", style = MaterialTheme.typography.titleMedium)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(Tokens.Space.s)) {
+                    BotBackend.entries.forEach { choice ->
+                        FilterChip(
+                            selected = backend == choice,
+                            enabled = !runtimeLocked,
+                            onClick = {
+                                profile = profile.copy(
+                                    backend = choice.wire,
+                                    endpoint = if (choice.usesEndpoint) profile.endpoint else "",
+                                )
+                                if (choice != BotBackend.ACP) acpCommandText = ""
+                                providerKeyDraft = ""
+                            },
+                            label = { Text(choice.label) },
+                        )
+                    }
                 }
-                Text("Leave the model blank to use workspace agents only.")
+                if (runtimeLocked) {
+                    Text("Delete existing text conversations before changing backend or model.")
+                } else if (backend == BotBackend.ACP) {
+                    val hostAgents = data?.agents.orEmpty()
+                    if (hostAgents.isNotEmpty()) {
+                        Text("Built-in ACP agent (or enter a custom command below)")
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(Tokens.Space.s)) {
+                            hostAgents.forEach { a ->
+                                FilterChip(
+                                    selected = profile.agent == a.id,
+                                    onClick = {
+                                        val next = if (profile.agent == a.id) "" else a.id
+                                        profile = profile.copy(agent = next)
+                                        if (next.isNotEmpty()) acpCommandText = ""
+                                    },
+                                    label = { Text(if (a.installed) a.name else "${a.name} (not installed)") },
+                                )
+                            }
+                        }
+                    } else {
+                        FilledField(profile.agent, { profile = profile.copy(agent = it) }, "ACP agent ID (e.g. claude, codex, gemini)")
+                    }
+                    FilledField(acpCommandText, { acpCommandText = it }, "Custom ACP command (optional, e.g. my-acp --acp)")
+                    FilledField(profile.model, { profile = profile.copy(model = it) }, backend.modelPlaceholder)
+                    Text("Runs in an isolated empty directory with no MCP servers and all tool permissions denied.")
+                } else {
+                    FilledField(profile.model, { profile = profile.copy(model = it) }, backend.modelPlaceholder)
+                    if (backend.usesEndpoint) {
+                        val endpointLabel = if (backend == BotBackend.OLLAMA) {
+                            "Optional Ollama URL (default http://127.0.0.1:11434)"
+                        } else {
+                            "Endpoint URL (HTTPS or local HTTP)"
+                        }
+                        FilledField(profile.endpoint, { profile = profile.copy(endpoint = it) }, endpointLabel)
+                    }
+                    if (backend.acceptsKey) {
+                        val status = data?.providers?.firstOrNull { it.backend == backend.wire }
+                        val keyStatus = when {
+                            status?.saved == true -> "${backend.label} API key saved in ~/.config/sheprd on this computer."
+                            status?.configured == true && backend.requiresKey -> "${backend.label} API key detected from host environment."
+                            backend.requiresKey -> "Save an API key below or set the host environment variable."
+                            else -> "Optional ${backend.label} API key (stored privately on host)."
+                        }
+                        Text(keyStatus)
+                        FilledField(providerKeyDraft, { providerKeyDraft = it }, "Provider API key (stored privately on host)")
+                        Row(horizontalArrangement = Arrangement.spacedBy(Tokens.Space.s)) {
+                            Button(
+                                enabled = providerKeyDraft.isNotBlank(),
+                                onClick = {
+                                    run("set_key", operation("set_key") {
+                                        put("provider", backend.wire)
+                                        put("key", providerKeyDraft.trim())
+                                        if (bot != null) put("bot", bot.id)
+                                    })
+                                },
+                            ) { Text("Save ${backend.label} key") }
+                            if (status?.saved == true) {
+                                TextButton(onClick = {
+                                    run("set_key", operation("set_key") {
+                                        put("provider", backend.wire)
+                                        put("key", "")
+                                        if (bot != null) put("bot", bot.id)
+                                    })
+                                }) { Text("Clear key") }
+                            }
+                        }
+                    }
+                    if (backend == BotBackend.OLLAMA) {
+                        Text("Leave the model blank to use workspace agents only.")
+                    }
+                }
                 if (fleet != null && device != null) {
                     TextButton(onClick = { work { options = fleet.newOptions(device).getOrThrow() } }) {
                         Text("Workspace defaults")
@@ -281,14 +379,19 @@ private fun BotsPanel(
                 }
                 Button(enabled = profile.name.isNotBlank(), onClick = {
                     val action = if (bot == null) "create" else "edit"
+                    val tokens = if (backend == BotBackend.ACP) parseCommandTokens(acpCommandText) else emptyList()
+                    val endpoint = if (backend.usesEndpoint) profile.endpoint.trim() else ""
                     run(action, operation(action) {
                         if (bot != null) put("bot", bot.id)
                         put("revision", rev)
                         put("profile", buildJsonObject {
                             put("name", profile.name)
+                            put("backend", backend.wire)
                             put("agent", profile.agent)
                             put("folder", profile.folder)
                             put("model", profile.model)
+                            put("endpoint", endpoint)
+                            putJsonArray("acp_command") { tokens.forEach { add(it) } }
                             put("instructions", profile.instructions)
                             put("skill", profile.skill)
                             put("memory", profile.memory)
@@ -311,7 +414,12 @@ private fun BotsPanel(
                                 run("read", operation("read") { put("bot", b.id) })
                             })
                         }
-                        Button(onClick = { profile = BotPage.Profile("", "", "", "", ""); editing = true }) { Text("New bot") }
+                        Button(onClick = {
+                            profile = BotPage.Profile("")
+                            acpCommandText = ""
+                            providerKeyDraft = ""
+                            editing = true
+                        }) { Text("New bot") }
                     }
                 } else {
                     Text("Send this public key directly to the owner and verify it with them.")
@@ -323,15 +431,20 @@ private fun BotsPanel(
             } else {
                 TextButton(onClick = { clear(); if (owner) run("list", operation("list")) }) { Text("All bots") }
                 Text(bot.profile.name, style = MaterialTheme.typography.headlineMedium)
-                if (bot.profile.model.isNotBlank()) {
-                    Text("${bot.profile.model} · ${data.remaining} requests left · Resets at 00:00 UTC")
+                if (bot.profile.hasTextBackend || bot.profile.model.isNotBlank()) {
+                    Text("${bot.profile.backendSummary} · ${data.remaining} requests left · Resets at 00:00 UTC")
                 }
                 if (!owner) {
                     Text(bot.profile.instructions)
                     Text("The owner could read messages. Text only. No files or tools. Expires ${Date(data.expires * 1000)}.")
                     if (!data.accepted) Button(onClick = { chat("accept") }) { Text("Accept invitation") }
-                } else TextButton(onClick = { profile = bot.profile; editing = true }) { Text("Edit profile, skill and memory") }
-                if (data.accepted && bot.profile.model.isNotBlank()) {
+                } else TextButton(onClick = {
+                    profile = bot.profile
+                    acpCommandText = formatCommandTokens(bot.profile.acpCommand)
+                    providerKeyDraft = ""
+                    editing = true
+                }) { Text("Edit profile, backend and memory") }
+                if (data.accepted && (bot.profile.hasTextBackend || bot.profile.model.isNotBlank())) {
                     Text("Your conversations", style = MaterialTheme.typography.titleMedium)
                     data.chats.forEach { c ->
                         ListItem(
@@ -409,7 +522,7 @@ private fun BotsPanel(
                             }
                         }
                     }
-                    if (bot.profile.model.isNotEmpty()) {
+                    if (bot.profile.hasTextBackend) {
                         if (data.address.isEmpty()) Text("Enable direct access on the computer to share.")
                         else TextButton(onClick = { inviting = !inviting }) { Text("Invite a trusted device") }
                         if (inviting) {
@@ -417,7 +530,7 @@ private fun BotsPanel(
                             FilledField(key, { key = it.trim() }, "Their verified public key")
                             FilledField(brief, { brief = it }, "Exact shared instructions")
                             Button(enabled = label.isNotBlank() && key.isNotBlank() && brief.isNotBlank(), onClick = {
-                                confirmation = "Give $label four requests per day for seven days? Only name, model and shared instructions are included." to {
+                                confirmation = "Give $label four requests per day for seven days? Only name, backend label and shared instructions are included." to {
                                     run("invite", operation("invite") {
                                         put("bot", bot.id); put("revision", rev); put("key", key)
                                         put("label", label); put("brief", brief)

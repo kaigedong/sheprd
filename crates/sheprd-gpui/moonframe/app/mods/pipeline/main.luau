@@ -4,6 +4,7 @@
 
 local SHEPRD = "provider:sheprd"
 local meta_row = use "sheprd-meta-row"
+local agent_card = use "sheprd-agent-card"
 
 local function is_random_slug(s: string?): boolean
 	if type(s) ~= "string" or s == "" then return false end
@@ -41,18 +42,15 @@ local function lane_column(title, tint, items, theme, multi)
 		local ws = item.ws
 		local a = item.agent
 		local msg = if a then { open_agent = { pane = a.pane, endpoint = a.endpoint } } else { open_workspace = { id = ws.id, endpoint = ws.endpoint } }
-		table.insert(cards, ui.column {
-			gap = "small",
-			shrink = false,
-			cursor = "pointer",
+		table.insert(cards, agent_card {
+			look = "tile",
+			stack = "small",
+			grow = false,
+			selected = if a then a.focused == true else (ws and ws.focused == true) or false,
+			unread = (a and a.unread == true) or false,
+			status = (a and a.status) or (ws and ws.agent_status),
+			theme = theme,
 			msg = msg,
-			style = {
-				background = if (a and a.focused) or (ws and ws.focused) then theme.active else theme.surface,
-				radius = 10,
-				border = "all",
-				border_color = if (a and a.focused) or (ws and ws.focused) then theme.accent else theme.active,
-				padding = { x = 11, y = 9 },
-			},
 			ui.row {
 				align = "center",
 				gap = "small",

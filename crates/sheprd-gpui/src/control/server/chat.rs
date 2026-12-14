@@ -79,6 +79,24 @@ pub(super) fn serve(call: Call<ChatOp>, cx: &mut App) -> Response {
                 }
             })
         }
+        ChatOp::Commands { pane } => in_window(&caller, cx, |view, window, cx| {
+            let Some(pane_id) = target_pane(&caller, pane, view, window, cx) else {
+                return Response::error(ErrorCode::InvalidRequest, "Name a pane with --pane");
+            };
+            let Some(chat) = view.chats.pane(&pane_id).filter(|chat| chat.available()) else {
+                return not_found(format!("Pane {pane_id} has no available chat"));
+            };
+            let (commands, complete) = crate::control::protocol::chat::bounded_choices(
+                chat.session.transcript().commands.iter().cloned(),
+            );
+            Response::Chat {
+                reply: Reply::Commands {
+                    pane_id,
+                    commands,
+                    complete,
+                },
+            }
+        }),
         ChatOp::Suggestions { pane } => in_window(&caller, cx, |view, window, cx| {
             let Some(pane_id) = target_pane(&caller, pane, view, window, cx) else {
                 return Response::error(ErrorCode::InvalidRequest, "Name a pane with --pane");

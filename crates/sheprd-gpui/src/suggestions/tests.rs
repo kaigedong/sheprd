@@ -1,9 +1,10 @@
 #![allow(clippy::unwrap_used)]
 
-use super::{Action, Kind, Store, Suggestion, SuggestionsConfig, store::DISMISSED_FOR, usage};
+use crate::suggestions::{
+    Action, Kind, Store, Suggestion, SuggestionsConfig, chip::wiggle, store::DISMISSED_FOR, usage,
+};
 use crate::{
     SheprdWindow,
-    menu::Page,
     sidebar::layout_tests::{fixture_window, full_draw},
 };
 use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext};
@@ -216,79 +217,102 @@ fn the_chip_shows_while_suggestions_wait_and_lists_them(cx: &mut TestAppContext)
     assert!(cx.debug_bounds("suggestions-chip").is_none(), "turned off");
 }
 
+#[test]
+fn the_bulb_wiggles_once_and_respects_reduced_motion() {
+    let angle = |ms| wiggle(Duration::from_millis(ms), false).unwrap();
+    assert_eq!(angle(0), 0.);
+    assert!(angle(72) < 0. && angle(216) > 0.);
+    assert!(angle(648).abs() < angle(72).abs());
+    assert_eq!(wiggle(Duration::from_millis(720), false), None);
+    assert_eq!(wiggle(HOUR, false), None);
+    assert_eq!(wiggle(Duration::from_millis(72), true), None);
+}
+
 #[gpui::test]
-fn coming_back_after_hours_away_shows_the_welcome_back_card(cx: &mut TestAppContext) {
+fn returning_only_marks_the_bulb_until_the_list_opens(cx: &mut TestAppContext) {
     let (view, cx) = window(cx);
-    let then = SystemTime::now() - 6 * HOUR;
-    cx.update(|_, cx| {
-        Store::update(cx, |store| store.seen(then, None));
+    draw(cx);
+    let arrive = |cx: &mut VisualTestContext| {
+        view.update_in(cx, |view, window, cx| {
+            Store::update(cx, |store| store.seen(SystemTime::now() - 6 * HOUR, None));
+            view.active = true;
+            view.last_input = Some(Instant::now());
+            window.focus(&view.focus, cx);
+            let focus = window.focused(cx);
+            view.tick_suggestions(cx);
+            assert_eq!(window.focused(cx), focus);
+            assert!(view.menu.page.is_none());
+            assert!(!view.suggestions.popover);
+            let start = view.suggestions.returned.unwrap();
+            view.tick_suggestions(cx);
+            assert_eq!(view.suggestions.returned, Some(start));
+            let store = Store::of(cx).unwrap();
+            let mut shown = store.shown(SystemTime::now());
+            let away = shown.next().unwrap();
+            assert_eq!(away.kind, Kind::Away);
+            assert!(matches!(&away.action, Action::Chat { prompt, .. } if !prompt.is_empty()));
+            assert!(shown.next().is_none());
+            away.key.clone()
+        })
+    };
+    let key = arrive(cx);
+    draw(cx);
+    assert!(cx.debug_bounds("suggestions-chip").is_some());
+    assert!(cx.debug_bounds("suggestions-list").is_none());
+    press(cx, "suggestions-chip");
+    assert!(cx.debug_bounds("suggestions-list").is_some());
+    view.read_with(cx, |view, cx| {
+        assert!(view.suggestions.returned.is_none());
+        assert!(Store::of(cx).unwrap().recap_seen().is_some());
     });
-    view.update_in(cx, |view, window, cx| {
+    press(cx, &format!("suggestion-list-later-{key}"));
+    assert!(cx.debug_bounds("suggestions-chip").is_none());
+    view.update(cx, |view, cx| {
+        view.tick_suggestions(cx);
+        assert!(view.suggestions.returned.is_none());
+    });
+    arrive(cx);
+}
+
+#[gpui::test]
+fn a_hidden_bulb_stays_quiet_but_suggest_show_still_works(cx: &mut TestAppContext) {
+    let (view, cx) = window(cx);
+    view.update(cx, |view, cx| {
+        view.config.status_bar.suggestions = false;
+        Store::update(cx, |store| store.seen(SystemTime::now() - 6 * HOUR, None));
         view.active = true;
         view.last_input = Some(Instant::now());
-        view.tick_suggestions(window, cx);
-        assert_eq!(view.menu.page, Some(Page::WelcomeBack));
+        view.tick_suggestions(cx);
+        assert!(view.menu.page.is_none());
     });
     draw(cx);
-    assert!(cx.debug_bounds("welcome-back").is_some());
-    let key = cx.update(|_, cx| {
-        let store = Store::of(cx).unwrap();
-        let away = store.all().first().unwrap();
-        assert_eq!(away.kind, Kind::Away);
-        assert!(matches!(&away.action, Action::Chat { prompt, .. } if !prompt.is_empty()));
-        away.key.clone()
+    assert!(cx.debug_bounds("suggestions-chip").is_none());
+    assert!(cx.debug_bounds("suggestions-list").is_none());
+    view.update(cx, |view, cx| view.open_suggestions(cx));
+    draw(cx);
+    assert!(cx.debug_bounds("suggestions-list").is_some());
+    cx.update(|window, cx| {
+        window.focus(&view.read(cx).focus.clone(), cx);
+        window.dispatch_keystroke(crate::keymap::parse_keystroke("escape").unwrap(), cx);
     });
-    assert!(
-        cx.debug_bounds(Box::leak(
-            format!("suggestion-card-take-{key}").into_boxed_str()
-        ))
-        .is_some()
-    );
-
-    // Later hides the only suggestion, which closes the card.
-    press(cx, &format!("suggestion-card-later-{key}"));
-    view.read_with(cx, |view, _| assert_eq!(view.menu.page, None));
-
-    // Staying, nothing is offered again.
-    view.update_in(cx, |view, window, cx| {
-        view.last_input = Some(Instant::now());
-        view.tick_suggestions(window, cx);
-        assert_eq!(view.menu.page, None);
-    });
-
-    // Another absence replaces the first one's suggestion.
-    cx.update(|_, cx| {
-        Store::update(cx, |store| store.seen(SystemTime::now() - 5 * HOUR, None));
-    });
-    view.update_in(cx, |view, window, cx| {
-        view.last_input = Some(Instant::now());
-        view.tick_suggestions(window, cx);
-    });
-    cx.update(|_, cx| {
-        let store = Store::of(cx).unwrap();
-        let away = store
-            .all()
-            .iter()
-            .filter(|item| item.kind == Kind::Away)
-            .count();
-        assert_eq!(away, 1);
-    });
+    draw(cx);
+    assert!(cx.debug_bounds("suggestions-list").is_none());
 }
 
 #[gpui::test]
 fn taking_a_suggestion_removes_it(cx: &mut TestAppContext) {
     let (view, cx) = window(cx);
     let now = SystemTime::now();
-    view.update_in(cx, |view, window, cx| {
+    view.update(cx, |view, cx| {
         view.config.sidebar_style.activity_bar = true;
         view.offer_suggestions(vec![usage::suggestion(3., 0, now)], cx);
-        assert!(view.open_welcome_back(None, window, cx));
+        view.open_suggestions(cx);
     });
     draw(cx);
-    press(cx, "suggestion-card-take-usage-spike-0");
+    press(cx, "suggestion-list-take-usage-spike-0");
     view.read_with(cx, |view, cx| {
         assert_eq!(view.suggestion_count(cx), 0);
-        assert_eq!(view.menu.page, None);
+        assert!(!view.suggestions.popover);
         assert_eq!(
             view.activity_section(),
             Some(crate::sidebar::ActivityPanel::Usage)
@@ -300,16 +324,16 @@ fn taking_a_suggestion_removes_it(cx: &mut TestAppContext) {
 fn a_section_the_window_cannot_show_keeps_its_suggestion(cx: &mut TestAppContext) {
     let (view, cx) = window(cx);
     let now = SystemTime::now();
-    view.update_in(cx, |view, window, cx| {
+    view.update(cx, |view, cx| {
         view.config.sidebar_style.activity_bar = false;
         view.offer_suggestions(vec![usage::suggestion(3., 0, now)], cx);
-        assert!(view.open_welcome_back(None, window, cx));
+        view.open_suggestions(cx);
     });
     draw(cx);
-    press(cx, "suggestion-card-take-usage-spike-0");
+    press(cx, "suggestion-list-take-usage-spike-0");
     view.read_with(cx, |view, cx| {
         assert_eq!(view.suggestion_count(cx), 1, "kept");
-        assert_eq!(view.menu.page, Some(Page::WelcomeBack), "still open");
+        assert!(view.suggestions.popover, "still open");
         assert!(
             view.panel_unavailable(crate::sidebar::ActivityPanel::Usage)
                 .is_some()
@@ -318,20 +342,75 @@ fn a_section_the_window_cannot_show_keeps_its_suggestion(cx: &mut TestAppContext
 }
 
 #[gpui::test]
-fn the_card_closes_when_its_last_suggestion_goes_elsewhere(cx: &mut TestAppContext) {
+fn the_list_closes_when_its_last_suggestion_goes_elsewhere(cx: &mut TestAppContext) {
     let (view, cx) = window(cx);
     let now = SystemTime::now();
-    view.update_in(cx, |view, window, cx| {
+    view.update(cx, |view, cx| {
         view.offer_suggestions(vec![open("a", now)], cx);
-        view.tick_suggestions(window, cx);
-        assert!(view.open_welcome_back(None, window, cx));
+        view.tick_suggestions(cx);
+        view.open_suggestions(cx);
     });
     // As `suggest dismiss` or another window does.
     cx.update(|_, cx| {
         Store::update(cx, |store| store.dismiss("a", now));
     });
-    view.update_in(cx, |view, window, cx| {
-        view.tick_suggestions(window, cx);
-        assert_eq!(view.menu.page, None);
+    view.update(cx, |view, cx| {
+        view.tick_suggestions(cx);
+        assert!(!view.suggestions.popover);
     });
+}
+
+#[gpui::test]
+fn explicit_list_takes_the_selected_suggestion_from_the_keyboard(cx: &mut TestAppContext) {
+    for (bulb, key, remaining) in [(true, "enter", "b"), (false, "down enter", "a")] {
+        let (view, cx) = window(cx);
+        view.update_in(cx, |view, window, cx| {
+            view.config.sidebar_style.activity_bar = true;
+            view.config.status_bar.suggestions = bulb;
+            window.focus(&view.focus, cx);
+            let now = SystemTime::now();
+            view.offer_suggestions(vec![open("a", now), open("b", now)], cx);
+            view.open_suggestions(cx);
+        });
+        draw(cx);
+        assert!(cx.debug_bounds("suggestions-list").is_some());
+        cx.simulate_keystrokes(key);
+        view.read_with(cx, |view, cx| {
+            assert!(!view.suggestions.popover);
+            assert_eq!(
+                view.activity_section(),
+                Some(crate::sidebar::ActivityPanel::Usage)
+            );
+            assert_eq!(keys(Store::of(cx).unwrap(), SystemTime::now()), [remaining]);
+        });
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+#[gpui::test]
+fn both_suggestion_lists_cover_native_pages_until_closed(cx: &mut TestAppContext) {
+    #[cfg(target_os = "linux")]
+    let _embedded = crate::browser::linux::set_embedded_for_test(true);
+    let (view, cx) = window(cx);
+    cx.simulate_resize(gpui::size(gpui::px(1280.), gpui::px(860.)));
+    for bulb in [false, true] {
+        view.update(cx, |view, cx| {
+            view.config.status_bar.suggestions = bulb;
+            view.offer_suggestions(vec![open("a", SystemTime::now())], cx);
+            view.open_suggestions(cx);
+        });
+        draw(cx);
+        draw(cx);
+        let list = cx.debug_bounds("suggestions-list").unwrap();
+        view.update(cx, |view, cx| {
+            assert!(
+                view.presented_overlays()
+                    .iter()
+                    .any(|bounds| bounds.contains(&list.center()))
+            );
+            view.close_suggestions(cx);
+        });
+        draw(cx);
+        assert!(view.read_with(cx, |view, _| view.presented_overlays().is_empty()));
+    }
 }

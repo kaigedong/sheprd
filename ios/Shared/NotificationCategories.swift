@@ -12,7 +12,9 @@ enum AlertKeys {
     /// The full `Permission` encoded as JSON (`SealedAlert.askedPermission`),
     /// so tapping the notification shows the question sheet before the chat loads.
     static let question = "question"
-    /// The pull request a finished turn offers to open
+    /// A tap opens the pull request itself instead of a chat.
+    static let prReady = "prReady"
+    /// The pull request the alert can open
     /// (`AlertPullRequest`), as its address.
     static let pullRequest = "pr"
     /// The message a finished turn suggests sending next

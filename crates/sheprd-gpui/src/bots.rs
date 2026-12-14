@@ -1,12 +1,14 @@
 //! The Bots activity panel uses the same locked host store as the phone API.
 //! Never execute shared turns in the workspace or show them in owner history.
+
+mod render;
+
 use crate::{
-    SheprdWindow, chat::brief::Brief, config::corners, i18n::fl, multiline_input::MultilineInput,
-    sidebar::ActivityPanel,
+    SheprdWindow, chat::brief::Brief, multiline_input::MultilineInput, sidebar::ActivityPanel,
 };
-use gpui::{prelude::*, *};
+use gpui::*;
 use sheprd_remote_control::{
-    bots::{self, Chat, Owner, Profile, View as BotView},
+    bots::{self, Backend, Chat, Owner, Profile, View as BotView},
     control,
 };
 use uuid::Uuid;
@@ -22,6 +24,7 @@ struct Destination {
 pub(crate) struct State {
     inputs: Vec<Entity<MultilineInput>>,
     data: BotView,
+    backend: Backend,
     selected: Option<Uuid>,
     thread: Option<Uuid>,
     busy: bool,
@@ -48,12 +51,14 @@ enum Action {
     Copy(Uuid),
     Agent(&'static str),
     CurrentFolder,
+    Backend(Backend),
+    PickAcpAgent(sheprd_chat_protocol::Agent),
+    SaveProviderKey,
+    ClearProviderKey,
     Cancel,
     Confirm,
 }
 
-const AGENT: usize = 9;
-const FOLDER: usize = 10;
 const NAME: usize = 0;
 const MODEL: usize = 1;
 const INSTRUCTIONS: usize = 2;
@@ -63,13 +68,82 @@ const MESSAGE: usize = 5;
 const PERSON: usize = 6;
 const KEY: usize = 7;
 const BRIEF: usize = 8;
+const AGENT: usize = 9;
+const FOLDER: usize = 10;
+const ENDPOINT: usize = 11;
+const ACP_COMMAND: usize = 12;
+const PROVIDER_KEY: usize = 13;
+
+fn parse_command_tokens(raw: &str) -> Vec<String> {
+    let mut tokens = Vec::new();
+    let mut current = String::new();
+    let mut quote: Option<char> = None;
+    let mut chars = raw.chars().peekable();
+    while let Some(c) = chars.next() {
+        match quote {
+            Some('"') if c == '\\' => match chars.peek().copied() {
+                Some(next @ ('"' | '\\')) => {
+                    chars.next();
+                    current.push(next);
+                }
+                _ => current.push('\\'),
+            },
+            Some(q) if c == q => quote = None,
+            Some(_) => current.push(c),
+            None if c == '\\' => {
+                if let Some(next) = chars.next() {
+                    current.push(next);
+                } else {
+                    current.push('\\');
+                }
+            }
+            None if c == '\'' || c == '"' => quote = Some(c),
+            None if c.is_whitespace() => {
+                if !current.is_empty() {
+                    tokens.push(std::mem::take(&mut current));
+                }
+            }
+            None => current.push(c),
+        }
+    }
+    if !current.is_empty() {
+        tokens.push(current);
+    }
+    tokens
+}
+
+fn format_command_tokens(tokens: &[String]) -> String {
+    tokens
+        .iter()
+        .map(|t| {
+            let needs_quotes = t.is_empty()
+                || t.chars()
+                    .any(|c| c.is_whitespace() || matches!(c, '"' | '\'' | '\\'));
+            if needs_quotes {
+                let mut out = String::with_capacity(t.len() + 2);
+                out.push('"');
+                for c in t.chars() {
+                    if matches!(c, '"' | '\\') {
+                        out.push('\\');
+                    }
+                    out.push(c);
+                }
+                out.push('"');
+                out
+            } else {
+                t.clone()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
 
 impl SheprdWindow {
     pub(crate) fn ensure_bots(&mut self, cx: &mut Context<Self>) {
         if self.activity_section() != Some(ActivityPanel::Bots) || !self.bots.inputs.is_empty() {
             return;
         }
-        for _ in 0..=FOLDER {
+        for _ in 0..=PROVIDER_KEY {
             self.bots.inputs.push(cx.new(|cx| {
                 let mut input = MultilineInput::new(cx);
                 input.set_appearance(self.config.ui.clone(), self.theme.clone(), cx);
@@ -165,11 +239,66 @@ impl SheprdWindow {
                 after = Some(bot);
                 Owner::Read { bot }
             }
+            Action::Backend(backend) => {
+                if selected.is_none() || page.data.chats.is_empty() {
+                    page.backend = backend;
+                    if !backend.uses_endpoint() {
+                        page.inputs[ENDPOINT].update(cx, |v, cx| v.clear(cx));
+                    }
+                    if backend != Backend::Acp {
+                        page.inputs[ACP_COMMAND].update(cx, |v, cx| v.clear(cx));
+                    }
+                    page.inputs[PROVIDER_KEY].update(cx, |v, cx| v.clear(cx));
+                }
+                return;
+            }
+            Action::PickAcpAgent(agent) => {
+                let current = text(AGENT);
+                let next = if current == agent.name() {
+                    ""
+                } else {
+                    agent.name()
+                };
+                page.inputs[AGENT].update(cx, |v, cx| v.set_text_quiet(next, cx));
+                if !next.is_empty() {
+                    page.inputs[ACP_COMMAND].update(cx, |v, cx| v.clear(cx));
+                }
+                return;
+            }
+            Action::SaveProviderKey => {
+                let key = text(PROVIDER_KEY);
+                if key.is_empty() {
+                    page.error = Some("Enter an API key to save in ~/.config/sheprd.".into());
+                    return;
+                }
+                Owner::SetKey {
+                    provider: page.backend,
+                    key,
+                    bot: selected,
+                }
+            }
+            Action::ClearProviderKey => Owner::SetKey {
+                provider: page.backend,
+                key: String::new(),
+                bot: selected,
+            },
             Action::Save => {
+                let backend = page.backend;
                 let profile = Profile {
                     name: text(NAME),
+                    backend,
                     model: text(MODEL),
+                    endpoint: if backend.uses_endpoint() {
+                        text(ENDPOINT)
+                    } else {
+                        String::new()
+                    },
                     agent: text(AGENT),
+                    acp_command: if backend == Backend::Acp {
+                        parse_command_tokens(&text(ACP_COMMAND))
+                    } else {
+                        Vec::new()
+                    },
                     folder: text(FOLDER),
                     instructions: text(INSTRUCTIONS),
                     skill: text(SKILL),
@@ -310,7 +439,14 @@ impl SheprdWindow {
                                 .and_then(|_| data.bots.first())
                                 .map(|b| b.profile.clone())
                                 .unwrap_or_default();
-                            for (i, value) in [(AGENT, &p.agent), (FOLDER, &p.folder)] {
+                            page.backend = p.backend;
+                            let acp_cmd = format_command_tokens(&p.acp_command);
+                            for (i, value) in [
+                                (AGENT, &p.agent),
+                                (FOLDER, &p.folder),
+                                (ENDPOINT, &p.endpoint),
+                                (ACP_COMMAND, &acp_cmd),
+                            ] {
                                 page.inputs[i].update(cx, |v, cx| v.set_text_quiet(value, cx));
                             }
                             for (i, value) in [p.name, p.model, p.instructions, p.skill, p.memory]
@@ -319,7 +455,11 @@ impl SheprdWindow {
                             {
                                 page.inputs[i].update(cx, |v, cx| v.set_text_quiet(value, cx));
                             }
+                            page.inputs[PROVIDER_KEY].update(cx, |v, cx| v.clear(cx));
                             page.inviting = false;
+                        }
+                        if matches!(action, Action::SaveProviderKey | Action::ClearProviderKey) {
+                            page.inputs[PROVIDER_KEY].update(cx, |v, cx| v.clear(cx));
                         }
                         if switching
                             || matches!(action, Action::New | Action::Forget | Action::Send)
@@ -390,288 +530,27 @@ impl SheprdWindow {
         })
         .detach();
     }
+}
 
-    pub(crate) fn render_bots(&self, cx: &mut Context<Self>) -> AnyElement {
-        let t = &self.theme;
-        let page = &self.bots;
-        if page.inputs.is_empty() {
-            return div().child(fl!("sidebar-activity-bots")).into_any_element();
-        }
-        let button = |label: String, action: Action| {
-            div()
-                .id(SharedString::from(format!("bot-{label}")))
-                .px_3()
-                .py_2()
-                .bg(rgb(t.active))
-                .rounded(px(corners::CONTROL))
-                .cursor_pointer()
-                .hover(|s| s.bg(rgb(t.surface)))
-                .child(label)
-                .on_click(cx.listener(move |this, _, _, cx| this.bot_action(action, cx)))
-        };
-        let field = |n: usize, label: &'static str| {
-            div()
-                .flex()
-                .flex_col()
-                .gap_1()
-                .child(div().text_color(rgb(t.subtext())).child(label))
-                .child(
-                    div()
-                        .p_2()
-                        .min_h(px(36.))
-                        .bg(rgb(t.surface))
-                        .rounded(px(corners::CONTROL))
-                        .child(page.inputs[n].clone()),
-                )
-        };
-        let column = || div().flex().flex_col().min_w_0().gap_3().p_4();
-        let row = || div().flex().flex_wrap().items_center().gap_2();
-        let v = &page.data;
-        let mut nav = column()
-            .w(px(265.))
-            .flex_none()
-            .child(
-                div()
-                    .text_size(px(self.config.ui.size + 6.))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(fl!("sidebar-activity-bots")),
-            )
-            .child(button("This computer".into(), Action::List));
-        if let Some(bot) = page.selected {
-            nav = nav
-                .child(button("Refresh".into(), Action::Select(bot)))
-                .when(
-                    v.bots.first().is_some_and(|b| !b.profile.model.is_empty()),
-                    |n| n.child(button("+ New conversation".into(), Action::New)),
-                );
-            for (n, c) in v.chats.iter().enumerate() {
-                let title = c
-                    .turns
-                    .first()
-                    .map(|m| m.question.chars().take(28).collect::<String>())
-                    .unwrap_or_else(|| "New chat".into());
-                nav = nav.child(button(format!("{} · {title}", n + 1), Action::Open(c.id)));
-            }
-        } else {
-            for (n, b) in v.bots.iter().enumerate() {
-                nav = nav.child(button(
-                    format!("{} · {}", n + 1, b.profile.name),
-                    Action::Select(b.id),
-                ));
-            }
-        }
-        if page.busy {
-            nav = column().child("Waiting for this computer…")
-        }
-        if let Some(error) = &page.error {
-            nav = nav.child(error.clone())
-        }
-        if let Some(a) = page.confirm {
-            let warning = match a {
-                Action::Agent(name) => {
-                    let name = if name.is_empty() {
-                        v.bots
-                            .first()
-                            .map(|b| b.profile.agent.as_str())
-                            .unwrap_or_default()
-                    } else {
-                        name
-                    };
-                    format!(
-                        "Send the saved profile, private memory and task to {name} in {}? Standard workspace tool permissions apply.",
-                        page.destination
-                            .as_ref()
-                            .map(|d| d.folder.display().to_string())
-                            .unwrap_or_default()
-                    )
-                }
-                Action::Invite => format!(
-                    "Grant {} four requests per day for seven days? Verify their device key before confirming.\n{}\nShared instructions\n{}",
-                    page.inputs[PERSON].read(cx).text(),
-                    page.inputs[KEY].read(cx).text(),
-                    page.inputs[BRIEF].read(cx).text()
-                ),
-                Action::Revoke(id) => format!(
-                    "End access for {} and remove their chats?",
-                    v.invitations
-                        .iter()
-                        .find(|g| g.id == id)
-                        .map(|g| g.label.as_str())
-                        .unwrap_or("this recipient")
-                ),
-                Action::Forget => "Delete this conversation?".into(),
-                _ => "Delete this bot, chats and invitations?".into(),
-            };
-            nav = column().max_w(px(620.)).child(warning).child(
-                row()
-                    .child(button("Confirm".into(), Action::Confirm))
-                    .child(button("Cancel".into(), Action::Cancel)),
-            );
-        }
-        if page.confirm.is_some() || page.busy {
-            // While reviewing or waiting, keep every field fixed. A second
-            // click on the original action cannot authorize the request.
-            return div()
-                .id("bot-review")
-                .size_full()
-                .overflow_y_scroll()
-                .bg(rgb(t.background))
-                .text_color(rgb(t.foreground))
-                .child(nav)
-                .into_any_element();
-        }
-        let mut detail = column().max_w(px(820.)).w_full();
-        if let Some(info) = v.bots.first().filter(|_| page.selected.is_some()) {
-            detail = detail
-                .child(
-                    div()
-                        .text_size(px(self.config.ui.size + 6.))
-                        .child(info.profile.name.clone()),
-                )
-                .when(!info.profile.model.is_empty(), |ui| {
-                    ui.child(format!(
-                        "Only you · {} local requests left today · Text only",
-                        v.remaining
-                    ))
-                });
-            if let Some(c) = v.chats.iter().find(|c| Some(c.id) == page.thread) {
-                for turn in &c.turns {
-                    detail = detail
-                        .child(
-                            div()
-                                .p_3()
-                                .bg(rgb(t.surface))
-                                .rounded(px(corners::CONTROL))
-                                .child(turn.question.clone()),
-                        )
-                        .child(turn.answer.clone())
-                }
-                detail = detail.child(button("Delete conversation".into(), Action::Forget));
-            }
-            let mut actions = row()
-                .when(page.thread.is_some(), |r| {
-                    r.child(button("Send locally".into(), Action::Send))
-                })
-                .when(v.busy, |r| {
-                    r.child(button("Discard pending reply".into(), Action::Stop))
-                });
-            if info.profile.agent.is_empty() {
-                actions = actions
-                    .child(button("New Codex chat…".into(), Action::Agent("codex")))
-                    .child(button("New Claude chat…".into(), Action::Agent("claude")));
-            } else {
-                actions = actions.child(button(
-                    format!("New {} chat…", info.profile.agent),
-                    Action::Agent(""),
-                ));
-            }
-            detail = detail
-                .child(field(MESSAGE, "Message or workspace task"))
-                .child(actions)
-                .child("Workspace chats use the saved profile once and the agent’s normal permissions.");
-        }
-        detail = detail
-            .child(div().text_size(px(self.config.ui.size + 3.)).child(
-                if page.selected.is_some() {
-                    "Private profile"
-                } else {
-                    "New bot"
-                },
-            ))
-            .child(field(NAME, "Name"))
-            .child(field(AGENT, "Workspace agent ID · optional, e.g. codex"))
-            .child(field(
-                FOLDER,
-                "Workspace folder · leave blank to choose at launch",
-            ))
-            .child(button("Use selected folder".into(), Action::CurrentFolder))
-            .child(field(MODEL, "Ollama model · optional for workspace agents"))
-            .child(field(INSTRUCTIONS, "Instructions"))
-            .child(field(SKILL, "Skill instructions"))
-            .child(field(
-                MEMORY,
-                "Private memory · clear to forget for future prompts",
-            ))
-            .child(button(
-                (if page.selected.is_some() {
-                    "Save profile"
-                } else {
-                    "Create bot"
-                })
-                .into(),
-                Action::Save,
-            ));
-        if page.selected.is_some() {
-            detail = detail
-                .child(div().text_size(px(self.config.ui.size + 3.)).child("People & access"))
-                .child("Each device gets separate conversations. Only the name, model and approved brief are shared.");
-            if v.bots.first().is_some_and(|b| !b.profile.model.is_empty()) {
-                detail = detail.child(button("Invite a device".into(), Action::Review));
-            } else {
-                detail = detail.child("Choose a local Ollama model to enable text-only sharing.");
-            }
-            if page.inviting {
-                detail = detail
-                    .child(field(PERSON, "Recipient label"))
-                    .child(field(KEY, "Verified public key from their phone"))
-                    .child(field(BRIEF, "Exact shared instructions"))
-                    .child(button("Grant access…".into(), Action::Invite));
-            }
-            for (i, g) in v.invitations.iter().enumerate() {
-                detail = detail
-                    .child(format!(
-                        "{} · {} · {} requests left",
-                        g.label,
-                        if g.accepted { "Active" } else { "Invited" },
-                        g.remaining
-                    ))
-                    .when_some(
-                        i64::try_from(g.expires)
-                            .ok()
-                            .and_then(|s| chrono::DateTime::from_timestamp(s, 0)),
-                        |ui, expiry| {
-                            ui.child(format!(
-                                "Expires {}",
-                                expiry
-                                    .with_timezone(&chrono::Local)
-                                    .format("%b %e, %Y · %H:%M")
-                            ))
-                        },
-                    )
-                    .child(g.brief.clone())
-                    .child(
-                        row()
-                            .when(!v.address.is_empty(), |r| {
-                                r.child(button(
-                                    format!("Copy invitation {}", i + 1),
-                                    Action::Copy(g.id),
-                                ))
-                            })
-                            .child(button(format!("Revoke {}…", i + 1), Action::Revoke(g.id))),
-                    );
-            }
-            if !v.invitations.is_empty() && v.address.is_empty() {
-                detail =
-                    detail.child("Enable direct remote control and refresh to copy invitations.")
-            }
-            detail = detail.child(button("Delete bot…".into(), Action::Delete));
-        }
-        div()
-            .id("bot-panel")
-            .flex()
-            .size_full()
-            .bg(rgb(t.background))
-            .text_color(rgb(t.foreground))
-            .child(nav.id("bot-nav").overflow_y_scroll())
-            .child(
-                div()
-                    .id("bot-detail")
-                    .flex_1()
-                    .min_w_0()
-                    .h_full()
-                    .overflow_y_scroll()
-                    .child(detail),
-            )
-            .into_any_element()
+#[cfg(test)]
+mod tests {
+    use super::{format_command_tokens, parse_command_tokens};
+
+    #[test]
+    fn command_tokens_handle_quotes_and_spaces() {
+        assert_eq!(
+            parse_command_tokens("my-acp --mode \"text only\" --flag"),
+            vec!["my-acp", "--mode", "text only", "--flag"]
+        );
+        let original = vec![
+            "my-acp".to_owned(),
+            "don't".to_owned(),
+            "say \"hi\"".to_owned(),
+            r"a\b".to_owned(),
+            "two words".to_owned(),
+            "--flag".to_owned(),
+        ];
+        let formatted = format_command_tokens(&original);
+        assert_eq!(parse_command_tokens(&formatted), original);
     }
 }

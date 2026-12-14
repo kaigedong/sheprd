@@ -1,0 +1,17 @@
+[package]
+edition.workspace      = true
+license.workspace      = true
+name                   = "sheprd-machine-protocol"
+publish.workspace      = true
+# The Moltis gateway consumes this standalone crate on an older Rust toolchain.
+rust-version           = "1.91"
+version.workspace      = true
+
+[lints]
+workspace = true
+
+[dependencies]
+base64.workspace     = true
+serde.workspace      = true
+serde_json.workspace = true
+thiserror.workspace  = true

@@ -17,7 +17,4 @@ settings-notifications-finished-description = Off drops the notice at the end of
 settings-notifications-position-description = Controls show effective values; a managed-file override still takes precedence.
 settings-notifications-delay-description = Wait before a toast appears, so quick turns stay quiet. Controls show effective values; a managed-file override still takes precedence.
 settings-notifications-delay-reset = Reset
-settings-notifications-sound-description = Uses Herdr's sound paths and per-agent overrides. Missing custom sounds fall back to bundled sounds.
-settings-notifications-sound-description-no-window = Uses Herdr's sound paths and per-agent overrides. Missing custom sounds fall back to bundled sounds. Open a main Sheprd window to preview audio.
-settings-notifications-sound-test = Test
 settings-notifications-quiet-off = Off

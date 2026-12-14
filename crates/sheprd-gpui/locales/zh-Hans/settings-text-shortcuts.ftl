@@ -1,5 +1,5 @@
 settings-text-shortcuts-section = 快捷短语
-settings-text-shortcuts-lead = 保存常用提示词。可将短语置顶，其余按使用频率自动排序或手动排序。在聊天中输入 /，或点击“+”旁的快捷短语按钮。输入框为空时，选择短语会立即发送。已有文字时，短语会添加到正在编辑的消息中。手机与已连接的电脑共享此列表。
+settings-text-shortcuts-lead = 保存常用提示词。可将短语置顶，其余按使用频率自动排序或手动排序。在聊天中输入 /，或点击“+”将快捷短语插入草稿，发送前可编辑。手机与已连接的电脑共享此列表。
 settings-text-shortcuts-add = 添加快捷短语
 settings-text-shortcuts-add-description = 保存常发的内容，例如请智能体继续。
 settings-text-shortcuts-add-button = 添加

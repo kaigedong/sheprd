@@ -3,6 +3,7 @@
 
 local SHEPRD = "provider:sheprd"
 local meta_row = use "sheprd-meta-row"
+local agent_card = use "sheprd-agent-card"
 
 local function is_random_slug(s: string?): boolean
 	if type(s) ~= "string" or s == "" then return false end
@@ -73,18 +74,14 @@ return mod {
 				local ws = ws_by[`{a.endpoint or "local"}/{a.workspace or ""}`]
 				local title, used_note = smart_agent_title(a, ws)
 				local st_col = (theme.status and theme.status[a.status]) or theme.muted
-				table.insert(cards, ui.column {
-					grow = true,
-					gap = "small",
-					cursor = "pointer",
+				table.insert(cards, agent_card {
+					look = "tile",
+					stack = "small",
+					selected = a.focused == true,
+					unread = a.unread == true,
+					status = a.status,
+					theme = theme,
 					msg = { open_agent = { pane = a.pane, endpoint = a.endpoint } },
-					style = {
-						background = if a.focused then theme.active else theme.surface,
-						radius = 12,
-						border = "all",
-						border_color = if a.focused then theme.accent elseif a.status == "done" then (theme.success or "#0d9488") else theme.active,
-						padding = { x = 14, y = 12 },
-					},
 					ui.row {
 						align = "center",
 						gap = "small",

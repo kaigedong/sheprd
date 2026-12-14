@@ -44,6 +44,18 @@ simulator build run here too, on the macOS 27 VMs with Xcode 27; its
 TestFlight upload stays hosted, since it imports signing keys. Windows, Nix,
 and the release workflow stay hosted, as does x86_64 Linux.
 
+Android's JVM tests and debug APK builds share one macOS slot under the
+same `CI_MACOS_RUNNER` rule. The first build on each guest installs the
+Android SDK, NDK, CMake and cargo-ndk. The guest keeps them, Gradle's local
+dependency and build caches, and Cargo's `target/` between jobs. The
+self-hosted job skips GitHub's Gradle cache transfers.
+
+[Tart supports nested virtualization only in Linux guests](https://tart.run/faq/).
+After the build, a GitHub-hosted Ubuntu runner downloads the Play debug and
+instrumentation APKs and runs them on an accelerated x86_64 emulator. It
+doesn't need Gradle or Maven Central. Release builds, signing and Google
+Play uploads stay on GitHub-hosted Ubuntu.
+
 A members' pull request runs its Linux checks on ARM64 rather than x86_64,
 so they land on our VMs too; x86_64 Linux runs on main and in the merge
 queue. Windows, hosted and the slowest platform, runs on a pull request only

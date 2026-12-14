@@ -169,11 +169,13 @@ class WindowsPackageChanges(GitFixture):
 
 
 class WebsiteChanges(GitFixture):
-    """The Python-only website job, and what a website-only change skips."""
+    """The website job and what a website-only change skips."""
 
     def test_website_only_changes_skip_native_jobs(self):
         for path in ("website/docs/install.md", "website/site/index.html",
                      "website/tools/docs.py", "website/tools/docs-theme/docs.js",
+                     "website/tools/test_homepage.cjs", "website/tools/package.json",
+                     "website/tools/package-lock.json",
                      "website/requirements.txt", "website/netlify.toml",
                      "docs/cli.md", "site/tests/test_website.py"):
             self.base = self.git("rev-parse", "HEAD").strip()

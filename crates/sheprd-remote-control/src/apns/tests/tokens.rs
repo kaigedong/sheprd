@@ -56,6 +56,7 @@ fn merge_keeps_push_to_start_and_replaces_activities() {
         }],
         activity_detail: Default::default(),
         single_activity: false,
+        pr_ready: false,
         activity_epoch: None,
         alert: None,
         notify_key: None,
@@ -74,6 +75,7 @@ fn merge_keeps_push_to_start_and_replaces_activities() {
         ],
         activity_detail: Default::default(),
         single_activity: false,
+        pr_ready: false,
         activity_epoch: None,
         alert: None,
         notify_key: None,
@@ -92,6 +94,7 @@ fn merge_keeps_push_to_start_and_replaces_activities() {
         activities: Vec::new(),
         activity_detail: Default::default(),
         single_activity: false,
+        pr_ready: false,
         activity_epoch: None,
         alert: None,
         notify_key: None,
@@ -115,6 +118,7 @@ fn forgets_invalid_tokens_and_ended_activities() {
         ],
         activity_detail: Default::default(),
         single_activity: false,
+        pr_ready: false,
         activity_epoch: None,
         alert: None,
         notify_key: None,
@@ -130,7 +134,7 @@ fn forgets_invalid_tokens_and_ended_activities() {
 }
 
 #[test]
-fn round_trips_through_the_device_store_slot() {
+fn pr_ready_round_trips_through_the_device_store_slot() {
     let stored = Registration {
         activities: vec![ActivityToken {
             pane: "a".to_owned(),
@@ -138,6 +142,7 @@ fn round_trips_through_the_device_store_slot() {
         }],
         activity_detail: Default::default(),
         single_activity: false,
+        pr_ready: true,
         activity_epoch: None,
         alert: None,
         notify_key: None,

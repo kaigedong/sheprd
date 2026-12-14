@@ -26,6 +26,7 @@ struct RootView: View {
     @State private var selection: Route?
     @State private var windowWidth: CGFloat = 0
     @State private var window = WindowState()
+    @State private var jumps = ChatJumps()
     @State private var account = AccountState()
 
     /// What the avatar follows: the links, and the GitHub accounts the
@@ -168,6 +169,7 @@ struct RootView: View {
         }
         // Outside the sheets, so what they present reads them too.
         .environment(window)
+        .environment(jumps)
         .environment(account)
     }
 
@@ -369,7 +371,7 @@ struct RootView: View {
                     .pushesRoutes(onto: $gitHubPath)
                     .connectionToast(pairing: $window.pairing)
             }
-            if showsTabs {
+            if model.hasComputers {
                 // Let destinations hide the bar themselves. Hiding it on the
                 // entire stack moves Search into the navigation bar on Back
                 // from Library, where the first tap only moves it back down.
@@ -384,7 +386,8 @@ struct RootView: View {
         // the bottom; picking the tab turns the bar into the field, focused
         // with the keyboard up, as Photos does, and its close button folds
         // it back into the tabs.
-        .searchable(text: $searchQuery, prompt: "Chats, workspaces, pull requests, issues")
+        // Without a Search tab, SwiftUI puts the field above the setup offer.
+        .searchable($searchQuery, placement: .automatic, prompt: "Chats, workspaces, pull requests, issues", when: model.hasComputers)
         .searchFocused($searchFocused)
         .tabViewSearchActivation(.searchTabSelection)
         .onChange(of: tab) { _, selected in
@@ -399,7 +402,7 @@ struct RootView: View {
         // off the tab's path (`navigationDestination(item:)`) counts too.
         .tabViewBottomAccessory(isEnabled: showsTabs && tab != .search && tabAtRoot && window.typing == 0 && !window.asking) {
             AskAccessory(
-                agent: model.recentAgent, enabled: model.hasComputers,
+                agent: model.recentAgent, enabled: model.hasComputers, showsRecap: tab == .home,
                 ask: { withAnimation(.snappy(duration: Tokens.Motion.quick)) { window.asking = true } },
                 create: { model.creating = .workspace(device: nil) }
             )

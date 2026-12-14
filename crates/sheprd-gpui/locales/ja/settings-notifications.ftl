@@ -17,7 +17,4 @@ settings-notifications-finished-description = オフにすると、エージェ�
 settings-notifications-position-description = コントロールには実際に適用される値が表示されます。管理ファイルによる上書きは引き続き優先されます。
 settings-notifications-delay-description = トーストを表示するまで待機し、すぐ終わるターンでは通知しないようにします。コントロールには実際に適用される値が表示されます。管理ファイルによる上書きは引き続き優先されます。
 settings-notifications-delay-reset = リセット
-settings-notifications-sound-description = Herdr のサウンドのパスとエージェントごとの上書き設定を使用します。カスタムサウンドが見つからない場合は、同梱のサウンドを使用します。
-settings-notifications-sound-description-no-window = Herdr のサウンドのパスとエージェントごとの上書き設定を使用します。カスタムサウンドが見つからない場合は、同梱のサウンドを使用します。音声をプレビューするには、Sheprd のメインウインドウを開いてください。
-settings-notifications-sound-test = テスト
 settings-notifications-quiet-off = オフ

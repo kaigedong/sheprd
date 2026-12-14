@@ -798,10 +798,22 @@ pub(in super::super) const CATALOG: &[Entry] = &[
     )
     .herdr(),
     entry(
-        Section::Notifications,
+        Section::Sound,
+        "sound-enabled",
+        "settings-sound-enabled",
+        "settings-sound-enabled-description",
+    ),
+    entry(
+        Section::Sound,
         "notif-volume",
         "settings-notif-volume",
         "settings-notif-volume-description",
+    ),
+    entry(
+        Section::Sound,
+        "sound-theme",
+        "settings-sound-theme",
+        "settings-sound-theme-description",
     ),
     entry(
         Section::Voice,

@@ -5,6 +5,7 @@
 
 local SHEPRD = "provider:sheprd"
 local meta_row = use "sheprd-meta-row"
+local agent_card = use "sheprd-agent-card"
 
 local function is_random_slug(s: string?): boolean
 	if type(s) ~= "string" or s == "" then return false end
@@ -41,22 +42,18 @@ local function ring_section(title, tint, items, theme, urgent, multi)
 	for _, item in ipairs(items) do
 		local a = item.agent
 		local ws = item.ws
-		table.insert(chips, ui.column {
-			gap = "none",
-			shrink = false,
-			cursor = "pointer",
+		table.insert(chips, agent_card {
+			look = "tile",
+			stack = "none",
+			grow = false,
+			selected = a.focused == true,
+			unread = a.unread == true,
+			status = a.status,
+			theme = theme,
 			msg = { open_agent = { pane = a.pane, endpoint = a.endpoint } },
-			style = {
-				padding = { x = 10, y = 7 },
-				radius = 10,
-				border = "all",
-				border_color = if a.focused then theme.accent elseif urgent then tint else theme.active,
-				background = if a.focused then theme.active else theme.surface,
-			},
 			ui.row {
 				align = "center",
 				gap = "small",
-				ui.row { width = 7, height = 7, shrink = false, style = { radius = 4, background = tint } },
 				ui.text { item.proj, size = "small", weight = "bold", tone = "muted" },
 				ui.row { grow = true, ui.text { item.title, size = "small", weight = "semibold", truncate = true } },
 				if ws and ws.pr then ui.text { ws.pr, size = "small", weight = "semibold", style = { color = ws.pr_color or theme.success } } else false,

@@ -8,10 +8,12 @@ package org.sheprd.remote.data
 internal class ViewOwners<K : Any> {
     private val counts = HashMap<K, Int>()
 
-    /** Adds an owner of [key]. */
+    /** True for the first screen, which starts the subscription. */
     @Synchronized
-    fun acquire(key: K) {
-        counts[key] = (counts[key] ?: 0) + 1
+    fun acquire(key: K): Boolean {
+        val previous = counts[key] ?: 0
+        counts[key] = previous + 1
+        return previous == 0
     }
 
     /** Removes an owner of [key]; true when none is left, so the view can close. */

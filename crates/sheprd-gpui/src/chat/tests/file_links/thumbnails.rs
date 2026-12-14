@@ -133,7 +133,7 @@ fn thumbnail_admission_checks_local_session_and_file_type(cx: &mut TestAppContex
 }
 
 #[gpui::test]
-fn file_preview_click_uses_the_same_guarded_system_opener(cx: &mut TestAppContext) {
+fn file_preview_click_uses_the_same_guarded_browser_opener(cx: &mut TestAppContext) {
     use crate::chat::tests::{file_links::document_link, wait_until};
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("report.pdf");
@@ -155,6 +155,14 @@ fn file_preview_click_uses_the_same_guarded_system_opener(cx: &mut TestAppContex
     assert!(cx.opened_url().is_none());
     let preview = cx.debug_bounds("chat-file-preview").unwrap();
     cx.simulate_click(preview.center(), gpui::Modifiers::default());
+    if crate::browser::embedded() {
+        wait_until(|| {
+            cx.run_until_parked();
+            cx.update(|_, cx| !view.read(cx).browser_tab_ids(cx).is_empty())
+        });
+        assert!(cx.opened_url().is_none());
+        return;
+    }
     wait_until(|| {
         cx.run_until_parked();
         cx.opened_url().is_some()

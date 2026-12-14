@@ -353,10 +353,10 @@ fn agent_name(kind: AgentKind) -> String {
 /// daemon answers, which fences it to its connection and boot.
 #[derive(Debug)]
 pub(crate) struct Launch {
-    landing: Landing,
-    host: Host,
+    pub(crate) landing: Landing,
+    pub(crate) host: Host,
     /// What the agent is asked first, sent once it is ready.
-    prompt: Option<String>,
+    pub(crate) prompt: Option<String>,
 }
 
 impl Launch {
@@ -425,11 +425,59 @@ impl SheprdWindow {
             .map(crate::browser::scope)
     }
 
-    /// The landing row for a new worktree dialog on the shown host, looking
+    /// Re-probe the destination without changing the window's active host.
+    /// Dropping the old picker cancels its lookup and fences late results.
+    pub(crate) fn refresh_worktree_landing_host(&mut self, cx: &mut Context<Self>) {
+        if self.menu.worktree.is_none() || self.menu.dispatch.is_none() {
+            return;
+        }
+        let Some(index) = self.worktree_host_index() else {
+            return;
+        };
+        let Ok(host) = crate::teleport::host_for(&self.endpoints[index].connection.target) else {
+            self.menu.landing = None;
+            return;
+        };
+        if self
+            .menu
+            .landing
+            .as_ref()
+            .is_some_and(|picker| picker.host == host)
+        {
+            return;
+        }
+        let chosen = self
+            .menu
+            .landing
+            .as_ref()
+            .map_or_else(|| Remembered::landing(cx), |picker| picker.chosen);
+        self.menu.landing = self.landing_on(index, chosen, cx);
+    }
+
+    fn landing_chats_at(&self, index: usize) -> bool {
+        if index == self.selected_endpoint {
+            self.may_start_chat()
+        } else {
+            self.config.features.acp_chats
+                && (self.endpoints[index].connection.target.is_remote()
+                    || self.chats.program != crate::chat::Program::Missing)
+        }
+    }
+
+    /// The landing row for a new worktree on its initial destination, looking
     /// up its agents off the UI thread. `None` where the host cannot be
     /// scripted, so only its shell could be offered.
     pub(crate) fn open_landing(&mut self, cx: &mut Context<Self>) -> Option<Picker> {
-        let selected = &self.endpoints[self.selected_endpoint];
+        self.landing_on(self.worktree_host_index()?, Remembered::landing(cx), cx)
+    }
+
+    fn landing_on(
+        &mut self,
+        index: usize,
+        chosen: Landing,
+        cx: &mut Context<Self>,
+    ) -> Option<Picker> {
+        let selected = self.endpoints.get(index)?;
         if !cfg!(any(target_os = "linux", target_os = "macos")) {
             return None;
         }
@@ -440,12 +488,20 @@ impl SheprdWindow {
             .chat
             .agents_for_host(host_key.as_deref())
             .clone();
-        let mut picker = Picker::new(host.clone(), Remembered::landing(cx), self.may_start_chat())
-            .allowing(allowed);
-        if let Some(agents) = self.probed_chat_agents() {
+        let mut picker =
+            Picker::new(host.clone(), chosen, self.landing_chats_at(index)).allowing(allowed);
+        if let Some(agents) = self.probed_chat_agents_at(index) {
             picker.offer_chats(agents);
         }
-        self.probe_chat_agents(cx);
+        if index == self.selected_endpoint {
+            self.probe_chat_agents(cx);
+        } else {
+            if cfg!(test) {
+                return Some(picker);
+            }
+            let id = selected.id.clone();
+            self.probe_chat_agents_for(&id, false, cx);
+        }
         let cancelled = picker.cancelled.clone();
         let lookup = cx.background_executor().spawn({
             let cancelled = cancelled.clone();
@@ -454,13 +510,15 @@ impl SheprdWindow {
         cx.spawn(async move |this, cx| {
             let result = lookup.await;
             let _ = this.update(cx, |this, cx| {
-                // Only the dialog that asked: a newer one has its own lookup.
-                if let Some(picker) = &mut this.menu.landing
-                    && Arc::ptr_eq(&picker.cancelled, &cancelled)
-                {
-                    picker.offer_found(result);
-                    cx.notify();
-                }
+                this.with_worktree(|this| {
+                    // Only the dialog that asked: a newer one has its own lookup.
+                    if let Some(picker) = &mut this.menu.landing
+                        && Arc::ptr_eq(&picker.cancelled, &cancelled)
+                    {
+                        picker.offer_found(result);
+                        cx.notify();
+                    }
+                })
             });
         })
         .detach();
@@ -471,8 +529,15 @@ impl SheprdWindow {
     /// start, that host's agent allowlist, and which chat agents `herdr-acp
     /// agents` found on the host.
     pub(crate) fn refresh_landing_chats(&mut self) {
-        let chats = self.may_start_chat();
-        let agents = self.probed_chat_agents();
+        self.with_worktree(Self::refresh_worktree_chats);
+    }
+
+    fn refresh_worktree_chats(&mut self) {
+        let Some(index) = self.worktree_host_index() else {
+            return;
+        };
+        let chats = self.landing_chats_at(index);
+        let agents = self.probed_chat_agents_at(index);
         let allowed = self.menu.landing.as_ref().map(|picker| {
             let host_key = (!picker.host.is_local()).then(|| picker.host.machine_identity());
             self.config
@@ -503,6 +568,16 @@ impl SheprdWindow {
         let Some((pane, terminal)) = root_pane(response) else {
             return;
         };
+        self.land_in_pane(launch, pane, terminal, cx);
+    }
+
+    pub(crate) fn land_in_pane(
+        &mut self,
+        launch: Launch,
+        pane: &str,
+        terminal: Option<&str>,
+        cx: &mut Context<Self>,
+    ) {
         Remembered::record(launch.landing, cx);
         if let Landing::Chat(agent) = launch.landing {
             return match launch.prompt {

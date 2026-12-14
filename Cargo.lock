@@ -12356,6 +12356,7 @@ dependencies = [
  "sheprd-backend",
  "sheprd-client",
  "sheprd-github",
+ "sheprd-machine-protocol",
  "sheprd-remote-control",
  "tempfile",
  "thiserror 2.0.21",
@@ -12546,6 +12547,7 @@ dependencies = [
  "sheprd-github",
  "sheprd-i18n",
  "sheprd-library",
+ "sheprd-machine-protocol",
  "sheprd-mcp",
  "sheprd-memory",
  "sheprd-mods",
@@ -12644,6 +12646,16 @@ name = "sheprd-luau"
 version = "0.1.0"
 dependencies = [
  "mlua",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "sheprd-machine-protocol"
+version = "0.1.0"
+dependencies = [
+ "base64 0.23.1",
+ "serde",
+ "serde_json",
  "thiserror 2.0.21",
 ]
 
@@ -12940,6 +12952,7 @@ dependencies = [
  "mdns-sd",
  "p256 0.14.0",
  "percent-encoding",
+ "process-wrap",
  "pulldown-cmark",
  "qrcode",
  "quinn",
@@ -12988,6 +13001,7 @@ dependencies = [
  "ureq",
  "url",
  "uuid",
+ "windows 0.62.2",
  "x509-parser",
 ]
 

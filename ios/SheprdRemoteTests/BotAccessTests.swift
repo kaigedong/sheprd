@@ -8,7 +8,23 @@ final class BotAccessTests: XCTestCase {
         XCTAssertEqual(page.chats.map(\.id), ["c"])
         XCTAssertEqual(page.remaining, 4)
         XCTAssertEqual(page.bots.first?.profile.memory, "")
+        XCTAssertEqual(page.bots.first?.profile.backend, .ollama)
         XCTAssertTrue(page.invitations.isEmpty)
+        XCTAssertTrue(page.providers.isEmpty)
+        XCTAssertTrue(page.agents.isEmpty)
+    }
+
+    func testDecodesAcpAndProviderBackendsAndTokenizesCommands() throws {
+        let data = Data(#"{"bots":[{"id":"b","profile":{"name":"Guide","backend":"acp","model":"","endpoint":"","agent":"claude","acp_command":[],"folder":"","instructions":"Help","skill":"","memory":""}}],"chats":[],"invitations":[],"providers":[{"backend":"anthropic","configured":true,"saved":true}],"agents":[{"id":"claude","name":"Claude","installed":true}],"revision":1,"address":"","remaining":12,"accepted":true,"expires":0,"busy":false}"#.utf8)
+        let page = try JSONDecoder().decode(BotPage.self, from: data)
+        let profile = try XCTUnwrap(page.bots.first?.profile)
+        XCTAssertEqual(profile.backend, .acp)
+        XCTAssertTrue(profile.hasTextBackend)
+        XCTAssertEqual(page.providers.first?.backend, .anthropic)
+        XCTAssertEqual(page.agents.first?.id, "claude")
+        XCTAssertEqual(BotCommandTokens.parse(#"my-acp --mode "text only""#), ["my-acp", "--mode", "text only"])
+        let original = ["my-acp", "don't", #"say "hi""#, #"a\b"#, "two words", "--flag"]
+        XCTAssertEqual(BotCommandTokens.parse(BotCommandTokens.format(original)), original)
     }
 
     func testRecipientSignsOnlyTheInnerRequest() throws {

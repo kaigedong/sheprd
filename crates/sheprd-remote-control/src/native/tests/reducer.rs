@@ -311,6 +311,7 @@ fn session() -> Vector {
         Change::Clients { count: 2 },
         Change::Session {
             session: Some(SessionInfo {
+                restored_entries: Default::default(),
                 can_steer: false,
                 continued: None,
                 cwd: Some("/work".into()),

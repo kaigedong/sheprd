@@ -3,6 +3,7 @@ package org.sheprd.model
 import kotlinx.serialization.encodeToString
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class WorkspaceBackendTests {
@@ -35,6 +36,25 @@ class WorkspaceBackendTests {
         assertEquals(WorktreeBackend.TMUX, options.backend("tmux"))
         assertEquals(WorktreeBackend.T3, options.backend("t3code"))
         assertEquals(WorktreeBackend.HERDR, NewOptions(backends = listOf("herdr")).backend("tmux"))
+    }
+
+    @Test
+    fun proposedBranchesMatchTheDesktop() {
+        assertEquals("worktree/able-acorn-0000", NewWorkspaceRequest.proposedBranch(0))
+        assertEquals("worktree/agile-arch-0009", NewWorkspaceRequest.proposedBranch(0x0081_0009))
+        assertEquals("worktree/wise-zebra-ffff", NewWorkspaceRequest.proposedBranch(-1))
+        val branches = (0L until 128 * 128L).map { pair ->
+            NewWorkspaceRequest.proposedBranch((pair shl 16) or 0xcafeL)
+        }
+        assertTrue(branches.all { it.endsWith("-cafe") })
+        assertEquals(128 * 128, branches.toSet().size)
+    }
+
+    @Test
+    fun defaultProposalsVaryTheAdjective() {
+        // Milliseconds multiplied by 1000 used to select only "brave".
+        val adjectives = List(32) { NewWorkspaceRequest.proposedBranch().substringBefore('-') }
+        assertTrue(adjectives.toSet().size > 1)
     }
 
     @Test

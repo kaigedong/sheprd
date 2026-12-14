@@ -65,28 +65,79 @@ jobs:
   check:
     if: github.event.pull_request.draft != true
     name: Android tests and APK build
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    # Share one Tart slot, its SDK and its build caches with the iOS and Rust checks.
+    runs-on: ${{ fromJSON((github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.pull_request.author_association))) && vars.CI_MACOS_RUNNER || '"ubuntu-24.04"') }}
+    timeout-minutes: 40
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          clean: ${{ runner.environment != 'self-hosted' }}
           persist-credentials: false
+      - name: Clean the self-hosted checkout but keep Cargo's target directory
+        if: runner.environment == 'self-hosted'
+        run: bash scripts/ci-clean-self-hosted.sh
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: '21'
+      - name: Set up the Android SDK on Tart
+        if: runner.environment == 'self-hosted'
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+        with:
+          packages: 'platform-tools platforms;android-36 build-tools;35.0.0'
+      - name: Install the native tools pinned by Gradle
+        if: runner.environment == 'self-hosted'
+        run: |
+          python3 - <<'PY'
+          import os, subprocess, tomllib
+          with open("android/gradle/libs.versions.toml", "rb") as catalog:
+              versions = tomllib.load(catalog)["versions"]
+          ndk, cmake = versions["ndk"], versions["cmake"]
+          subprocess.run(["sdkmanager", f"ndk;{ndk}", f"cmake;{cmake}"], check=True)
+          with open(os.environ["GITHUB_ENV"], "a") as env:
+              print(f"ANDROID_NDK_HOME={os.environ['ANDROID_HOME']}/ndk/{ndk}", file=env)
+          PY
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
         with:
+          cache-disabled: ${{ runner.environment == 'self-hosted' }}
           cache-read-only: ${{ github.ref != 'refs/heads/main' }}
+      - name: Configure Gradle worker and memory limits
+        run: |
+          # All six app variants share one Kotlin daemon. Bound concurrent workers
+          # so the hosted Ubuntu runner does not stall and the Tart guest stays
+          # within its memory budget across every Gradle call in this job.
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            echo "GRADLE_CHECK_ARGS=--max-workers=3 -Pkotlin.daemon.jvmargs=-Xmx7168m" >> "$GITHUB_ENV"
+          else
+            echo "GRADLE_CHECK_ARGS=--max-workers=2" >> "$GITHUB_ENV"
+          fi
       - name: Reject regular expressions Android's ICU cannot compile
         run: python3 -I android/tools/check_icu_regex.py --self-test && python3 -I android/tools/check_icu_regex.py
+      - name: Check Gradle retry policy
+        run: python3 -I android/tools/test_gradle_ci.py
       - name: Run Kotlin unit tests (fixtures and vectors shared with Rust)
         working-directory: android
-        # All six app variants share one Kotlin daemon. Compiling four at
-        # once can stall the runner before any app tests start.
-        run: ./gradlew test --max-workers=2 --console=plain
+        run: |
+          read -r -a gradle_args <<< "$GRADLE_CHECK_ARGS"
+          python3 -I tools/gradle_ci.py "${gradle_args[@]}" test --console=plain
+      # The emulator needs only x86_64. Build before the preview adds its Rust libraries.
+      - name: Build the Play and test APKs for the x86_64 emulator
+        working-directory: android
+        run: |
+          read -r -a gradle_args <<< "$GRADLE_CHECK_ARGS"
+          python3 -I tools/gradle_ci.py "${gradle_args[@]}" -Pandroid.injected.build.abi=x86_64 :app:assemblePlayDebug :app:assemblePlayDebugAndroidTest --console=plain
+          mkdir -p emulator-apks
+          cp app/build/intermediates/apk/play/debug/app-play-debug.apk emulator-apks/app.apk
+          cp app/build/intermediates/apk/androidTest/play/debug/app-play-debug-androidTest.apk emulator-apks/tests.apk
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android-emulator-apks
+          path: android/emulator-apks/*.apk
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
       # The optimized release APK and the Play bundle build in `publish`, on
       # main. The tests above compile the release variants' sources, and their
       # merged manifests alone are what the policy check below reads.
@@ -98,11 +149,13 @@ jobs:
         run: |
           command -v rustup >/dev/null || { curl --retry 3 --retry-delay 5 --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none; echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"; export PATH="$HOME/.cargo/bin:$PATH"; }
           export ANDROID_NDK_HOME="${ANDROID_NDK_HOME:-$ANDROID_NDK_LATEST_HOME}"
-          cargo install --locked cargo-ndk
+          command -v cargo-ndk >/dev/null || cargo install --locked cargo-ndk
           bash android/tools/build-fleet-ffi.sh
       - name: Build the direct debug APK and the release manifests
         working-directory: android
-        run: ./gradlew :app:assembleDirectDebug :app:processDirectReleaseManifest :app:processPlayReleaseManifest --console=plain
+        run: |
+          read -r -a gradle_args <<< "$GRADLE_CHECK_ARGS"
+          python3 -I tools/gradle_ci.py "${gradle_args[@]}" :app:assembleDirectDebug :app:processDirectReleaseManifest :app:processPlayReleaseManifest --console=plain
       - name: Verify Google Play listing metadata and manifest policy
         run: python3 android/tools/test_play_store.py
       - name: Test Google Play internal-track uploader (offline)
@@ -127,7 +180,7 @@ jobs:
           set -euo pipefail
           mkdir -p android-artifacts
           cp android/app/build/outputs/apk/direct/debug/app-direct-debug.apk android-artifacts/Sheprd-android-debug.apk
-          (cd android-artifacts && sha256sum Sheprd-android-debug.apk > SHA256SUMS)
+          (cd android-artifacts && shasum -a 256 Sheprd-android-debug.apk > SHA256SUMS)
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: android-debug-apk
@@ -141,7 +194,7 @@ jobs:
     # Unit tests run on the desktop JVM, which forgives what Android rejects
     # (an unescaped regex brace once crashed every launch of a Play build).
     # These tests open the app on an emulator, and Play uploads wait for them.
-    if: github.event.pull_request.draft != true
+    needs: check
     name: Android emulator tests
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -151,21 +204,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          distribution: temurin
-          java-version: '21'
-      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
-        with:
-          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
+          name: android-emulator-apks
+          path: android/emulator-apks
       - name: Let the emulator use KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: Build the instrumented tests
-        working-directory: android
-        run: ./gradlew :app:assemblePlayDebug :app:assemblePlayDebugAndroidTest --console=plain
       - name: Run instrumented tests on an emulator
         uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
@@ -175,7 +222,7 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           working-directory: android
-          script: ./gradlew :app:connectedPlayDebugAndroidTest --console=plain
+          script: bash tools/run-emulator-tests.sh
 
   publish:
     name: Android installable release
@@ -262,7 +309,7 @@ jobs:
             printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$keystore"
             export ANDROID_KEYSTORE_PATH="$keystore"
 
-            (cd android && ./gradlew :app:assembleDirectRelease :app:bundlePlayRelease --console=plain)
+            (cd android && python3 -I tools/gradle_ci.py :app:assembleDirectRelease :app:bundlePlayRelease --console=plain)
 
             play_manifest="android/app/build/intermediates/merged_manifests/playRelease/processPlayReleaseManifest/AndroidManifest.xml"
             if grep -q "REQUEST_INSTALL_PACKAGES" "$play_manifest"; then
@@ -282,7 +329,7 @@ jobs:
             signed=true
           else
             echo "::notice::ANDROID_KEYSTORE_* secrets are not set in the android environment; publishing an installable preview debug APK."
-            (cd android && ./gradlew :app:assembleDirectDebug --console=plain)
+            (cd android && python3 -I tools/gradle_ci.py :app:assembleDirectDebug --console=plain)
             apk_out="dist/Sheprd-android-${version}-debug.apk"
             cp android/app/build/outputs/apk/direct/debug/app-direct-debug.apk "$apk_out"
           fi

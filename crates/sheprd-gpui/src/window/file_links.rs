@@ -13,7 +13,12 @@
 //! the system might run, opens the folder that holds it. A network path,
 //! which would reach out to another machine, opens nothing.
 
-use super::SheprdWindow;
+mod chat;
+mod text;
+
+pub(crate) use text::hold_editor_quit;
+
+use crate::SheprdWindow;
 use crate::editor::EditorTarget;
 use crate::terminal::{PaneLink, RowTarget, pane_link_at};
 use gpui::{Context, Pixels, Point};
@@ -27,12 +32,13 @@ use std::{
 /// be run by the default application for them.
 const DOCUMENTS: &[&str] = &[
     // keep-sorted start
-    "aac", "avi", "bmp", "c", "cc", "cfg", "conf", "cpp", "cs", "css", "csv", "diff", "doc", "docx",
-    "env", "flac", "gif", "go", "h", "hpp", "htm", "html", "ico", "ini", "java", "jpeg", "jpg",
-    "json", "jsonc", "jsx", "kt", "lock", "log", "m4a", "m4v", "markdown", "md", "mkv", "mov",
-    "mp3", "mp4", "ogg", "patch", "pdf", "png", "ppt", "pptx", "proto", "rs", "rst", "scss", "sql",
-    "svg", "swift", "tex", "toml", "ts", "tsv", "tsx", "txt", "vue", "wav", "webm", "webp", "xls",
-    "xlsx", "xml", "yaml", "yml", "zig", "zip",
+    "aac", "avi", "avif", "bmp", "c", "cc", "cfg", "conf", "cpp", "cs", "css", "csv", "diff", "doc",
+    "docx", "env", "flac", "gif", "go", "h", "hpp", "htm", "html", "ico", "ini", "java", "jpeg",
+    "jpg", "json", "jsonc", "jsx", "kt", "lock", "log", "m4a", "m4v", "markdown", "md", "mkv",
+    "mov", "mp3", "mp4", "oga", "ogg", "ogv", "opus", "patch", "pdf", "png", "ppt", "pptx",
+    "proto", "rs", "rst", "scss", "sql", "svg", "swift", "tex", "text", "tif", "tiff", "toml",
+    "ts", "tsv", "tsx", "txt", "vue", "wav", "webm", "webp", "xhtml", "xls", "xlsx", "xml", "yaml",
+    "yml", "zig", "zip",
     // keep-sorted end
 ];
 
@@ -220,6 +226,18 @@ fn executable(_: &Metadata) -> bool {
     false
 }
 
+fn open_document<V: 'static>(path: PathBuf, cx: &mut Context<V>) {
+    let found = cx
+        .background_executor()
+        .spawn(async move { url::Url::from_file_path(opened(&path)?).ok() });
+    cx.spawn(async move |_, cx| {
+        if let Some(url) = found.await {
+            cx.update(|cx| cx.open_url(url.as_str()));
+        }
+    })
+    .detach();
+}
+
 impl SheprdWindow {
     /// The row-local link of either kind under `position` in a pane. Paths
     /// count only on a pane this machine runs.
@@ -277,15 +295,7 @@ impl SheprdWindow {
     /// holding it, so an executable or a bundle is never launched. Checked
     /// on the background executor.
     pub(crate) fn open_in_system_app(&self, path: PathBuf, cx: &mut Context<Self>) {
-        let found = cx
-            .background_executor()
-            .spawn(async move { url::Url::from_file_path(opened(&path)?).ok() });
-        cx.spawn(async move |_, cx| {
-            if let Some(url) = found.await {
-                cx.update(|cx| cx.open_url(url.as_str()));
-            }
-        })
-        .detach();
+        open_document(path, cx);
     }
 
     /// Opens the file `link` names, once a background check finds it there:

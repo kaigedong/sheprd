@@ -148,7 +148,7 @@ fn failed(line: String) -> StepResult {
 }
 
 /// Sleeps `length`, ending early with the step on a stop or its deadline.
-fn nap(length: Duration, until: Until<'_>) -> Result<(), Error> {
+pub(crate) fn nap(length: Duration, until: Until<'_>) -> Result<(), Error> {
     let end = Instant::now() + length;
     while Instant::now() < end {
         match until.check() {

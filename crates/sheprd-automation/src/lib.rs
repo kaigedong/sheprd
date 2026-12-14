@@ -64,7 +64,8 @@ pub use sheprd_chat_protocol::automation::chat_key;
 pub use source::{MAX_SCRIPT_BYTES, Source};
 #[cfg(feature = "engine")]
 pub use step::{
-    AgentMode, Call, Dedupe, IssueSort, Kind, PrCheck, PrCondition, Step, UsageWindow, Verdict,
+    AgentMode, Call, Dedupe, IssueSort, Kind, MergeMethod, PrCheck, PrCondition, Step, UsageWindow,
+    Verdict,
 };
 #[cfg(feature = "engine")]
 pub use tokens::{

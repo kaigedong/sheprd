@@ -52,6 +52,16 @@ impl Open {
 
 pub(crate) use crate::control::InstallLink as Link;
 
+/// The phone gets native presentation details alongside the stable link.
+/// Keep icon bytes out of the desktop control protocol and the relay query.
+#[derive(serde::Serialize)]
+pub(crate) struct PhoneInstall {
+    #[serde(flatten)]
+    pub(crate) link: Link,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    ios: Option<ipa::IpaDetails>,
+}
+
 /// Why a shared file has no install link.
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum Refusal {
@@ -72,7 +82,7 @@ pub(crate) enum Refusal {
 /// Opens the install link of the shared file `key`. Blocking: it reads the
 /// app's manifest (`Info.plist` for `.ipa`, `AndroidManifest.xml` for
 /// `.apk`), and may wait for a relay to start listening.
-pub(crate) fn open(state: &crate::web::State, key: &str) -> Result<Link, Refusal> {
+pub(crate) fn open(state: &crate::web::State, key: &str) -> Result<PhoneInstall, Refusal> {
     let platform = package_platform(key)
         .ok_or_else(|| Refusal::NotAnApp("its name does not end in .ipa or .apk".into()))?;
     // Read once, not under the auth lock while waiting: a relay's
@@ -83,20 +93,21 @@ pub(crate) fn open(state: &crate::web::State, key: &str) -> Result<Link, Refusal
     if !crate::app::shared_files::available(&meta) {
         return Err(Refusal::Gone);
     }
-    let app = match platform {
-        Platform::Ios => ipa::app(&path),
+    let (app, ios) = match platform {
+        Platform::Ios => ipa::app(&path).map(|(app, details)| (app, Some(details))),
         Platform::Android => {
             let filename = shared_filename(key);
-            apk::app(&path, filename)
+            apk::app(&path, filename).map(|app| (app, None))
         }
     }
     .map_err(|error| Refusal::NotAnApp(error.to_string()))?;
     let room = super::listen::install_room(state);
-    state
+    let link = state
         .relay
         .as_deref()
         .ok_or(Refusal::NoRelay)?
-        .install_link(key, &app, room, LISTEN_WAIT)
+        .install_link(key, &app, room, LISTEN_WAIT)?;
+    Ok(PhoneInstall { link, ios })
 }
 
 /// How long opening a link waits for a relay to serve it: a computer no

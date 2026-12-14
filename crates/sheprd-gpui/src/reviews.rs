@@ -11,6 +11,7 @@
 mod merge;
 mod prompt;
 mod store;
+mod threads;
 
 pub(crate) use merge::{ChatReviews, MergedFinding};
 pub(crate) use prompt::finding_fix_prompt;
@@ -31,6 +32,9 @@ use std::{path::PathBuf, time::Duration, time::Instant};
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct InsightsKey {
     pub(crate) pulls: Vec<(String, u64)>,
+    // A push or a change to GitHub's thread counts invalidates the snapshot
+    // even within the ordinary polling interval.
+    revisions: Vec<Option<(String, u64, u64)>>,
 }
 
 impl InsightsKey {
@@ -63,10 +67,15 @@ fn fetch(
     store: sheprd_credentials::Store,
     targets: &[PullRequestTarget],
     repository: &str,
+    tokens: Option<sheprd_github::Tokens>,
 ) -> sheprd_review::Result<(ChatInsights, Capabilities)> {
     let mut client = fresh_client(service, store)?;
     let capabilities = client.capabilities()?;
-    let insights = client.fetch_chat_insights(repository, targets, service.security_findings)?;
+    let mut insights =
+        client.fetch_chat_insights(repository, targets, service.security_findings)?;
+    if !service.is_custom_server() {
+        threads::reconcile(&mut insights, targets, tokens.as_ref());
+    }
     Ok((insights, capabilities))
 }
 
@@ -116,13 +125,21 @@ impl SheprdWindow {
             .transcript()
             .mentioned_pull_requests(own.as_ref())
             .filter(|pull| !pull.only_viewed());
-        let mut key = InsightsKey { pulls: Vec::new() };
+        let mut key = InsightsKey {
+            pulls: Vec::new(),
+            revisions: Vec::new(),
+        };
         let mut targets = Vec::new();
         for pull in own.iter().chain(others).take(4) {
-            let default_branch = self
-                .menu
-                .pr_cache
-                .by_url(&pull.url)
+            let cached = self.menu.pr_cache.by_url(&pull.url);
+            key.revisions.push(cached.as_ref().map(|pr| {
+                (
+                    pr.head_ref_oid.clone(),
+                    pr.review_threads_total,
+                    pr.review_threads_unresolved,
+                )
+            }));
+            let default_branch = cached
                 .map(|pr| pr.base_ref_name.clone())
                 .filter(|b| !b.is_empty())
                 .unwrap_or_else(|| "main".to_owned());
@@ -212,13 +229,18 @@ impl SheprdWindow {
             })
             .detach();
         }
+        if !fetches.is_empty() {
+            self.review_services.bump();
+            cx.notify();
+        }
         for (service, key, targets) in fetches {
+            let tokens = self.pr_tokens();
             let id = service.id.clone();
             cx.spawn(async move |this, cx| {
                 let repo = key.repository().to_owned();
                 let result = cx
                     .background_executor()
-                    .spawn(async move { fetch(&service, store, &targets, &repo) })
+                    .spawn(async move { fetch(&service, store, &targets, &repo, tokens) })
                     .await;
                 let _ = this.update(cx, |this, cx| {
                     if !this.review_services.is_current(generation) {
@@ -270,7 +292,8 @@ impl SheprdWindow {
             .and_then(|chat| self.chat_reviews(chat))
             .and_then(|(reviews, _, _)| {
                 let merged = reviews
-                    .all()
+                    .findings
+                    .iter()
                     .find(|m| m.qualified_id() == qualified || m.finding.id == qualified)?;
                 let source = reviews
                     .services
@@ -281,6 +304,38 @@ impl SheprdWindow {
             });
         if let Some((finding, source)) = found {
             self.draft_review_fix(pane_id, &finding, &source, cx);
+        }
+    }
+
+    pub(crate) fn draft_all_review_fixes(
+        &mut self,
+        pane_id: &str,
+        window: &mut gpui::Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(chat) = self.chats.pane(pane_id) else {
+            return;
+        };
+        let Some((reviews, _, _)) = self.chat_reviews(chat) else {
+            return;
+        };
+        if reviews.incomplete() || reviews.findings.is_empty() {
+            return;
+        }
+        let Some(composer) = &chat.composer else {
+            return;
+        };
+        let draft = composer.read(cx).text();
+        let used = if draft.trim().is_empty() {
+            0
+        } else {
+            draft.len() + 2
+        };
+        let budget = sheprd_chat_protocol::MAX_PROMPT_SIZE.saturating_sub(used);
+        if let Some(prompt) = prompt::all_fixes(&reviews.findings, budget) {
+            self.draft_chat_prompt(pane_id, &prompt, window, cx);
+        } else {
+            self.show_flash(Flash::warning(fl!("chat-prompt-too-long")), cx);
         }
     }
 

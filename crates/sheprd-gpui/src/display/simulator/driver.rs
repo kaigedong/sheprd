@@ -37,9 +37,19 @@ impl Target {
     }
 }
 
+struct BootLock(File);
+
+impl Drop for BootLock {
+    fn drop(&mut self) {
+        // A concurrent fork can keep the descriptor open until exec.
+        // Release the lock immediately, including on a boot ID mismatch.
+        let _ = self.0.unlock();
+    }
+}
+
 // An operator provisions one lock file per isolated virtual device. Arbitrary
 // local targets (including ordinary agents with shell access) are view-only.
-fn exclusive(target: &Target, boot: &str) -> Option<File> {
+fn exclusive(target: &Target, boot: &str) -> Option<BootLock> {
     let root = PathBuf::from(std::env::var_os("SHEPRD_ISOLATED_DEVICE_LOCKS")?);
     if !root.is_absolute() {
         return None;
@@ -47,7 +57,7 @@ fn exclusive(target: &Target, boot: &str) -> Option<File> {
     lock_boot(&root.join(target.serial()), boot)
 }
 
-fn lock_boot(path: &std::path::Path, boot: &str) -> Option<File> {
+fn lock_boot(path: &std::path::Path, boot: &str) -> Option<BootLock> {
     if !path.symlink_metadata().ok()?.is_file() {
         return None;
     }
@@ -56,8 +66,9 @@ fn lock_boot(path: &std::path::Path, boot: &str) -> Option<File> {
         return None;
     }
     lock.try_lock().ok()?;
+    let lock = BootLock(lock);
     let mut provisioned = String::new();
-    (&lock).take(256).read_to_string(&mut provisioned).ok()?;
+    (&lock.0).take(256).read_to_string(&mut provisioned).ok()?;
     (provisioned.trim() == boot).then_some(lock)
 }
 
@@ -65,7 +76,7 @@ pub(super) struct Driver {
     pub target: Target,
     pub label: String,
     boot: String,
-    lock: Option<File>,
+    lock: Option<BootLock>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -427,11 +438,13 @@ mod tests {
         assert!(lock_boot(&path, "first").is_none());
         std::fs::write(&path, "first\n")?;
         assert!(lock_boot(&path, "second").is_none());
-        let held = lock_boot(&path, "first");
-        assert!(held.is_some());
+        let held = lock_boot(&path, "first")
+            .ok_or_else(|| std::io::Error::other("could not lock the matching boot"))?;
+        let inherited = held.0.try_clone()?;
         assert!(lock_boot(&path, "first").is_none());
         drop(held);
         assert!(lock_boot(&path, "first").is_some());
+        drop(inherited);
         Ok(())
     }
 

@@ -33,7 +33,7 @@ impl SheprdWindow {
         source.name.update(cx, |input, cx| {
             input.set_label(&fl!("worktree-source-name"), cx);
         });
-        let here = destination == Destination::Here;
+        let known_host = !matches!(destination, Destination::Sandbox(_));
         let t3 = self.worktree_backend() == Backend::T3;
         let unasked = self.worktree_prompt_unasked();
         let typed = self.worktree_prompt_typed(cx);
@@ -82,13 +82,11 @@ impl SheprdWindow {
                             .child(why)
                     })),
             )
-            // Agents start through this host's CLI, so only a checkout made
-            // here can land in one.
             .children(
                 self.menu
                     .landing
                     .as_ref()
-                    .filter(|_| here && !t3)
+                    .filter(|_| known_host && !t3)
                     .map(|picker| self.render_landing(picker, cx)),
             );
         let right = div()
@@ -133,8 +131,7 @@ impl SheprdWindow {
     pub(in crate::menu) fn new_worktree_creates(&self, destination: Destination<'_>) -> String {
         let base = self
             .menu
-            .worktree
-            .as_ref()
+            .worktree_source()
             .map(|source| source.base.label())
             .or_else(|| {
                 self.menu

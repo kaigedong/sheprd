@@ -20,7 +20,8 @@ final class ChatScreenObserver {
         let agent: String
         let draft: Draft?
         let isWorking: Bool
-        let commandNames: [String]
+        let commands: [SlashCommand]
+        let hasModel: Bool
         let nextStep: NextStep.Offer?
     }
 
@@ -112,6 +113,7 @@ final class ChatScreenObserver {
         var backendName: String?
         var problem: String?
         var stale: Bool
+        var olderPrompts: Int
         var raw: Transcript?
         var live: Transcript?
         var pushedQuestion: Permission?
@@ -169,6 +171,7 @@ final class ChatScreenObserver {
                 backendName: item?.chat.backendName,
                 problem: store.problem,
                 stale: store.stale,
+                olderPrompts: ChatTurns.promptCount(in: store.history.entries),
                 raw: raw,
                 live: live,
                 pushedQuestion: pushed,
@@ -236,7 +239,7 @@ final class ChatScreenObserver {
         let nextSubtitle = Self.sessionLine(live)
         if subtitle != nextSubtitle { subtitle = nextSubtitle }
 
-        let nextPrompts = ChatTurns.promptCount(in: raw.entries)
+        let nextPrompts = snap.olderPrompts + ChatTurns.promptCount(in: raw.entries)
         if promptCount != nextPrompts { promptCount = nextPrompts }
 
         let nextRunning = raw.runningActivities
@@ -264,7 +267,8 @@ final class ChatScreenObserver {
             agent: live.agent,
             draft: live.draft,
             isWorking: live.status == .working,
-            commandNames: live.commands.map(\.name),
+            commands: live.commands,
+            hasModel: live.options.contains { $0.category == .model },
             nextStep: NextStep.offer(in: live)
         )
         // A terminal agent's composer types into its terminal: no credit.

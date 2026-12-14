@@ -97,7 +97,9 @@ impl SheprdWindow {
         let layout = args.look.density;
         let content_x = args.look.content_x();
         let icon_size = scaled(font, 15.);
-        let selected = self.sidebar_link.is_project_picked(args.project_id);
+        let selected = self
+            .sidebar_link
+            .is_project_picked(Some(args.endpoint_id), args.project_id);
         let avatar_image = self
             .avatars
             .as_ref()
@@ -110,6 +112,7 @@ impl SheprdWindow {
         let tile = repository::Tile::new(args.project_name, theme);
         let pick_id = args.project_id.to_owned();
         let pick_name = args.project_name.to_owned();
+        let pick_ep = args.endpoint_id.to_owned();
         let fold_ep = args.endpoint_id.to_owned();
         let fold_key = args.group_key.to_owned();
         let row_id = format!("project-header-{}-{}", args.endpoint_id, args.workspace.id);
@@ -131,7 +134,11 @@ impl SheprdWindow {
             .when(selected, |row| row.bg(rgb(theme.active)))
             .hover(|style| style.bg(rgb(theme.active)))
             .on_click(cx.listener(move |this, _, _, cx| {
-                this.record_sidebar_project_pick(pick_id.clone(), pick_name.clone());
+                this.record_sidebar_project_pick(
+                    Some(pick_ep.clone()),
+                    pick_id.clone(),
+                    pick_name.clone(),
+                );
                 cx.notify();
             }))
             .when(self.config.show_repository_icons, |row| {

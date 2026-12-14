@@ -72,6 +72,7 @@ fn in_folder(folder: &str) -> ServerMessage {
     transcript.status = Status::Idle;
     transcript.entries = vec![agent(1, "Ready.")];
     transcript.session = Some(SessionInfo {
+        restored_entries: Default::default(),
         can_steer: false,
         continued: None,
         cwd: Some(folder.into()),

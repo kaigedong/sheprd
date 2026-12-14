@@ -359,7 +359,7 @@ impl SheprdWindow {
                     tab.error = None;
                 }
                 self.menu.page = Some(Page::RenameTab);
-                self.offer_naming(crate::naming::Field::Tab);
+                self.offer_naming(crate::naming::Field::Tab, cx);
                 cx.notify();
             }
         }

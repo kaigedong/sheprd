@@ -129,9 +129,12 @@ extension View {
     }
 
     /// A search field under `prompt` only while `shown`.
-    @ViewBuilder func searchable(_ query: Binding<String>, prompt: String, when shown: Bool) -> some View {
+    @ViewBuilder func searchable(
+        _ query: Binding<String>, placement: SearchFieldPlacement = .navigationBarDrawer(displayMode: .always),
+        prompt: String, when shown: Bool
+    ) -> some View {
         if shown {
-            searchable(text: query, placement: .navigationBarDrawer(displayMode: .always), prompt: prompt)
+            searchable(text: query, placement: placement, prompt: prompt)
         } else {
             self
         }

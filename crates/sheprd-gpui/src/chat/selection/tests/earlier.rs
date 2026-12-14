@@ -33,6 +33,7 @@ fn continued() -> (Transcript, Prepared, Vec<(EntryId, u64)>) {
         },
     ]);
     transcript.session = Some(SessionInfo {
+        restored_entries: Default::default(),
         can_steer: false,
         continued: Some(EntryId(5)),
         cwd: None,

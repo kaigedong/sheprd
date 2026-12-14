@@ -46,6 +46,8 @@ async fn a_shared_app_installs_through_a_relay_that_serves_links() {
         &[
             ("CFBundleIdentifier", "so.pen.herdr.remote"),
             ("CFBundleShortVersionString", "1.4"),
+            ("CFBundleVersion", "42"),
+            ("SheprdInstallVerification", "1"),
             ("CFBundleDisplayName", "Sheprd"),
         ],
         true,
@@ -69,6 +71,9 @@ async fn a_shared_app_installs_through_a_relay_that_serves_links() {
     let link: serde_json::Value = serde_json::from_str(&body).unwrap();
     assert_eq!(link["title"], "Sheprd");
     assert_eq!(link["version"], "1.4");
+    assert_eq!(link["ios"]["bundle"], "so.pen.herdr.remote");
+    assert_eq!(link["ios"]["build"], "42");
+    assert_eq!(link["ios"]["verification"], true);
     let page = link["page"].as_str().unwrap();
     assert!(
         page.starts_with(&format!("http://{http}/install/")),

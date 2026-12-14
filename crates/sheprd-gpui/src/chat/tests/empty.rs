@@ -177,6 +177,7 @@ fn failing_ci_drafts_a_prompt_and_passing_ci_hides_the_card(cx: &mut TestAppCont
     let mut transcript = Transcript::new("Claude");
     transcript.status = Status::Idle;
     transcript.session = Some(SessionInfo {
+        restored_entries: Default::default(),
         id: "current".into(),
         cwd: Some("/project".into()),
         title: None,

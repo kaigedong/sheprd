@@ -54,10 +54,7 @@ fn pause_window<'a>(
     });
     cx.simulate_resize(size(px(800.), px(600.)));
     cx.update(|window, cx| full_draw(window, cx).clear(cx));
-    view.update(cx, |view, _| {
-        view.sidebar_scroll[0].set_offset(gpui::Point::default());
-    });
-    cx.update(|window, cx| full_draw(window, cx).clear(cx));
+    reveal_in_spaces(&view, cx, "device-tag-pause-work");
     (view, cx)
 }
 

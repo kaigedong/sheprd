@@ -19,6 +19,7 @@ const CURRENT: &str = "7f1c2a90-0d1e-4c55-9b0a-3c4e5f6a7b8c"; // i18n: data
 /// The chat runs the newest session, in the project's main checkout.
 pub(super) fn transcript(transcript: &mut Transcript) {
     transcript.session = Some(SessionInfo {
+        restored_entries: Default::default(),
         can_steer: false,
         continued: None,
         cwd: Some(FOLDER.into()),

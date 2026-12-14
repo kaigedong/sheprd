@@ -9,7 +9,8 @@
 
 mod need;
 
-use super::estimate::{Estimate, Factor, provider};
+pub use super::estimate::PaceWindow;
+use super::estimate::{Estimate, Factor, WindowPace, provider};
 pub use need::{Need, need};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -87,6 +88,72 @@ pub struct Suggestion {
     pub factor: String,
 }
 
+/// How fast a plan's budget window (usually weekly) is being spent, ready to
+/// show.
+pub fn pace_rate(ratio: f64) -> String {
+    if ratio < 0.1 {
+        "<0.1×".to_owned()
+    } else if ratio < 10. {
+        format!("{ratio:.1}×")
+    } else {
+        format!("{ratio:.0}×")
+    }
+}
+
+/// `47m`, `2h 53m`, `1d 4h`: the coarsest two units that still say when,
+/// matching `sheprd_usage::model::countdown`.
+pub fn countdown(seconds: i64) -> String {
+    let minutes = u64::try_from(seconds.max(0)).unwrap_or(0).div_ceil(60);
+    let (days, hours, minutes) = (minutes / 1440, minutes / 60 % 24, minutes % 60);
+    match (days, hours) {
+        (0, 0) => format!("{minutes}m"),
+        (0, _) => format!("{hours}h {minutes}m"),
+        _ => format!("{days}d {hours}h"),
+    }
+}
+
+/// How fast the plan's budget window (usually weekly) is being used compared
+/// to an even pace across it.
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+pub struct Pace {
+    /// Pace multiplier against an even spend across the window, such as
+    /// `1.5×` or `0.6×`. Above `1×` means running out before reset.
+    pub rate: String,
+    /// Numeric multiplier (`1.5` for `1.5×`), so clients can judge whether
+    /// the plan is ahead of pace without parsing `rate`.
+    pub ratio: f64,
+    /// Which window this pace measures (`weekly`, `monthly`, `daily`, or
+    /// `session`).
+    pub window: PaceWindow,
+    /// Time until the window runs out at this pace (such as `1d 4h`), when
+    /// ahead of pace and not yet spent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub runs_out: Option<String>,
+    /// Time until the window resets (such as `3d 12h`).
+    pub resets_in: String,
+    /// Whether the window is already at 100% used.
+    #[serde(default)]
+    pub exhausted: bool,
+}
+
+fn pace_of(pace: WindowPace) -> Pace {
+    let resets_in = countdown(pace.resets_in_s);
+    let exhausted = pace.used >= 100.;
+    let runs_out = (!exhausted)
+        .then_some(pace.runs_out_s)
+        .flatten()
+        .map(countdown)
+        .filter(|out| out != &resets_in);
+    Pace {
+        rate: pace_rate(pace.ratio),
+        ratio: pace.ratio,
+        window: pace.window,
+        runs_out,
+        resets_in,
+        exhausted,
+    }
+}
+
 /// Everything a client shows about one chat's plan credit.
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 pub struct ChatCredit {
@@ -103,6 +170,10 @@ pub struct ChatCredit {
     /// then choice id, such as `{"model": {"sonnet": "~0.4×"}}`.
     pub factors: BTreeMap<String, BTreeMap<String, String>>,
     pub suggestion: Option<Suggestion>,
+    /// Pace against the plan's budget window (usually weekly), when a fresh
+    /// read covers enough of the window.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pace: Option<Pace>,
 }
 
 /// The family and thinking level `chat` runs now.
@@ -182,6 +253,7 @@ pub fn credit(chat: &Chat, estimate: &Estimate, draft: &str) -> Option<ChatCredi
         suggestion: suggestion(chat, estimate, draft),
         factors,
         family,
+        pace: fit.pace.map(pace_of),
     })
 }
 

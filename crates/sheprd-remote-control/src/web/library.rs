@@ -135,6 +135,35 @@ pub(super) async fn list(
     ))
 }
 
+#[derive(Deserialize)]
+pub(super) struct Video {
+    pane: String,
+    epoch: Uuid,
+    entry: u64,
+    path: String,
+}
+
+/// Resolve the conversation on the host. Phones never receive private thread IDs.
+pub(super) async fn video(
+    _: Device,
+    State(state): State<Shared>,
+    Json(card): Json<Video>,
+) -> Result<Json<Item>, ApiError> {
+    let session = state
+        .hub
+        .chat(&card.pane)
+        .and_then(|chat| chat.library_session(card.epoch, card.entry))
+        .ok_or(ApiError::NotFound)?;
+    Ok(Json(
+        blocking(state, move |path| {
+            Library::open_read_only(&path)?
+                .ok_or(sheprd_library::Error::NotFound)?
+                .chat_video(&session, card.entry, &card.path)
+        })
+        .await?,
+    ))
+}
+
 pub(super) async fn thumb(
     _: Device,
     State(state): State<Shared>,

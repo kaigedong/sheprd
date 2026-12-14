@@ -292,6 +292,7 @@ impl SheprdWindow {
                 review_issues: fl!("reviews-rail-issues"),
                 review_open_count: review_labels.summary,
                 review_footer: review_labels.footer,
+                review_fix_all: fl!("reviews-rail-fix-all"),
                 review_refresh: fl!("reviews-rail-refresh"),
                 review_trigger: fl!("reviews-rail-trigger"),
                 review_triggering: fl!("reviews-rail-triggering"),
@@ -308,13 +309,6 @@ impl SheprdWindow {
             return ReviewLabels::default();
         };
         let footer = reviews.footer_label(targets.first().map(|t| t.pr_number));
-        let needs_sign_in = reviews.services.iter().any(|s| s.needs_sign_in);
-        if !reviews.has_content() && !needs_sign_in {
-            return ReviewLabels {
-                footer,
-                ..ReviewLabels::default()
-            };
-        }
         ReviewLabels {
             summary: reviews.summary_label(),
             footer,

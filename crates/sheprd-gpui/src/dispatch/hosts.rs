@@ -365,6 +365,7 @@ impl SheprdWindow {
     /// even with the CPU display off.
     pub(crate) fn dispatch_sampling(&self) -> bool {
         self.menu.dispatch.is_some()
+            || self.menu.worktree_hosts().is_some()
             || self.home_hosts_open()
             || self.orchestrator_sampling
             || self
@@ -394,11 +395,9 @@ impl SheprdWindow {
         self.queue_cloud_setup(pending, cx);
     }
 
-    /// Keep open pickers current, and follow a finished job.
-    pub(crate) fn poll_dispatch(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let now = Instant::now();
+    fn refresh_dispatch_picker(&mut self, now: Instant, cx: &mut Context<Self>) -> bool {
         let dialog = matches!(
-            self.menu.page,
+            self.workspace_dialog_page(),
             Some(Page::Dialog(
                 crate::menu::WorkspaceAction::NewWorktree
                     | crate::menu::WorkspaceAction::NewWorkspace
@@ -413,8 +412,20 @@ impl SheprdWindow {
             if let Some(picker) = &mut self.menu.dispatch
                 && picker.update(candidates, now)
             {
+                self.refresh_worktree_landing_host(cx);
                 cx.notify();
             }
+        }
+        dialog
+    }
+
+    /// Keep open pickers current, and follow a finished job.
+    pub(crate) fn poll_dispatch(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let now = Instant::now();
+        let dialog = self.refresh_dispatch_picker(now, cx);
+        let standalone = self.menu.standalone_session();
+        if standalone.is_some() {
+            self.with_worktree(|this| this.refresh_dispatch_picker(now, cx));
         }
         let composing = self.fan_out.as_ref().filter(|fan_out| fan_out.composing());
         if let Some(repo) = composing.map(|fan_out| fan_out.repo_label().to_owned()) {
@@ -441,6 +452,8 @@ impl SheprdWindow {
         let Some(job) = &mut self.dispatch_job else {
             return;
         };
+        let session = job.session;
+        let dialog = session.map_or(dialog, |id| standalone == Some(id));
         let Some(result) = finished else {
             if changed && dialog {
                 cx.notify();
@@ -462,8 +475,17 @@ impl SheprdWindow {
             result => result,
         };
         let backend = job.worktree_backend;
+        let launch = job.launch.take();
         let (host, repo) = (job.host.clone(), job.repo.clone());
         self.dispatch_job = None;
+        if result.is_ok() && dialog {
+            if session.is_some() {
+                self.menu.close_standalone_worktree();
+                cx.notify();
+            } else {
+                self.dismiss_menu(window, cx);
+            }
+        }
         match result {
             Ok(Dispatched::Kept {
                 endpoint_id,
@@ -473,11 +495,15 @@ impl SheprdWindow {
                 checkout,
             }) => {
                 History::update(cx, |history| history.record(&repo, &endpoint_id));
-                if dialog {
-                    self.dismiss_menu(window, cx);
-                }
                 if !self.select_kept_destination(&endpoint_id, &host_identity, cx)
-                    || !self.open_dispatched_kept(label, path.clone().into(), backend, window, cx)
+                    || !self.open_dispatched_kept(
+                        label,
+                        path.clone().into(),
+                        backend,
+                        launch,
+                        window,
+                        cx,
+                    )
                 {
                     self.show_flash(
                         Flash::warning(fl!(
@@ -503,9 +529,6 @@ impl SheprdWindow {
             }
             Ok(Dispatched::Herdr1(created)) => {
                 History::update(cx, |history| history.record(&repo, &created.endpoint_id));
-                if dialog {
-                    self.dismiss_menu(window, cx);
-                }
                 self.show_flash(
                     Flash::success(fl!("dispatch-created", host = host.clone())),
                     cx,
@@ -513,13 +536,14 @@ impl SheprdWindow {
                 // Like a local creation, a new worktree runs its setup script,
                 // once the window has followed it there.
                 if let Some(checkout) = created.checkout {
-                    let setup = Setup::new(
+                    let mut setup = Setup::new(
                         created.endpoint_id.clone(),
                         created.workspace_id.clone(),
                         repo,
                         checkout,
                         now,
                     );
+                    setup.agent = launch.zip(created.root_pane);
                     self.queue_dispatch_setup(setup, cx);
                 }
                 self.teleport_follow = Some(teleport::Follow::new(
@@ -528,7 +552,11 @@ impl SheprdWindow {
                 ));
             }
             Err(error) if dialog => {
-                self.menu.error = Some(error);
+                if session.is_some() {
+                    self.with_worktree(|this| this.menu.error = Some(error));
+                } else {
+                    self.menu.error = Some(error);
+                }
                 cx.notify();
             }
             Err(error) => {
@@ -604,6 +632,7 @@ impl SheprdWindow {
         label: Option<String>,
         path: std::path::PathBuf,
         backend: Option<crate::menu::worktree_backend::Backend>,
+        launch: Option<crate::worktree_landing::Launch>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
@@ -612,7 +641,29 @@ impl SheprdWindow {
                 .map_or_else(String::new, |name| name.to_string_lossy().into_owned())
         });
         if let Some(backend) = backend {
-            return self.land_worktree_backend(backend, None, Some(label), path, None, window, cx);
+            let chosen = launch.as_ref().map(|launch| launch.landing);
+            if let Some((chosen, prompt)) = chosen.zip(launch.and_then(|launch| launch.prompt)) {
+                let endpoint = &self.endpoints[self.selected_endpoint];
+                let kept = crate::worktree_landing::Kept {
+                    backend: Some(backend),
+                    label: Some(label),
+                    checkout: path,
+                    background: None,
+                    endpoint: endpoint.id.clone(),
+                    target: endpoint.connection.target.clone(),
+                };
+                self.land_kept_prompted(chosen, prompt, kept, window, cx);
+                return true;
+            }
+            return self.land_worktree_backend(
+                backend,
+                chosen,
+                Some(label),
+                path,
+                None,
+                window,
+                cx,
+            );
         }
         match self.kept_workspace_at(&path) {
             Some(id) => {

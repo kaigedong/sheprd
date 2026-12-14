@@ -9,7 +9,7 @@
 //! that ends, or whose result cannot be read once accepted, is reported as
 //! such rather than retried or called a failure.
 
-use super::{Outcome, Target};
+use crate::pr_actions::{Outcome, Target};
 use crate::pull_request::{self, MergeMethod, clean};
 use serde_json::{Value, json};
 use std::time::Duration;
@@ -86,6 +86,7 @@ pub(super) fn land(
                     "an accepted landing's result could not be read"
                 );
                 return Ok(Outcome {
+                    merged_urls: Vec::new(),
                     message: format!(
                         "GitHub accepted landing #{}, but its result could not be read; check it on GitHub",
                         target.number
@@ -102,11 +103,29 @@ pub(super) fn land(
 /// that says so: reporting failure would invite a second merge.
 pub(super) fn outcome(answer: &Value, target: &Target, landing: Landing) -> crate::Result<Outcome> {
     let number = target.number;
+    let mut merged_urls = Vec::new();
     let message = match answer["status"].as_str() {
-        Some("merged") => match landing {
-            Landing::Stack(_) => format!("Merged #{number} and the open pull requests below it"),
-            Landing::Queue => format!("Pull request #{number} is already merged"),
-        },
+        Some("merged") => {
+            // An already-merged response to a queue request confirms only
+            // this PR. A completed direct stack merge lands lower layers too.
+            if let Landing::Stack(_) = landing
+                && let Some(below) = &target.stack_below
+            {
+                let web = target.server.web_url();
+                merged_urls.extend(
+                    below.iter().map(|layer| {
+                        format!("{web}/{}/{}/pull/{layer}", target.owner, target.repo)
+                    }),
+                );
+            }
+            merged_urls.push(target.url.clone());
+            match landing {
+                Landing::Stack(_) => {
+                    format!("Merged #{number} and the open pull requests below it")
+                }
+                Landing::Queue => format!("Pull request #{number} is already merged"),
+            }
+        }
         Some("enqueued") => format!("Added #{number} to the merge queue"),
         Some("pending") => format!("GitHub is still landing #{number}; check it on GitHub"),
         Some("failed") => {
@@ -124,6 +143,7 @@ pub(super) fn outcome(answer: &Value, target: &Target, landing: Landing) -> crat
         _ => return Err(pull_request::Error::Identity.into()),
     };
     Ok(Outcome {
+        merged_urls,
         message,
         url: Some(target.url.clone()),
     })

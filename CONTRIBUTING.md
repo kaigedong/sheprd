@@ -23,10 +23,17 @@ human and agent contributors alike.
 
 ## Setup
 
-Install rustup and, on macOS, the Xcode command-line tools. On Ubuntu 24.04 or
-openSUSE Tumbleweed, run `bash scripts/install-linux-deps.sh` for build
-libraries and fonts;
-see [Linux builds](README.md#linux-builds) for runtime requirements and limitations.
+Install Rust with rustup and install `just`. Then set up your platform.
+
+- **macOS** — Install the Xcode command-line tools.
+- **Windows** — Use the MSVC Rust toolchain. Install the Visual Studio C++
+  Build Tools and Windows SDK. For `just run` and `just run-debug`, put Bash
+  on your `PATH` (for example, run them in Git Bash). `just install` uses
+  `cmd.exe` and works from PowerShell.
+- **Linux** — On Ubuntu 24.04 or openSUSE Tumbleweed, run
+  `bash scripts/install-linux-deps.sh` for build libraries and fonts.
+  See [Linux builds](README.md#linux-builds) for runtime requirements.
+
 The toolchain is pinned in
 `rust-toolchain.toml` and GPUI is pinned to an exact version, so `rustup show`
 is enough — do not upgrade either as a side effect of another change. `mise.toml`
@@ -45,6 +52,9 @@ Naming changes must preserve the [compatibility inventory](docs/rebranding.md),
 including installed identities, saved data and managed skill identifiers.
 
 ## Verifying a Change
+
+On Unix, the tests need `python3` and `jq` on `PATH`. The Linux dependency
+script installs both. On macOS, run `brew install python jq`.
 
 Run the workspace gates before opening a PR:
 
@@ -105,6 +115,20 @@ parent Wayland socket without exposing its HOME or runtime directory to daemons.
   manual checks you could not run. Do not describe a headless test as
   end-to-end verification.
 - Keep user-facing docs in step with behavior changes.
+
+### Automatic PR closure
+
+An [hourly workflow](.github/workflows/close-low-confidence-prs.yml) checks
+open PRs, including drafts, once the head commit’s committer timestamp is more
+than 48 hours old. It closes a PR if Greptile’s latest summary scores that
+commit below 5/5 or its latest pull-request CI run ended in `failure`,
+`timed_out`, or `startup_failure`. A missing or stale review does not count
+as a low score. Comments and labels do not reset the clock.
+
+The workflow explains the closure and keeps the branch. Push fixes and reopen
+the PR for another review. To preview the policy with an authenticated GitHub
+CLI, run `python3 scripts/close-low-confidence-prs.py --repo sheprd-labs/sheprd`.
+Run `just test-pr-closure` to test the policy.
 
 ## License
 

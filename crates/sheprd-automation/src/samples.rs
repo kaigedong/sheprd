@@ -23,7 +23,7 @@ pub const ALL: &[Sample] = &[
         category: "Pull requests",
         schedule: "every 30m, or from a chat",
         summary: "Check each PR for conflicts, CI and Greptile 5/5; prompt its agent only when one fails.",
-        description: "Goes through every open pull request that has an opened agent, or only the chat's own when started from a chat's automations button. Checks for merge conflicts, waits for CI to finish and for Greptile's review, and prompts that PR's agent with what failed. A green pull request costs no agent turn.",
+        description: "Goes through every open pull request that has an opened agent, or only the chat's own when started from Automations under + in a chat. Checks for merge conflicts, waits for CI to finish and for Greptile's review, and prompts that PR's agent with what failed. A green pull request costs no agent turn.",
         source: r#"sheprd.caps { agents_per_run = 4, tokens_per_day = 2_000_000, wall_time = "1h" }
 
 sheprd.every("30m", { name = "pr-gate", for_each = "pr" }, function(fire)
@@ -48,6 +48,33 @@ sheprd.every("30m", { name = "pr-gate", for_each = "pr" }, function(fire)
       prompt = "Greptile scored PR #{pr_number} {greptile_score}. Address its comments, resolve the conversations, and push until it is 5/5.",
     }
   end
+end)
+"#,
+    },
+    Sample {
+        id: "approve-and-merge",
+        name: "Approve & merge",
+        filename: "approve-and-merge.luau",
+        category: "Pull requests",
+        schedule: "from a chat",
+        summary: "Take the PR you approved until it is merged; prompt its agent only with what there is to fix.",
+        description: "Run it from Automations under + in a chat to approve that chat's pull request as it is now. It watches CI, Greptile and merge conflicts itself, runs jobs that failed on their network again, asks Greptile for reviews, resolves settled conversations, and merges once everything passed on the same commit. The PR's agent is prompted only when there is something to fix, with the failing logs and findings already in the prompt. It stops and tells you when a person's review is open, someone else pushes, or the agent needs you.",
+        source: r#"-- Cached input counts as tokens, so one long fix can use millions.
+sheprd.caps { agents_per_run = 6, tokens_per_day = 50_000_000, wall_time = "12h" }
+
+sheprd.manual({ name = "approve-and-merge", title = "Approve & merge", for_each = "pr" }, function()
+  local landed = pr_land {
+    -- "merge", "squash" or "rebase".
+    method = "merge",
+    -- true merges as an admin, past the merge queue and branch rules.
+    bypass_queue = false,
+    -- How often the PR's agent may be prompted before it is yours again.
+    rounds = 6,
+    -- false for a repository without Greptile.
+    greptile = true,
+    check = false,
+  }
+  notify("PR " .. landed.log_tail)
 end)
 "#,
     },

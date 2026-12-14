@@ -172,10 +172,11 @@ struct Cache: Sendable {
     }
 
     func chat(_ device: String, pane: String) -> CachedChat? {
-        read(CachedChat.self, at: chatFile(device, pane))
+        let file = chatFile(device, pane)
+        return storage.pendingChat(at: file) ?? read(CachedChat.self, at: file)
     }
 
-    func save(chat transcript: Transcript, cursor: Cursor?, effects: ChatEffects.Mark?, device: String, pane: String) {
+    func save(chat transcript: Transcript, cursor: Cursor?, effects: ChatEffects.Mark?, device: String, pane: String, index: Bool = true) {
         var kept = transcript
         if kept.entries.count > Self.entriesKept {
             kept.entries.removeFirst(kept.entries.count - Self.entriesKept)
@@ -183,7 +184,8 @@ struct Cache: Sendable {
         }
         let file = chatFile(device, pane)
         let snapshot = CachedChat(cursor: cursor, transcript: kept, effects: effects)
-        storage.write { Self.store(snapshot, to: file) }
+        storage.writeChat(snapshot, to: file)
+        guard index else { return }
         Task.detached(priority: .utility) {
             // All of it, so search finds more than the cache keeps.
             try? await MessageIndex.shared.save(transcript, device: device, pane: pane)
@@ -193,7 +195,9 @@ struct Cache: Sendable {
     /// Forgets one computer, as unpairing does, or everything, messages
     /// in the search index included.
     func clear(_ device: String? = nil) {
-        try? FileManager.default.removeItem(at: device.map(computerFolder) ?? folder)
+        let directory = device.map(computerFolder) ?? folder
+        storage.forgetChats(in: directory)
+        try? FileManager.default.removeItem(at: directory)
         Task { try? await MessageIndex.shared.forget(device: device) }
     }
 
@@ -249,7 +253,7 @@ struct Cache: Sendable {
         Self.writes.async { Self.store(value, to: url) }
     }
 
-    private static func store<Value: Encodable>(_ value: Value, to url: URL) {
+    static func store<Value: Encodable>(_ value: Value, to url: URL) {
         guard let data = try? JSONEncoder().encode(value) else { return }
         try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         try? data.write(to: url, options: [.atomic, .completeFileProtection])

@@ -127,6 +127,8 @@ pub(crate) enum Preference {
     ClipboardPosition(Option<ClipboardToastPosition>),
     /// `[terminal] padding_x` or `padding_y`: both sides of one axis.
     TerminalPadding(Axis, Sides),
+    SoundEnabled(bool),
+    SoundTheme(SoundTheme),
     /// `[sound] volume`, in percent.
     SoundVolume(u8),
     StatusBar(status_bar::Edit),
@@ -556,6 +558,12 @@ impl Config {
                 Preference::Remote(edit) => {
                     let (key, value) = edit.entry()?;
                     (Some("remote"), key, Some(value))
+                }
+                Preference::SoundEnabled(enabled) => {
+                    (Some("sound"), "enabled", Some(enabled.into()))
+                }
+                Preference::SoundTheme(theme) => {
+                    (Some("sound"), "theme", Some(theme.as_str().into()))
                 }
                 Preference::SoundVolume(value) => {
                     if value > SoundConfig::MAX_VOLUME {

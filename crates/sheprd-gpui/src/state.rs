@@ -86,8 +86,7 @@ pub struct LiveState {
     pub(crate) agent_recency: AgentRecency,
     /// `snapshot` as a [`sheprd_session::Session`], built when first read.
     session: crate::session_model::SnapshotSession,
-    /// What Git found for the folders of `snapshot`'s workspaces the daemon
-    /// reports no worktree for; asked only on this computer.
+    /// Missing or stale checkout metadata resolved on this endpoint's host.
     pub(crate) folder_checkouts: crate::session_model::FolderCheckouts,
     /// The pane focused before the current one, in any workspace or tab of
     /// this daemon boot, for Herdr's `last_pane`.
@@ -134,6 +133,9 @@ pub struct LiveState {
     pub(crate) supports_edit_scrollback: bool,
     pub dirty: bool,
     pub(crate) dialog_response: Option<(String, Option<DialogResponse>)>,
+    /// The standalone worktree window may list or open a checkout while
+    /// the main window is waiting for its own dialog response.
+    pub(crate) worktree_response: Option<(String, Option<DialogResponse>)>,
     /// The one request a worktree script is waiting on (`worktree.list` or
     /// `tab.create`), kept apart from dialogs so opening one cannot lose it.
     /// Cleared from the mailbox once the script job has read it.
@@ -247,6 +249,7 @@ impl Default for LiveState {
             supports_edit_scrollback: false,
             dirty: true,
             dialog_response: None,
+            worktree_response: None,
             script_response: None,
             editor_response: None,
             cleanup_response: None,
@@ -396,6 +399,7 @@ impl LiveState {
             supports_edit_scrollback,
             dirty: _,
             dialog_response,
+            worktree_response,
             script_response,
             editor_response,
             cleanup_response,
@@ -454,26 +458,20 @@ impl LiveState {
             && *supports_selection_read == self.supports_selection_read
             && *supports_copy_motion == self.supports_copy_motion
             && *supports_edit_scrollback == self.supports_edit_scrollback
-            && match (dialog_response, &self.dialog_response) {
+            && [
+                (dialog_response, &self.dialog_response),
+                (worktree_response, &self.worktree_response),
+                (script_response, &self.script_response),
+                (editor_response, &self.editor_response),
+                (cleanup_response, &self.cleanup_response),
+                (creation_response, &self.creation_response),
+            ]
+            .into_iter()
+            .all(|pair| match pair {
                 (Some((a, None)), Some((b, None))) => a == b,
-                (a, b) => a.is_none() && b.is_none(),
-            }
-            && match (script_response, &self.script_response) {
-                (Some((a, None)), Some((b, None))) => a == b,
-                (a, b) => a.is_none() && b.is_none(),
-            }
-            && match (editor_response, &self.editor_response) {
-                (Some((a, None)), Some((b, None))) => a == b,
-                (a, b) => a.is_none() && b.is_none(),
-            }
-            && match (cleanup_response, &self.cleanup_response) {
-                (Some((a, None)), Some((b, None))) => a == b,
-                (a, b) => a.is_none() && b.is_none(),
-            }
-            && match (creation_response, &self.creation_response) {
-                (Some((a, None)), Some((b, None))) => a == b,
-                (a, b) => a.is_none() && b.is_none(),
-            }
+                (None, None) => true,
+                _ => false,
+            })
             && notifications.is_empty()
             && !notifications_lost
             && *outer_focused == self.outer_focused
@@ -500,6 +498,7 @@ impl LiveState {
     fn has_operation_result(&self, request_id: &str) -> bool {
         [
             &self.dialog_response,
+            &self.worktree_response,
             &self.script_response,
             &self.editor_response,
             &self.cleanup_response,
@@ -723,6 +722,7 @@ impl LiveState {
                 let reason = Arc::new(crate::Error::Client(reason));
                 for (id, result) in [
                     &mut self.dialog_response,
+                    &mut self.worktree_response,
                     &mut self.script_response,
                     &mut self.editor_response,
                     &mut self.cleanup_response,
@@ -803,22 +803,17 @@ impl LiveState {
                     self.announcement_dismissal = None;
                 }
                 for (id, result) in [
+                    &mut self.dialog_response,
+                    &mut self.worktree_response,
                     &mut self.script_response,
                     &mut self.editor_response,
                     &mut self.cleanup_response,
                     &mut self.creation_response,
-                ]
-                .into_iter()
-                    .flatten()
-                {
+                ].into_iter().flatten() {
                     if *id == request_id {
-                        *result = Some(Ok(response.clone()));
+                        *result = Some(Ok(response));
+                        break;
                     }
-                }
-                if let Some((id, result)) = &mut self.dialog_response
-                    && *id == request_id
-                {
-                    *result = Some(Ok(response));
                 }
             }
             ClientEvent::Message(ServerMessage::ClientShellError { message }) => {

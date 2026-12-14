@@ -37,10 +37,9 @@ pub(super) fn header(rate: u32, channels: u16) -> Vec<u8> {
     file
 }
 
-/// Reads the chunks after `RIFF....WAVE` up to the samples, which run to
-/// the end of the stream whatever the data chunk's size says: a streamed
-/// file cannot know it.
-pub(super) fn read_header(reader: &mut impl Read) -> Result<Format, Error> {
+/// Reads up to the samples and returns the data chunk's declared byte count.
+/// Only a finished file can be relied upon to know that count.
+pub(super) fn read_header(reader: &mut impl Read) -> Result<(Format, u64), Error> {
     let mut format = None;
     let mut seen = 0u64;
     loop {
@@ -48,7 +47,7 @@ pub(super) fn read_header(reader: &mut impl Read) -> Result<Format, Error> {
         reader.read_exact(&mut chunk).map_err(Error::Stream)?;
         let size = u64::from(u32::from_le_bytes([chunk[4], chunk[5], chunk[6], chunk[7]]));
         if &chunk[..4] == b"data" {
-            return format.ok_or(Error::NoAudio);
+            return Ok((format.ok_or(Error::NoAudio)?, size));
         }
         seen += 8 + size;
         if seen > HEADER_LIMIT {
@@ -113,7 +112,8 @@ mod tests {
         let file = header(24_000, 1);
         assert_eq!(file.len(), 44);
         assert!(is_wav(&file));
-        let format = read_header(&mut &file[12..]).unwrap();
+        let (format, bytes) = read_header(&mut &file[12..]).unwrap();
+        assert_eq!(bytes, u64::from(u32::MAX));
         assert_eq!(
             format,
             Format {
@@ -135,7 +135,8 @@ mod tests {
         file.splice(36..36, list);
         file.extend([1, 0]);
         let mut rest = &file[12..];
-        assert_eq!(read_header(&mut rest).unwrap().rate, 16_000);
+        let (format, _) = read_header(&mut rest).unwrap();
+        assert_eq!(format.rate, 16_000);
         assert_eq!(rest, [1, 0]);
     }
 

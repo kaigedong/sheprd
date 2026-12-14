@@ -326,10 +326,10 @@ impl SheprdWindow {
         // A new press goes wherever this decides; only the pane branch at the
         // end holds it again for its release.
         self.held_keys.forget(&event.keystroke.key);
-        // An open status bar shelf takes Escape, whatever holds the keyboard.
+        // An open status bar list takes Escape, whatever holds the keyboard.
         if event.keystroke.key == "escape"
             && event.keystroke.modifiers == gpui::Modifiers::default()
-            && self.close_status_shelf(cx)
+            && (self.close_suggestions(cx) || self.close_status_shelf(cx))
         {
             cx.stop_propagation();
             window.prevent_default();

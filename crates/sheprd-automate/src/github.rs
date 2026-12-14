@@ -10,7 +10,7 @@ use std::{
     collections::HashSet,
     io::Read,
     path::{Path, PathBuf},
-    process::{Output, Stdio},
+    process::Stdio,
     thread,
     time::Duration,
 };
@@ -22,6 +22,7 @@ const POLL: Duration = Duration::from_millis(100);
 const MAX_PR_PAGES: usize = 6;
 const MAX_ISSUE_PAGES: usize = 10;
 
+pub mod land;
 mod pull;
 pub(crate) use pull::linked;
 
@@ -117,7 +118,7 @@ const ISSUE_QUERY: &str = r#"query($owner: String!, $repo: String!, $number: Int
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    #[error("gh {command} failed: {message}")]
+    #[error("{command} failed: {message}")]
     Command { command: String, message: String },
     #[error("could not run {program}: {source}", program = program.display())]
     Launch {
@@ -306,6 +307,86 @@ fn find_gh(explicit: Option<&Path>) -> PathBuf {
         .unwrap_or_else(|| PathBuf::from(name))
 }
 
+/// Which end of an answer past [`MAX_OUTPUT`] to keep.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Keep {
+    Start,
+    End,
+}
+
+/// Runs `gh` in `repo` and returns what it printed. `command` names it in
+/// an error.
+fn run_gh(
+    repo: &Path,
+    gh: Option<&Path>,
+    command: &str,
+    args: &[String],
+    keep: Keep,
+    until: Until<'_>,
+) -> Result<Vec<u8>> {
+    run(
+        &find_gh(gh),
+        repo,
+        &format!("gh {command}"),
+        args,
+        keep,
+        until,
+    )
+}
+
+/// Runs `program` in `cwd` as [`run_gh`] does `gh`.
+pub fn run(
+    program: &Path,
+    cwd: &Path,
+    command: &str,
+    args: &[String],
+    keep: Keep,
+    until: Until<'_>,
+) -> Result<Vec<u8>> {
+    check_until(until)?;
+    let mut child = sheprd_client::new_command(program)
+        .current_dir(cwd)
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|source| Error::Launch {
+            program: program.to_owned(),
+            source,
+        })?;
+    let stdout = drain(child.stdout.take(), keep);
+    let stderr = drain(child.stderr.take(), Keep::Start);
+    let status = loop {
+        if let Some(status) = child.try_wait().map_err(|source| Error::Launch {
+            program: program.to_owned(),
+            source,
+        })? {
+            break status;
+        }
+        if let Err(error) = check_until(until) {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(error);
+        }
+        thread::sleep(POLL);
+    };
+    let stdout = stdout.join().unwrap_or_default();
+    let stderr = stderr.join().unwrap_or_default();
+    if !status.success() {
+        let said = if stderr.trim_ascii().is_empty() {
+            &stdout
+        } else {
+            &stderr
+        };
+        return Err(Error::Command {
+            command: command.to_owned(),
+            message: String::from_utf8_lossy(said).trim().to_owned(),
+        });
+    }
+    Ok(stdout)
+}
+
 fn graphql(
     repo: &Path,
     gh: Option<&Path>,
@@ -315,8 +396,6 @@ fn graphql(
     variables: &[(&str, &str)],
     until: Until<'_>,
 ) -> Result<Value> {
-    check_until(until)?;
-    let program = find_gh(gh);
     let mut args = vec![
         "api".to_owned(),
         "graphql".to_owned(),
@@ -331,52 +410,8 @@ fn graphql(
         args.push("-F".to_owned());
         args.push(format!("{key}={value}"));
     }
-    let mut command = sheprd_client::new_command(&program);
-    command
-        .current_dir(repo)
-        .args(&args)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    let mut child = command.spawn().map_err(|source| Error::Launch {
-        program: program.clone(),
-        source,
-    })?;
-    let stdout = drain(child.stdout.take());
-    let stderr = drain(child.stderr.take());
-    let status = loop {
-        if let Some(status) = child.try_wait().map_err(|source| Error::Launch {
-            program: program.clone(),
-            source,
-        })? {
-            break status;
-        }
-        if let Err(error) = check_until(until) {
-            let _ = child.kill();
-            let _ = child.wait();
-            return Err(error);
-        }
-        thread::sleep(POLL);
-    };
-    let output = Output {
-        status,
-        stdout: stdout.join().unwrap_or_default(),
-        stderr: stderr.join().unwrap_or_default(),
-    };
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        let stdout = String::from_utf8_lossy(&output.stdout);
-        let message = if !stderr.trim().is_empty() {
-            stderr.trim().to_owned()
-        } else {
-            stdout.trim().to_owned()
-        };
-        return Err(Error::Command {
-            command: "api graphql".to_owned(),
-            message,
-        });
-    }
-    let body: Value = serde_json::from_slice(&output.stdout)?;
+    let stdout = run_gh(repo, gh, "api graphql", &args, Keep::Start, until)?;
+    let body: Value = serde_json::from_slice(&stdout)?;
     if let Some(errors) = body.get("errors").and_then(Value::as_array)
         && !errors.is_empty()
     {
@@ -386,7 +421,7 @@ fn graphql(
             .collect::<Vec<_>>()
             .join("; ");
         return Err(Error::Command {
-            command: "api graphql".to_owned(),
+            command: "gh api graphql".to_owned(),
             message,
         });
     }
@@ -401,11 +436,31 @@ fn check_until(until: Until<'_>) -> Result<()> {
     }
 }
 
-fn drain(stream: Option<impl Read + Send + 'static>) -> thread::JoinHandle<Vec<u8>> {
+fn drain(stream: Option<impl Read + Send + 'static>, keep: Keep) -> thread::JoinHandle<Vec<u8>> {
     thread::spawn(move || {
         let mut bytes = Vec::new();
-        if let Some(stream) = stream {
-            let _ = stream.take(MAX_OUTPUT).read_to_end(&mut bytes);
+        let Some(mut stream) = stream else {
+            return bytes;
+        };
+        match keep {
+            Keep::Start => {
+                let _ = stream.take(MAX_OUTPUT).read_to_end(&mut bytes);
+            }
+            Keep::End => {
+                let most = usize::try_from(MAX_OUTPUT).unwrap_or(usize::MAX);
+                let mut chunk = vec![0; 64 * 1024];
+                while let Ok(read) = stream.read(&mut chunk) {
+                    if read == 0 {
+                        break;
+                    }
+                    bytes.extend_from_slice(&chunk[..read]);
+                    // Dropped in batches, so a long log is not shifted per read.
+                    if bytes.len() > most.saturating_mul(2) {
+                        bytes.drain(..bytes.len() - most);
+                    }
+                }
+                bytes.drain(..bytes.len().saturating_sub(most));
+            }
         }
         bytes
     })

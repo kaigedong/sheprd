@@ -137,3 +137,28 @@ fn the_shortcuts_go_again_after_a_device_without_them() {
     let resumed = restored.before_prompt(Some(ship()), "five").unwrap();
     assert!(resumed.contains("- `ship`: Ship it\n"), "{resumed}");
 }
+
+#[test]
+fn direct_context_still_asks_for_next_step_suggestions_and_shortcuts() {
+    let mut context = Context::direct();
+    assert_eq!(
+        context.before_prompt(Some(origin(Device::Desktop, false)), "plain"),
+        None
+    );
+    let first = context
+        .before_prompt(Some(with_shortcuts(&[("ship", "Ship it")])), "one")
+        .unwrap();
+    assert!(first.contains("`::next Commit and open a PR`"), "{first}");
+    assert!(first.contains("- `ship`: Ship it\n"), "{first}");
+    assert!(!first.contains("desktop app"), "{first}");
+    let second = context
+        .before_prompt(Some(with_shortcuts(&[("ship", "Ship it")])), "two")
+        .unwrap();
+    assert!(second.contains("::next"), "{second}");
+    assert!(!second.contains("<shortcuts>"), "{second}");
+
+    // Guests in direct mode do not receive next-step suggestions.
+    let mut guest_origin = origin(Device::PhoneApp, true);
+    guest_origin.guest = Some(sheprd_chat_protocol::Guest::new("Bob", "tma"));
+    assert_eq!(context.before_prompt(Some(guest_origin), "guest"), None);
+}

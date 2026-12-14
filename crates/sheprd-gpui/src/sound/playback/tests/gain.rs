@@ -22,5 +22,17 @@ fn silent_volume_plays_nothing_without_opening_a_device() {
     let flag = AtomicBool::new(false);
     // A cancelled job would fail; volume 0 returns before any check.
     let cancelled = AtomicBool::new(true);
-    assert!(play(Sound::Done, None, 0, &[&cancelled], &flag).is_ok());
+    assert!(
+        play(
+            Sound::Done,
+            None,
+            SoundConfig {
+                volume: 0,
+                ..Default::default()
+            },
+            &[&cancelled],
+            &flag
+        )
+        .is_ok()
+    );
 }

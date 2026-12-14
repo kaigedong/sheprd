@@ -1,4 +1,4 @@
-use super::*;
+use crate::context::tests::*;
 
 const SHEPRD: &str = "/Applications/Herdr.app/Contents/MacOS/sheprd";
 
@@ -171,4 +171,18 @@ fn the_pull_request_line_goes_with_the_memory_guide_when_the_chat_listens() {
     assert!(!silent.before(None).unwrap().contains("chat pr add"));
     let guide = pull_requests_guide(Path::new("C:/Program Files/Sheprd/sheprd.exe"));
     assert!(guide.contains("`\"C:/Program Files/Sheprd/sheprd.exe\" chat pr add URL`"));
+}
+
+#[test]
+fn merge_requests_use_sheprd_on_desktop_and_phone() {
+    for origin in [DESKTOP, PHONE] {
+        let mut context = Context::default()
+            .with_memory(Some(Path::new(SHEPRD)), None)
+            .with_pull_requests(Some(Path::new(SHEPRD)));
+        let note = context.before_prompt(Some(origin), "merge").unwrap();
+        assert!(note.contains("`request_pull_request_merge`"));
+        assert!(note.contains(&format!("{SHEPRD} chat rail add merge-N")));
+        assert!(note.contains("Merge=merge:URL"));
+        assert!(note.contains("where to confirm"));
+    }
 }

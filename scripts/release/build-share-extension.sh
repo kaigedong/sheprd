@@ -23,6 +23,7 @@ xcrun swiftc -O -swift-version 6 \
     -framework SwiftUI \
     -framework Foundation \
     -framework UniformTypeIdentifiers \
+    ios/SheprdRemoteCore/Sources/SheprdRemoteCore/Live/BranchProposal.swift \
     macos/sheprd-share/Models.swift \
     macos/sheprd-share/ControlSocket.swift \
     macos/sheprd-share/ShareViewController.swift \

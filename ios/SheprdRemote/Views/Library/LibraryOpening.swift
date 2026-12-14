@@ -97,6 +97,7 @@ enum LibraryNavigation {
 private struct OpensLibrary: ViewModifier {
     @Environment(AppModel.self) private var model
     @Environment(\.openURL) private var openURL
+    @Environment(ChatJumps.self) private var jumps: ChatJumps?
     @Environment(\.windowRoutes) private var windowRoutes
     @Environment(\.routeOpener) private var opener
     @Environment(\.stackPush) private var stackPush
@@ -104,7 +105,7 @@ private struct OpensLibrary: ViewModifier {
     @State private var viewed: LibraryOpening?
     /// The chat the viewer asked for as it closed: navigating while it is
     /// still up would push behind it.
-    @State private var leavingFor: Route?
+    @State private var leavingFor: LibraryDestination?
     @State private var closed: LibraryEntry?
 
     func body(content: Content) -> some View {
@@ -137,24 +138,26 @@ private struct OpensLibrary: ViewModifier {
         }
     }
 
-    private func go(_ route: Route) {
-        LibraryNavigation.open(route, window: windowRoutes, opener: opener, stack: stackPush, model: model)
+    private func go(_ destination: LibraryDestination) {
+        if case let .chat(key, _) = destination.route, let id = destination.entry, id != 0 {
+            jumps?.request(.saved(id), in: key)
+        }
+        LibraryNavigation.open(destination.route, window: windowRoutes, opener: opener, stack: stackPush, model: model)
     }
 }
 
 extension View {
-    /// Says that the chat an item came from is no longer open.
     func libraryChatClosed(_ entry: Binding<LibraryEntry?>) -> some View {
         alert(
-            "This chat is closed",
+            "Couldn’t find the chat",
             isPresented: Binding(get: { entry.wrappedValue != nil }, set: { if !$0 { entry.wrappedValue = nil } }),
             presenting: entry.wrappedValue
         ) { _ in
             Button("OK", role: .cancel) {}
         } message: { entry in
             Text(entry.item.chat.isEmpty
-                ? "It is no longer open on \(entry.item.host.label)."
-                : "“\(entry.item.chat)” is no longer open on \(entry.item.host.label).")
+                ? "Couldn’t locate the original chat on \(entry.item.host.label)."
+                : "Couldn’t locate “\(entry.item.chat)” on \(entry.item.host.label).")
         }
     }
 }

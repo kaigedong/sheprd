@@ -1,12 +1,15 @@
 reviews-rail-issues = 리뷰 이슈
+reviews-rail-compact = 리뷰
 reviews-rail-open-count = { $count }개 열림
 reviews-rail-confidence = 신뢰도 { $score }/5
 reviews-rail-confidence-from = { $service } { $score }/5
+reviews-rail-loading = 불러오는 중…
 reviews-rail-incomplete = 발견 사항을 가져올 수 없음
 reviews-rail-sign-in-again = 다시 로그인하세요
 reviews-rail-pr = PR #{ $number }
 reviews-rail-trigger = 리뷰
 reviews-rail-triggering = 대기열에 넣는 중…
+reviews-rail-fix-all = 모두 수정
 reviews-rail-refresh = 새로 고침
 reviews-rail-more = +{ $count }개 더
 reviews-rail-sources = 보고한 곳: { $services }

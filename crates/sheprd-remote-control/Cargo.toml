@@ -168,6 +168,12 @@ x509-parser    = { optional = true, workspace = true }
 # The host name for the CA's name and `HOSTNAME.local`.
 [target.'cfg(unix)'.dependencies]
 
+[target.'cfg(windows)'.dependencies]
+# Assigns bot ACP child processes to a Windows Job Object so every descendant
+# terminates cleanly on completion or timeout.
+process-wrap.workspace = true
+windows = { features = ["Win32_System_Threading"], workspace = true }
+
 [dev-dependencies]
 # Exercise the real planner without starting a daemon in the draft tests.
 sheprd-automation = { features = ["engine"], workspace = true }

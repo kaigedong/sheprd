@@ -120,7 +120,8 @@ pub use locks::LocksConfig;
 pub use machine::MachineConfig;
 pub(crate) use notifications::NotificationDelivery;
 pub use notifications::{
-    BellConfig, ClipboardToast, ClipboardToastPosition, NotificationConfig, QuietHours, SoundConfig,
+    BellConfig, ClipboardToast, ClipboardToastPosition, NotificationConfig, QuietHours,
+    SoundConfig, SoundTheme,
 };
 use notifications::{ClipboardToastSettings, NotificationSettings};
 pub use option_as_alt::{OptionAsAlt, OptionKeys};
@@ -686,7 +687,7 @@ impl Config {
         let (text, source) = Self::overrides_text(path)?;
         Self::parse_layers([DEFAULT_CONFIG, &text], &daemon_settings(daemon))
             .map_err(|error| error.at_path(&source))
-            .map(|config| config.with_desktop_theme(&text).with_code_token())
+            .map(|config| config.with_desktop_defaults(&text).with_code_token())
     }
 
     /// `daemon` is the herdr config whose settings this GUI also honors. It is
@@ -701,7 +702,7 @@ impl Config {
         Self::parse_over(&text, &base).map_err(|error| error.at_path(&local))?;
         Self::parse_layers([DEFAULT_CONFIG, &text], &base)
             .map_err(|error| error.at_path(&local))
-            .map(|config| config.with_desktop_theme(&text).with_code_token())
+            .map(|config| config.with_desktop_defaults(&text).with_code_token())
     }
 
     fn with_code_token(mut self) -> Self {
@@ -709,11 +710,9 @@ impl Config {
         self
     }
 
-    /// Without a home directory there is no desktop theme to find, and the
-    /// managed default stays. Tests load temporary files and must not follow
-    /// the desktop of the machine running them; `follow_omarchy` is tested
-    /// against a home of its own.
-    fn with_desktop_theme(mut self, overrides: &str) -> Self {
+    /// Without a home directory there are no desktop defaults to detect.
+    /// Tests use a temporary home to avoid picking up the host desktop.
+    fn with_desktop_defaults(mut self, overrides: &str) -> Self {
         if !cfg!(test)
             && let Ok(home) = home()
         {

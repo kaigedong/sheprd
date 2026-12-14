@@ -34,19 +34,14 @@ impl SheprdWindow {
     }
 
     /// Why the dialog would not send a prompt now, or `None` when it would.
-    /// Agents start through this computer's command line, on the backends
-    /// that run them, and a shell has nothing to ask.
     pub(super) fn worktree_prompt_unasked(&self) -> Option<String> {
-        let elsewhere = self
-            .worktree_destination()
-            .is_some_and(|destination| destination != Destination::Here);
-        if elsewhere {
+        if matches!(self.worktree_destination(), Some(Destination::Sandbox(_))) {
             return Some(fl!("worktree-prompt-elsewhere"));
         }
         if !matches!(self.worktree_backend(), Backend::HERDR | Backend::CORE) {
             return Some(fl!("worktree-prompt-backend"));
         }
-        match self.menu.landing.as_ref().map(|picker| picker.chosen) {
+        match self.menu.worktree_agent().map(|picker| picker.chosen) {
             None => Some(fl!("worktree-prompt-no-agent")),
             Some(Landing::Terminal) => Some(fl!("worktree-prompt-shell")),
             Some(Landing::Agent(_) | Landing::Chat(_)) => None,
@@ -58,7 +53,7 @@ impl SheprdWindow {
         if self.worktree_prompt_unasked().is_some() {
             return None;
         }
-        let source = self.menu.worktree.as_ref()?;
+        let source = self.menu.worktree_source()?;
         let text = source.prompt.read(cx).text().trim();
         (!text.is_empty()).then(|| text.to_owned())
     }

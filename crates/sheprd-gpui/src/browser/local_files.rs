@@ -30,6 +30,9 @@ pub(super) fn content_type(path: &Path) -> &'static str {
         Some("css") => "text/css; charset=utf-8",
         Some("js" | "mjs") => "text/javascript; charset=utf-8",
         Some("json" | "map") => "application/json",
+        Some("pdf") => "application/pdf",
+        Some("xml") => "application/xml",
+        Some("xhtml") => "application/xhtml+xml",
         Some("svg") => "image/svg+xml",
         Some("png") => "image/png",
         Some("jpg" | "jpeg") => "image/jpeg",
@@ -46,6 +49,24 @@ pub(super) fn content_type(path: &Path) -> &'static str {
         Some("webm") => "video/webm",
         Some("txt") => "text/plain; charset=utf-8",
         _ => "application/octet-stream",
+    }
+}
+
+/// Top-level documents, as distinct from assets such as fonts and scripts.
+impl crate::browser::LocalFile {
+    pub(crate) fn previews(path: &Path, len: u64) -> bool {
+        if len > MAX_FILE_BYTES {
+            return false;
+        }
+        let mime = content_type(path);
+        markdown::is_markdown(path)
+            || matches!(
+                mime,
+                "text/html; charset=utf-8"
+                    | "application/pdf"
+                    | "application/xml"
+                    | "application/xhtml+xml"
+            )
     }
 }
 

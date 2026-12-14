@@ -295,6 +295,7 @@ struct ChatContinuations: View {
 
 struct ConversationSheets: ViewModifier {
     @Environment(AppModel.self) private var model
+    @Environment(ChatJumps.self) private var jumps: ChatJumps?
     @Environment(\.windowRoutes) private var window
     @Environment(\.routeOpener) private var opener
     @Environment(\.stackPush) private var stack
@@ -314,7 +315,7 @@ struct ConversationSheets: ViewModifier {
                 ChatContinuations(workspace: WorkspaceKey(device: key.device, workspace: workspace),
                                   pane: key.pane, selection: request) { target, title, through in
                     guard request.finish(ifPresented: &selection) else { return }
-                    if let through { model.responseJump = (target, through) }
+                    if let through { jumps?.request(.display(through), in: target) }
                     if target != key { route = .chat(target, title: title) }
                 }
             } else {

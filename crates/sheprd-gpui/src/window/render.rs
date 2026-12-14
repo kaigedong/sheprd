@@ -68,7 +68,9 @@ impl Render for SheprdWindow {
         // leaves none behind.
         if let Some(marks) = crate::mark_layer::Marks::of(window, cx) {
             marks.begin_frame(cx.entity_id());
-            if sidebar.is_none() && !self.hosted {
+            if sidebar.is_some() {
+                marks.note_drawn(self.sidebar_view.entity_id());
+            } else if !self.hosted {
                 marks.forget(self.sidebar_view.entity_id());
             }
         }
@@ -708,6 +710,7 @@ impl Render for SheprdWindow {
         }
         let mut root = div()
             .capture_key_down(cx.listener(Self::capture_nested_tab_escape))
+            .capture_key_down(cx.listener(Self::suggestion_key))
             .capture_key_down(cx.listener(Self::chrome_focus_key))
             .on_modifiers_changed(cx.listener(Self::double_shift_modifiers))
             .on_modifiers_changed(cx.listener(Self::recent_pane_modifiers))

@@ -47,6 +47,69 @@ pub(crate) fn wants_new(args: &[std::ffi::OsString]) -> bool {
 /// The launch flag that starts a secondary app beside a running one.
 pub(crate) const NEW_INSTANCE: &str = "--new-instance";
 
+/// Set, to `1`, on the app [`relaunch_for_moonframe`] restarts, saying the
+/// launch asked for a secondary app although its arguments no longer do.
+#[cfg(feature = "moonframe")]
+const NEW_INSTANCE_ENV: &str = "SHEPRD_NEW_INSTANCE";
+
+/// `args` without [`NEW_INSTANCE`], or `None` when they do not hold it.
+#[cfg(any(feature = "moonframe", test))]
+fn without_flag(args: &[std::ffi::OsString]) -> Option<Vec<std::ffi::OsString>> {
+    args.iter().any(|arg| arg == NEW_INSTANCE).then(|| {
+        args.iter()
+            .filter(|arg| *arg != NEW_INSTANCE)
+            .cloned()
+            .collect()
+    })
+}
+
+/// Restarts this app without [`NEW_INSTANCE`] when `args` hold it, for the
+/// Luau window: Moonframe reads the process's own arguments and refuses any
+/// it does not know. The restarted app has no bring-forward step to skip,
+/// and becomes secondary as any launch beside a live app does
+/// ([`claim`]). Returns the launch's exit status, or `None` to go on.
+#[cfg(feature = "moonframe")]
+pub(crate) fn relaunch_for_moonframe(
+    args: &[std::ffi::OsString],
+) -> Option<std::process::ExitCode> {
+    let rest = without_flag(args)?;
+    let exe = match std::env::current_exe() {
+        Ok(exe) => exe,
+        Err(error) => {
+            tracing::error!(%error, "Cannot find the app to start a second one");
+            return Some(std::process::ExitCode::FAILURE);
+        }
+    };
+    let mut command = sheprd_client::new_command(exe);
+    command.args(rest).env(NEW_INSTANCE_ENV, "1");
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt as _;
+        let error = command.exec();
+        tracing::error!(%error, "Cannot start a second app");
+        Some(std::process::ExitCode::FAILURE)
+    }
+    #[cfg(not(unix))]
+    match command.status() {
+        Ok(status) => Some(std::process::ExitCode::from(
+            status
+                .code()
+                .map_or(1, |code| u8::try_from(code).unwrap_or(1)),
+        )),
+        Err(error) => {
+            tracing::error!(%error, "Cannot start a second app");
+            Some(std::process::ExitCode::FAILURE)
+        }
+    }
+}
+
+/// Whether this app is one [`relaunch_for_moonframe`] restarted, so a second
+/// app beside a running one rather than the app a restart should reopen.
+#[cfg(feature = "moonframe")]
+pub(crate) fn relaunched() -> bool {
+    std::env::var_os(NEW_INSTANCE_ENV).as_deref() == Some(std::ffi::OsStr::new("1"))
+}
+
 impl crate::SheprdWindow {
     /// Says, once as the app's first window opens, that a secondary app
     /// saves none of its changes, so none is lost unknowingly.

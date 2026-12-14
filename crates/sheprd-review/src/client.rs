@@ -7,11 +7,11 @@ use crate::{
     capabilities::Capabilities,
     mcp::{DEFAULT_TIMEOUT, McpTransport},
     model::{
-        AccountInfo, AnalyticsFindings, ChatInsights, CodeReviewRun, Finding, FindingKind,
-        FindingStatus, FindingsFilter, IndexStatus, PullRequestReview, QueryAnswer, Repository,
-        SearchHit, TriggeredReview, parse_account_info, parse_analytics_findings,
-        parse_code_review_run, parse_code_review_runs, parse_comments, parse_merge_request,
-        parse_repositories, parse_triggered_review, sort_findings,
+        AccountInfo, AnalyticsFindings, ChatInsights, CodeReviewRun, Finding, FindingStatus,
+        FindingsFilter, IndexStatus, PullRequestReview, QueryAnswer, Repository, SearchHit,
+        TriggeredReview, parse_account_info, parse_analytics_findings, parse_code_review_run,
+        parse_code_review_runs, parse_comments, parse_merge_request, parse_repositories,
+        parse_triggered_review,
     },
     store::SavedCredential,
     v2::{RepoRef, V2Transport},
@@ -19,7 +19,7 @@ use crate::{
 use chrono::Utc;
 use secrecy::SecretString;
 use serde_json::{Map, Value, json};
-use std::{collections::HashSet, time::Duration};
+use std::time::Duration;
 
 /// Pull request reference passed when fetching chat insights or triggering a review.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -449,24 +449,22 @@ impl Client {
         include_security: bool,
     ) -> Result<ChatInsights> {
         let mut reviews = Vec::new();
-        let mut review_findings = Vec::new();
-        let mut security_findings = Vec::new();
-        let mut resolved_findings = Vec::new();
-        let mut seen_ids: HashSet<String> = HashSet::new();
-        let mut incomplete = false;
+        let mut rows = Vec::new();
         let capabilities = self.capabilities()?;
-        // Repository-wide reads keep only findings on these pull requests:
-        // another pull request's findings are not this chat's to fix.
-        let on_targets = |finding: &Finding| {
-            finding.pr_number.is_some_and(|number| {
-                pull_requests.iter().any(|pr| {
-                    pr.pr_number == number
-                        && finding
-                            .repository
-                            .as_deref()
-                            .is_none_or(|repo| repo.eq_ignore_ascii_case(&pr.repository))
+        let mut incomplete = !capabilities.findings && !capabilities.security;
+        // Analytics are filtered to this repository, even when the chat
+        // mentions another repository's pull request with the same number.
+        let on_targets = |mut finding: Finding| {
+            let repo = finding
+                .repository
+                .get_or_insert_with(|| repository.to_owned());
+            pull_requests
+                .iter()
+                .any(|pr| {
+                    Some(pr.pr_number) == finding.pr_number
+                        && repo.eq_ignore_ascii_case(&pr.repository)
                 })
-            })
+                .then_some(finding)
         };
         let pull_requests = if capabilities.findings {
             pull_requests
@@ -478,11 +476,21 @@ impl Client {
             // Every comment, so resolved ones can show folded under the open.
             match self.get_merge_request(pr, false) {
                 Ok((review, mut findings)) => {
-                    // Open and resolved are listed apart, so resolved history
-                    // never takes the slots of comments still to fix.
-                    if findings.is_empty() && review.unaddressed_count > 0 {
-                        match self.list_merge_request_comments(pr, Some(false), 50) {
-                            Ok(comments) => findings.extend(comments),
+                    // Fill missing lists independently. The filtered endpoint
+                    // can supply resolution omitted by the embedded comments.
+                    for (status, expected) in [
+                        (FindingStatus::Open, review.unaddressed_count),
+                        (FindingStatus::Addressed, review.addressed_count),
+                    ] {
+                        if expected == 0 || findings.iter().any(|f| f.status == status) {
+                            continue;
+                        }
+                        let addressed = status == FindingStatus::Addressed;
+                        match self.list_merge_request_comments(pr, Some(addressed), 50) {
+                            Ok(comments) => {
+                                incomplete |= comments.len() < expected;
+                                crate::findings::combine(&mut findings, comments, Some(status));
+                            }
                             Err(error) => {
                                 incomplete = true;
                                 tracing::debug!(
@@ -490,59 +498,22 @@ impl Client {
                                     repo = %pr.repository,
                                     pr = pr.pr_number,
                                     %error,
-                                    "Greptile unaddressed comments lookup failed"
+                                    "Greptile comments lookup failed"
                                 );
                             }
                         }
                     }
-                    if !findings
-                        .iter()
-                        .any(|f| f.status == FindingStatus::Addressed)
-                        && review.addressed_count > 0
-                    {
-                        // Resolved ones only fold under the open: a failed read
-                        // leaves the open list whole.
-                        match self.list_merge_request_comments(pr, Some(true), 50) {
-                            // Asked for resolved ones: they are, whatever the
-                            // reply leaves out.
-                            Ok(comments) => findings.extend(comments.into_iter().map(|mut f| {
-                                f.status = FindingStatus::Addressed;
-                                f
-                            })),
-                            Err(error) => tracing::debug!(
-                                category = "greptile",
-                                repo = %pr.repository,
-                                pr = pr.pr_number,
-                                %error,
-                                "Greptile addressed comments lookup failed"
-                            ),
-                        }
-                    }
                     reviews.push(review);
-                    for finding in findings {
-                        // The Security switch covers a PR's own findings too.
-                        if finding.is_security() && !include_security {
-                            continue;
-                        }
-                        if seen_ids.insert(finding.id.clone()) {
-                            if finding.status != FindingStatus::Open {
-                                resolved_findings.push(finding);
-                            } else if finding.is_security() {
-                                security_findings.push(finding);
-                            } else {
-                                review_findings.push(finding);
-                            }
-                        }
-                    }
+                    findings.retain(|f| include_security || !f.is_security());
+                    crate::findings::combine(&mut rows, findings, None);
                 }
                 Err(Error::Authentication | Error::Forbidden | Error::TenantRequired) => {
                     return Err(Error::Authentication);
                 }
                 Err(Error::InsufficientScope) => return Err(Error::InsufficientScope),
                 Err(error) => {
-                    // Without the repository-wide findings to fall back on,
-                    // a pull request that could not be read may hide some.
-                    incomplete |= !capabilities.security;
+                    // Open analytics cannot establish a missing PR's resolution state.
+                    incomplete = true;
                     tracing::debug!(
                         category = "greptile",
                         repo = %pr.repository,
@@ -570,20 +541,15 @@ impl Client {
         };
         match analytics {
             Ok(analytics) => {
-                for finding in analytics.findings {
-                    if finding.status != FindingStatus::Open || !on_targets(&finding) {
-                        continue;
-                    }
-                    if seen_ids.insert(finding.id.clone()) {
-                        if finding.is_security() {
-                            if include_security {
-                                security_findings.push(finding);
-                            }
-                        } else {
-                            review_findings.push(finding);
-                        }
-                    }
-                }
+                let findings = analytics
+                    .findings
+                    .into_iter()
+                    .filter_map(on_targets)
+                    .filter(|f| {
+                        f.status == FindingStatus::Open && (include_security || !f.is_security())
+                    })
+                    .collect();
+                crate::findings::combine(&mut rows, findings, None);
             }
             Err(Error::Authentication | Error::Forbidden | Error::TenantRequired) => {
                 return Err(Error::Authentication);
@@ -605,15 +571,13 @@ impl Client {
         if include_security && capabilities.security {
             match self.list_security_findings(&repo_list) {
                 Ok(sec) => {
-                    for mut finding in sec.findings {
-                        if finding.status != FindingStatus::Open || !on_targets(&finding) {
-                            continue;
-                        }
-                        finding.kind = FindingKind::Security;
-                        if seen_ids.insert(finding.id.clone()) {
-                            security_findings.push(finding);
-                        }
-                    }
+                    let security = sec
+                        .findings
+                        .into_iter()
+                        .filter_map(on_targets)
+                        .filter(|f| f.status == FindingStatus::Open)
+                        .collect();
+                    crate::findings::combine(&mut rows, security, None);
                 }
                 Err(Error::Authentication | Error::Forbidden | Error::TenantRequired) => {
                     return Err(Error::Authentication);
@@ -631,18 +595,15 @@ impl Client {
             }
         }
 
-        sort_findings(&mut review_findings);
-        sort_findings(&mut security_findings);
-        sort_findings(&mut resolved_findings);
-        Ok(ChatInsights {
+        let mut insights = ChatInsights {
             repository: repository.to_owned(),
             reviews,
-            review_findings,
-            security_findings,
-            resolved_findings,
             fetched_at: Some(Utc::now()),
             incomplete,
-        })
+            ..ChatInsights::default()
+        };
+        insights.set_findings(rows);
+        Ok(insights)
     }
 
     /// Greptile v2 REST: check repository indexing status.

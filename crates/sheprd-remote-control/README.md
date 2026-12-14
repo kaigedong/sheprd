@@ -543,11 +543,25 @@ the phone keeps its own log.
 
 ## Push notifications
 
+The iOS app opts in per device with `POST /api/apns?pr_ready=true`.
+Omitting the flag switches these alerts off. The notifier watches the
+existing workspace PR badges. The first observation of each PR is silent,
+and a move to Ready sends one sealed alert per head while tracked. No new
+GitHub requests are made. Desk holds and the usual alert budget apply.
+A held alert is skipped if the PR is gone, no longer ready, or the phone
+opted out. There is no Web Push fallback for this iOS preference.
+
 `push` (server feature only) sends Web Push: a VAPID key created once at
 `STATE_DIR/push/vapid.pem` (0600), RFC 8291 `aes128gcm` encryption, the
 HTTPS post to the phone's push service, the triggers that turn chat changes
 into questions, finished turns, and errors, and a per-device throttle. The
 service worker receives `push::Message` as JSON.
+
+With excerpt previews, an agent alert leads with the outcome, question or
+error. The next line gives the workspace and status, omitting generated
+workspace names. A chat finish takes the sentence the agent emphasized or
+the first sentence of this turn's reply, falling back to the task title.
+Generic previews show only the workspace and status.
 
 Agents in plain terminal tabs, Herdr 1 or Herdr 2, have no transcript, so
 `push::terminals` follows their status in the layout on the notifier's

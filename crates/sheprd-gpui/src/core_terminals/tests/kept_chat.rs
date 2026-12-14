@@ -388,3 +388,57 @@ fn a_background_chat_in_an_unfocused_workspace_is_discovered_without_changing_fo
         });
     });
 }
+
+#[gpui::test]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn dispatched_worktree_chat_opens_only_acp_with_the_first_prompt(cx: &mut TestAppContext) {
+    use crate::{
+        dispatch::{Dispatched, Job},
+        worktree_landing::{Launch, Picker},
+    };
+    let (view, cx) = window(cx, false);
+    cx.update(|window, cx| {
+        view.update(cx, |view, cx| {
+            view.config.features.acp_chats = true;
+            view.chats.program = crate::chat::Program::Found("/opt/sheprd-acp".into());
+            view.chats.program_briefs = true;
+            let endpoint = &mut view.endpoints[0];
+            endpoint.connection.target = sheprd_client::ConnectTarget::Local;
+            let host = crate::teleport::host_for(&endpoint.connection.target).unwrap();
+            let mut job = Job::finished(
+                "Here",
+                "api",
+                Ok(Dispatched::Kept {
+                    endpoint_id: endpoint.id.clone(),
+                    host_identity: host.identity(),
+                    path: "/src/api-lane".into(),
+                    label: Some("Lane".into()),
+                    checkout: None,
+                }),
+            );
+            let mut picker = Picker::new(host, Landing::Chat(Agent::Codex), true);
+            picker.prompt = Some("Fix login\nTest it".into());
+            job.launch = Some(Launch::new(&picker));
+            job.worktree_backend = Some(WorktreeBackend::CORE);
+            view.dispatch_job = Some(job);
+            view.poll_dispatch(window, cx);
+        });
+    });
+    cx.run_until_parked();
+    view.read_with(cx, |view, _| {
+        let wanted = &view.core_terminals.wanted;
+        assert_eq!(wanted.len(), 1, "{:?}", view.local_error);
+        let spawn = &wanted[0].spawn;
+        assert_eq!(spawn.cwd.as_deref(), Some(Path::new("/src/api-lane")));
+        assert_eq!(spawn.argv.first().unwrap(), "/opt/sheprd-acp");
+        assert_eq!(spawn.argv.last().unwrap(), "codex");
+        let file = &spawn
+            .argv
+            .windows(2)
+            .find(|pair| pair[0] == "--brief-file")
+            .unwrap()[1];
+        let text = std::fs::read_to_string(file).unwrap();
+        std::fs::remove_file(file).unwrap();
+        assert_eq!(text, "Fix login\nTest it");
+    });
+}

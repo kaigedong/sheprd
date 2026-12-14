@@ -19,6 +19,7 @@ use sheprd_chat_protocol::{
 use sheprd_client::private_endpoint::Connection;
 use sheprd_mcp::{Annotations, Call, Handler, ServerInfo, Tool, ToolResult, UnknownTool};
 
+mod merge;
 mod schema;
 mod show;
 #[cfg(test)]
@@ -62,7 +63,8 @@ impl Handler for RailHandler {
     fn instructions(&mut self) -> Option<String> {
         Some(
             "Use `show` to show the person an interactive view in the chat itself: a table to \
-             pick from, a chart, a comparison, a diagram, or a form, drawn natively. The other \
+             pick from, a chart, a comparison, a diagram, or a form, drawn natively. For a requested GitHub PR merge, use \
+             `request_pull_request_merge` for confirmation in Sheprd. The other \
              tools manage structured panels in the chat right sidebar, which the user \
              may call the context pane or right pane (beside Pull requests, TODO, Shells, and \
              Changed files). Use `rail_upsert` with a stable `id` to create or update a live \
@@ -92,6 +94,7 @@ impl Handler for RailHandler {
         });
         vec![
             show::tool(),
+            merge::tool(),
             Tool {
                 name: UPSERT.to_owned(),
                 title: Some("Add or update a right-sidebar panel".to_owned()),
@@ -150,6 +153,7 @@ impl Handler for RailHandler {
 
     fn call(&mut self, call: Call) -> Result<ToolResult, UnknownTool> {
         match call.name.as_str() {
+            merge::NAME => Ok(self.request_merge(&call.arguments)),
             show::NAME => Ok(self.show(&call.arguments)),
             UPSERT => Ok(self.upsert(&call.arguments)),
             REMOVE => Ok(self.remove(&call.arguments)),

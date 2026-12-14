@@ -436,7 +436,6 @@ impl SheprdWindow {
             .items_center()
             .gap(px(4.))
             .child(parts.attach)
-            .child(parts.shortcuts)
             .child(
                 div()
                     .flex_1()

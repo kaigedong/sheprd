@@ -3,8 +3,8 @@
 //! kind) shown once, tagged with both. Only the chat's own pull requests'
 //! findings show, open first and resolved apart.
 
-use super::{InsightsKey, store::ReviewStore};
 use crate::i18n::fl;
+use crate::reviews::{InsightsKey, store::ReviewStore};
 use sheprd_review::{ChatInsights, Finding};
 
 /// One service's part of a chat's review.
@@ -56,11 +56,6 @@ pub(crate) struct ChatReviews<'a> {
 }
 
 impl ChatReviews<'_> {
-    /// Every finding: open, then resolved.
-    pub(crate) fn all(&self) -> impl Iterator<Item = &MergedFinding<'_>> {
-        self.findings.iter().chain(&self.resolved)
-    }
-
     /// Whether any service returned something to show.
     pub(crate) fn has_content(&self) -> bool {
         self.services
@@ -73,7 +68,7 @@ impl ChatReviews<'_> {
     pub(crate) fn incomplete(&self) -> bool {
         self.services
             .iter()
-            .any(|s| s.failed || s.insights.is_some_and(|i| i.incomplete))
+            .any(|s| s.failed || (s.signed_in && s.insights.is_none_or(|i| i.incomplete)))
     }
 
     /// Whether the Review button has a service to ask.
@@ -126,10 +121,17 @@ impl ChatReviews<'_> {
     /// confidence when nothing is open.
     pub(crate) fn summary_label(&self) -> String {
         let total = self.findings.len();
-        if total == 0 && self.services.iter().any(|s| s.needs_sign_in) {
+        if self.services.iter().any(|s| s.needs_sign_in) {
             return fl!("reviews-rail-sign-in-again");
         }
-        if total == 0 && self.incomplete() {
+        if self
+            .services
+            .iter()
+            .any(|s| s.signed_in && !s.failed && s.insights.is_none())
+        {
+            return fl!("reviews-rail-loading");
+        }
+        if self.incomplete() {
             return fl!("reviews-rail-incomplete");
         }
         if total == 0
@@ -245,6 +247,7 @@ fn merge<'a>(
             let same = merged.iter_mut().find(|m| {
                 !m.services.contains(&service.id)
                     && finding.file_path.is_some()
+                    && (finding.line_start.is_some() || finding.title == m.finding.title)
                     && m.finding.file_path == finding.file_path
                     && m.finding.line_start == finding.line_start
                     && m.finding.repository == finding.repository

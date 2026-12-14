@@ -127,7 +127,7 @@ struct AgentGrid: View {
                     selection = agent.id
                 } label: {
                     VStack(spacing: 6) {
-                        AgentIcon(agent: agent.id, size: 32)
+                        AgentIcon(agent: agent.id, size: 32).accessibilityHidden(true)
                         Text(agent.name).font(.caption.weight(.medium)).lineLimit(1)
                     }
                     .frame(maxWidth: .infinity).padding(.vertical, 10)
@@ -235,13 +235,13 @@ extension AppModel {
         case nil:
             noticeTitle = "Update Sheprd"
             let name = computers.first { $0.device == device }.map(displayName) ?? "This computer"
-            let prompt = created.prompted ? " Your first prompt ran in that mode too." : ""
-            return "\(name) runs an older Sheprd that cannot start a chat in the mode you picked, so this chat is in the agent's default.\(prompt) Update it from the computer's page in Settings."
+            let prompt = created.prompted ? " Your first prompt ran with the agent's defaults." : ""
+            return "\(name) runs an older Sheprd that cannot apply your agent settings.\(prompt) Update it from the computer's page in Settings."
         }
     }
 
     /// Said when a chat may be in another mode than the one the person saw.
-    static let startMissed = "The chat may not have the mode or auto-accept you picked. Check them in its Session sheet."
+    static let startMissed = "The agent didn't confirm all your settings. Check them in the chat's Session sheet."
 }
 
 /// The first prompt of a new workspace or chat: the form's last row, which

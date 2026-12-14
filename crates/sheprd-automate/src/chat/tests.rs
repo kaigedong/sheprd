@@ -29,6 +29,7 @@ fn spawn_mock_chat(
         .unwrap();
         let mut transcript = Transcript::new("Claude");
         transcript.session = Some(sheprd_chat_protocol::SessionInfo {
+            restored_entries: Default::default(),
             id: "test".into(),
             title: None,
             cwd: None,

@@ -161,6 +161,7 @@ const MAIN_CHECKOUT: &str = "/projects/sheprd"; // i18n: data
 /// Runs the chat in [`MAIN_CHECKOUT`].
 fn on_main(transcript: &mut Transcript) {
     transcript.session = Some(sheprd_chat_protocol::SessionInfo {
+        restored_entries: Default::default(),
         can_steer: false,
         continued: None,
         cwd: Some(MAIN_CHECKOUT.into()),

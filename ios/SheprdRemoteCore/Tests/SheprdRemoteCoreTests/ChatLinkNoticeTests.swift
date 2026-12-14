@@ -1,28 +1,32 @@
 import Testing
 @testable import SheprdRemoteCore
 
-/// What a chat says about the link to its computer.
 struct ChatLinkNoticeTests {
     @Test func aLiveOrOutdatedComputerShowsNothing() {
-        #expect(ChatLinkNotice(.online(origin: "lan"), computer: "Studio", patient: true) == nil)
-        #expect(ChatLinkNotice(.outdated, computer: "Studio", patient: true) == nil)
-        #expect(ChatLinkNotice(nil, computer: "Studio", patient: true) == nil)
+        #expect(ChatLinkNotice(.online(origin: "lan"), computer: "Studio") == nil)
+        #expect(ChatLinkNotice(.outdated, computer: "Studio") == nil)
+        #expect(ChatLinkNotice(nil, computer: "Studio") == nil)
     }
 
-    @Test func connectingWaitsOutTheGracePeriod() {
-        #expect(ChatLinkNotice(.connecting, computer: "Studio", patient: false) == nil)
-        #expect(ChatLinkNotice(.connecting, computer: "Studio", patient: true)?.kind == .connecting)
+    @Test func retryableFailuresShareOneGracePeriodAndNotice() throws {
+        let connecting = try #require(ChatLinkNotice(.connecting, computer: "Studio"))
+        #expect(connecting.kind == .reconnecting)
+        #expect(connecting.title == "Reconnecting to Studio…")
+        #expect(connecting.detail == nil)
+        #expect(!connecting.visible(afterGrace: false))
+        #expect(connecting.visible(afterGrace: true))
+        for reason in ["The connection failed", "The connection closed", "No address answered (2 tried)", ""] {
+            #expect(ChatLinkNotice(.offline(reason: reason), computer: "Studio") == connecting)
+        }
     }
 
-    @Test func offlineNamesTheComputerAndKeepsItsReason() {
-        let notice = ChatLinkNotice(.offline(reason: "Connection refused"), computer: "Studio", patient: false)
-        #expect(notice?.title == "Can't reach Studio")
-        #expect(notice?.detail == "Connection refused")
-        let plain = ChatLinkNotice(.offline(reason: " "), computer: "Studio", patient: false)
-        #expect(plain?.detail == "Chat messages can wait on this phone. Retrying…")
-    }
-
-    @Test func anUnpairedComputerSaysSo() {
-        #expect(ChatLinkNotice(.revoked, computer: "Studio", patient: false)?.kind == .unpaired)
+    @Test func aBlockOrUnpairingIsImmediateAndCannotRetry() throws {
+        let relay = try #require(RelayEndpoint("relay.example.org"))
+        let blocked = try #require(ChatLinkNotice(.relayBanned(relay), computer: "Studio"))
+        #expect(blocked.kind == .blocked)
+        #expect(blocked.visible(afterGrace: false))
+        let revoked = try #require(ChatLinkNotice(.revoked, computer: "Studio"))
+        #expect(revoked.kind == .unpaired)
+        #expect(revoked.visible(afterGrace: false))
     }
 }

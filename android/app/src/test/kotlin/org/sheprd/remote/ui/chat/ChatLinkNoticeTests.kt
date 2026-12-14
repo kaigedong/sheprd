@@ -1,39 +1,35 @@
 package org.sheprd.remote.ui.chat
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.sheprd.remote.data.MachineLinkState
 
-/** What a chat says about the link to its computer. */
 class ChatLinkNoticeTests {
     @Test
     fun `an online or outdated computer shows nothing`() {
-        assertNull(ChatLinkNotice.of(MachineLinkState.ONLINE, "Studio", null, patient = true))
-        assertNull(ChatLinkNotice.of(MachineLinkState.OUTDATED, "Studio", null, patient = true))
-        assertNull(ChatLinkNotice.of(null, "Studio", null, patient = true))
+        assertNull(ChatLinkNotice.of(MachineLinkState.ONLINE, "Studio"))
+        assertNull(ChatLinkNotice.of(MachineLinkState.OUTDATED, "Studio"))
+        assertNull(ChatLinkNotice.of(null, "Studio"))
     }
 
     @Test
-    fun `connecting waits out the grace period`() {
-        assertNull(ChatLinkNotice.of(MachineLinkState.CONNECTING, "Studio", null, patient = false))
-        assertEquals(
-            ChatLinkNotice.Kind.CONNECTING,
-            ChatLinkNotice.of(MachineLinkState.CONNECTING, "Studio", null, patient = true)?.kind,
-        )
+    fun `connecting and offline share one grace period and notice`() {
+        val connecting = requireNotNull(ChatLinkNotice.of(MachineLinkState.CONNECTING, "Studio"))
+        assertEquals(ChatLinkNotice.Kind.RECONNECTING, connecting.kind)
+        assertEquals("Reconnecting to Studio…", connecting.title)
+        assertNull(connecting.detail)
+        assertFalse(connecting.visible(afterGrace = false))
+        assertTrue(connecting.visible(afterGrace = true))
+        assertEquals(connecting, ChatLinkNotice.of(MachineLinkState.OFFLINE, "Studio"))
     }
 
     @Test
-    fun `offline names the computer and keeps its reason`() {
-        val notice = ChatLinkNotice.of(MachineLinkState.OFFLINE, "Studio", "Connection refused", patient = false)
-        assertEquals("Can't reach Studio", notice?.title)
-        assertEquals("Connection refused", notice?.detail)
-        val plain = ChatLinkNotice.of(MachineLinkState.OFFLINE, "Studio", " ", patient = false)
-        assertEquals("Chat messages can wait on this phone. Retrying…", plain?.detail)
-    }
-
-    @Test
-    fun `an unpaired computer says so`() {
-        assertEquals(ChatLinkNotice.Kind.UNPAIRED, ChatLinkNotice.of(MachineLinkState.REVOKED, "Studio", null, patient = false)?.kind)
+    fun `an unpaired computer is immediate and cannot retry`() {
+        val revoked = requireNotNull(ChatLinkNotice.of(MachineLinkState.REVOKED, "Studio"))
+        assertEquals(ChatLinkNotice.Kind.UNPAIRED, revoked.kind)
+        assertTrue(revoked.visible(afterGrace = false))
     }
 }

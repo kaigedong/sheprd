@@ -57,6 +57,8 @@ fn chat_section_rows(count: usize) -> f32 {
 
 /// What a section's header says.
 struct Heading {
+    /// An independent action beside the count, available even when folded.
+    action: Option<Stateful<Div>>,
     /// Accent color for the header's count/status badge.
     badge_color: Rgba,
     /// Optional content always shown beneath the header, even when folded (e.g.
@@ -212,6 +214,7 @@ impl SheprdWindow {
             cx.notify();
         };
         let view = cx.entity().downgrade();
+        let has_action = heading.action.is_some();
         let header = div()
             .id(("chat-rail-section", section.index()))
             .debug_selector(move || format!("chat-rail-section-{}", section.index()));
@@ -230,15 +233,16 @@ impl SheprdWindow {
             .child(chevron(open, theme))
             .child(
                 div()
-                    .flex_none()
+                    .when(has_action, |title| title.flex_1().min_w_0().truncate())
+                    .when(!has_action, |title| title.flex_none())
                     .font_weight(FontWeight::BOLD)
                     .text_color(rgb(theme.muted))
                     .child(heading.title),
             )
             .child(
                 div()
-                    .flex_1()
-                    .min_w_0()
+                    .when(has_action, |end| end.flex_none())
+                    .when(!has_action, |end| end.flex_1().min_w_0())
                     .flex()
                     .items_center()
                     .justify_end()
@@ -249,6 +253,7 @@ impl SheprdWindow {
                             .step
                             .map(|step| div().min_w_0().truncate().child(step)),
                     )
+                    .children(heading.action)
                     .child(chat_rail_badge(
                         heading.summary,
                         heading.badge_color,
@@ -554,6 +559,7 @@ impl SheprdWindow {
                     section,
                     Heading {
                         badge_color,
+                        action: None,
                         below_header: None,
                         full,
                         step: None,
@@ -785,6 +791,7 @@ impl SheprdWindow {
             RailSection::Plan,
             Heading {
                 badge_color,
+                action: None,
                 below_header: Some(progress),
                 full: chat_section_rows(plan.len()) * LINE,
                 step,
@@ -853,6 +860,7 @@ impl SheprdWindow {
             RailSection::Changed,
             Heading {
                 badge_color: rgb(theme.muted),
+                action: None,
                 below_header: None,
                 full: chat_section_rows(changed.len()) * LINE,
                 step: None,

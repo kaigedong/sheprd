@@ -11,6 +11,7 @@ import UIKit
 @Observable
 final class ChatChromeState {
     private(set) var away = false
+    private(set) var findingMessage = false
     private(set) var promptAbove = false
     private(set) var topBarsHidden = false
     /// The latest prompt as pinned: a brief's goal alone.
@@ -27,13 +28,27 @@ final class ChatChromeState {
     }
 
     /// Navigation can precede the first snapshot on a cold subscription.
-    func reveal(_ id: EntryId, expand: () -> Void) async {
-        for _ in 0..<50 {
-            guard !Task.isCancelled else { return }
-            expand()
-            if controller?.scrollToResponse(id) == true { return }
+    func reveal(_ target: ChatJumps.Target, in store: ChatStore, shownTurns: Binding<Int>) async -> Bool {
+        var previous: [Entry]?
+        var previousID: EntryId?
+        defer { findingMessage = false }
+        for attempt in 0..<50 {
+            guard !Task.isCancelled else { return false }
+            if attempt == 2 { findingMessage = true }
+            if let transcript = store.transcript {
+                let id = target.resolve(in: transcript)
+                if controller?.scrollToResponse(id) == true { return true }
+                if previousID != id || previous != transcript.entries {
+                    previous = transcript.entries
+                    previousID = id
+                    shownTurns.wrappedValue = TurnFilterState.expandedShownTurns(
+                        current: shownTurns.wrappedValue, allTurns: ChatTurns.split(transcript.entries), jumpingTo: id
+                    )
+                }
+            }
             try? await Task.sleep(for: .milliseconds(100))
         }
+        return false
     }
 
     func showTopBars() {

@@ -81,9 +81,9 @@ pub struct Target {
     /// Whether comments and merges may be sent: only an open pull request's
     /// target allows them. A closed one's is for reading its conversation.
     writable: bool,
-    /// Whether it is a layer of a GitHub stack, which only the asynchronous
-    /// merge API merges.
-    stacked: bool,
+    /// Open layers below the confirmed target, bottom first. Even the
+    /// bottom layer (Some(empty)) must use the asynchronous stack API.
+    stack_below: Option<Vec<u64>>,
 }
 
 impl Target {
@@ -151,7 +151,13 @@ impl Target {
             id: pr.id.clone(),
             head: pr.head_ref_oid.clone(),
             writable,
-            stacked: pr.stack().is_some(),
+            stack_below: pr.stack().map(|(stack, position)| {
+                stack
+                    .landing(position)
+                    .filter(|layer| layer.position < position && layer.state == State::Open)
+                    .map(|layer| layer.number)
+                    .collect()
+            }),
         })
     }
 }
@@ -182,6 +188,9 @@ impl Action {
 /// What an action achieved. `url` is offered as a link, never opened here.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Outcome {
+    /// Canonical URLs of completed merges, bottom first. Empty for a
+    /// pending landing or an accepted queue request.
+    pub merged_urls: Vec<String>,
     pub message: String,
     pub url: Option<String>,
 }
@@ -592,7 +601,7 @@ pub(super) fn perform(
         }
         // GitHub merges a layer with the open ones below it, and only
         // through the asynchronous API.
-        Action::Merge(method) if target.stacked => {
+        Action::Merge(method) if target.stack_below.is_some() => {
             landing::land(target, Landing::Stack(method), land)
         }
         Action::Merge(method) => {
@@ -611,6 +620,7 @@ pub(super) fn perform(
                 serde_json::json!({"id": target.id}),
             )?;
             Ok(Outcome {
+                merged_urls: Vec::new(),
                 message: format!("Removed #{} from the merge queue", target.number),
                 url: Some(target.url.clone()),
             })
@@ -631,6 +641,7 @@ pub(super) fn commented(response: &Value, target: &Target) -> Outcome {
         })
         .map(str::to_owned);
     Outcome {
+        merged_urls: Vec::new(),
         message: format!("Commented on pull request #{}", target.number),
         url,
     }
@@ -641,8 +652,14 @@ pub(super) fn merged(response: &Value, target: &Target) -> crate::Result<Outcome
     if pr["url"].as_str() != Some(target.url.as_str()) {
         return Err(pull_request::Error::Identity.into());
     }
+    let confirmed = pr["state"] == "MERGED";
     Ok(Outcome {
-        message: if pr["state"] == "MERGED" {
+        merged_urls: if confirmed {
+            vec![target.url.clone()]
+        } else {
+            Vec::new()
+        },
+        message: if confirmed {
             format!("Merged pull request #{}", target.number)
         } else {
             // Accepted without error but not merged yet, as a merge queue does.

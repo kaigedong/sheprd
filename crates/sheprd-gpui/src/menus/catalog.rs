@@ -112,7 +112,7 @@ pub(super) fn desktop() -> Vec<Menu> {
             &[ToggleAnnotate, InstallBrowserSkill],
             &[NotificationHistory, ClearAllNotifications],
             &[RemotePair, ToggleAllHosts, TogglePauseRemoteHosts],
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "macos", target_os = "linux"))]
             &[OpenMachine, NewMachine],
             &[Sessions, ResumePalette, ReloadConfig],
         ],
@@ -122,14 +122,12 @@ pub(super) fn desktop() -> Vec<Menu> {
 
 pub(super) fn terminal(mut menu: Menu) -> Menu {
     use Command::*;
-    if IN_WINDOW {
-        let providers = [NewCoreTerminal, NewTmuxTerminal, MirrorCorePane]
-            .into_iter()
-            .filter_map(item)
-            .chain([MenuItem::separator()]);
-        menu.items.splice(..0, providers);
-        menu.items.extend(item(Detach));
-    }
+    let providers = [NewCoreTerminal, NewTmuxTerminal, MirrorCorePane]
+        .into_iter()
+        .filter_map(item)
+        .chain([MenuItem::separator()]);
+    menu.items.splice(..0, providers);
+    menu.items.extend(item(Detach));
     menu.items.push(MenuItem::action(
         fl!("menus-reconnect"),
         RunCommand { command: Reconnect },
@@ -139,13 +137,11 @@ pub(super) fn terminal(mut menu: Menu) -> Menu {
 
 pub(super) fn view(mut menu: Menu) -> Menu {
     use Command::*;
-    if IN_WINDOW {
-        menu.items.push(MenuItem::separator());
-        menu.items.extend(
-            [Themes, ToggleModPanel, FocusNextRegion, FocusPreviousRegion]
-                .into_iter()
-                .filter_map(item),
-        );
-    }
+    menu.items.push(MenuItem::separator());
+    menu.items.extend(
+        [Themes, ToggleModPanel, FocusNextRegion, FocusPreviousRegion]
+            .into_iter()
+            .filter_map(item),
+    );
     menu
 }

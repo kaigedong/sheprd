@@ -16,6 +16,9 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import org.sheprd.model.AppAppearance
 import org.sheprd.model.ChatLink
 import org.sheprd.model.PaneKey
@@ -90,6 +93,24 @@ class MainActivity : FragmentActivity() {
                 }
             }
         }
+    }
+
+    private var recapUpdates: Job? = null
+
+    override fun onStart() {
+        super.onStart()
+        val app = SheprdApp.from(this)
+        app.morning.resume()
+        recapUpdates = lifecycleScope.launch {
+            app.morning.collect(app.fleet.state)
+        }
+    }
+
+    override fun onStop() {
+        val app = SheprdApp.from(this)
+        recapUpdates?.cancel()
+        if (!isChangingConfigurations) app.morning.leave(app.fleet.state.value)
+        super.onStop()
     }
 
     override fun onResume() {

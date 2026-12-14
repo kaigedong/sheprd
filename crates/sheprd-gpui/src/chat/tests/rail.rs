@@ -626,6 +626,7 @@ fn rail_shows_scheduled_and_tab_attached_automations_and_toggles_visibility(
         unreachable!("snapshot returns a Snapshot");
     };
     transcript.session = Some(SessionInfo {
+        restored_entries: Default::default(),
         can_steer: false,
         continued: None,
         cwd: Some("/work/sheprd".into()),

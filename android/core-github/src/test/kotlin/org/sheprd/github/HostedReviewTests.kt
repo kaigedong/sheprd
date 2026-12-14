@@ -85,6 +85,28 @@ class HostedReviewTests {
         assertEquals(3, calls)
     }
 
+    @Test fun confirmedMergeOverlaysStaleListsAndWorkspaceBadges() {
+        val merges = ConfirmedMerges().recording(target)
+        val other = target.copy(repo = "other")
+        val stale = PullRequestLists(listOf(target, other), listOf(target.copy(owner = "Lumen")))
+        val updated = merges.apply(stale)
+        assertEquals("MERGED", updated.mine.first().state)
+        assertEquals(Home.PullRequest.Tone.MERGED, updated.reviewRequested.single().tone)
+        assertEquals(other, updated.mine.last())
+        assertEquals(updated, merges.apply(stale))
+        assertFalse(target.copy(number = 85) in merges)
+        val ws = Home.Workspace("w", "Timer", cwd = "/w",
+            pullRequest = Home.PullRequest(84, target.url, Home.PullRequest.Tone.READY))
+        val home = Home(computer = "Mac", fingerprint = "", connected = true, waiting = 0, workspaces = listOf(ws))
+        assertEquals(Home.PullRequest.Tone.MERGED, merges.apply(home).workspaces.single().pullRequest?.tone)
+        val review = snapshot()
+        assertEquals(MergeMethod.MERGE, review.lastMethod("MERGE"))
+        assertNull(review.lastMethod("REBASE"))
+        assertNull(review.lastMethod(null))
+        assertTrue(review.methodKey.contains(review.viewer))
+        assertTrue(review.methodKey.endsWith("github.com/lumen/hourglass"))
+    }
+
     @Test fun workspaceAndLineAnchors() {
         val ws = Home.Workspace("w", "Timer", cwd = "/w",
             pullRequest = Home.PullRequest(84, target.url, Home.PullRequest.Tone.READY))

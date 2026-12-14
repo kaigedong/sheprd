@@ -184,6 +184,19 @@ impl SettingsWindow {
                 ),
             );
         }
+        // The notice shows whole: every host name it lists is sanitized
+        // and bounded where it enters (`plain::homed_notice`), so no list
+        // length loses a name or the words that end it.
+        if let Some(notice) = Fleet::notice(cx) {
+            page = page.child(
+                ui::card(theme).mt(px(8.)).child(
+                    ui::row(theme, "fleet-notice", fl!("settings-fleet-homed-notice"))
+                        .description(notice)
+                        .dot(theme.ink(theme.palette[3]))
+                        .last(),
+                ),
+            );
+        }
         let Some(view) = Fleet::view(cx).cloned() else {
             if let Some(row) = self.fleet_needs_remote(cx) {
                 return page

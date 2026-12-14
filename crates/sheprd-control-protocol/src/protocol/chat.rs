@@ -42,6 +42,11 @@ pub enum ChatOp {
     },
     /// The person's text shortcuts, which every chat's composer offers.
     Shortcuts,
+    /// Slash commands advertised by the active agent in this pane.
+    Commands {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pane: Option<String>,
+    },
     /// Recent suggested prompts from the pane's loaded chat transcript.
     Suggestions {
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -257,6 +262,11 @@ pub enum Reply {
         agent: String,
         pane_id: String,
     },
+    Commands {
+        pane_id: String,
+        commands: Vec<sheprd_remote_control::control::SlashCommand>,
+        complete: bool,
+    },
     Suggestions {
         pane_id: String,
         suggestions: Vec<SuggestionInfo>,
@@ -394,16 +404,23 @@ pub struct ShortcutInfo {
 pub fn bounded_shortcuts(
     shortcuts: impl IntoIterator<Item = ShortcutInfo>,
 ) -> (Vec<ShortcutInfo>, bool) {
+    bounded_choices(shortcuts)
+}
+
+pub fn bounded_choices<T: Serialize>(choices: impl IntoIterator<Item = T>) -> (Vec<T>, bool) {
     let mut listed = Vec::new();
     let mut bytes = 0;
-    for shortcut in shortcuts {
+    for choice in choices {
         // One more for the comma between entries; one that cannot be
         // encoded is counted as too large to list.
-        bytes += serde_json::to_string(&shortcut).map_or(usize::MAX, |encoded| encoded.len() + 1);
+        bytes = usize::saturating_add(
+            bytes,
+            serde_json::to_string(&choice).map_or(usize::MAX, |encoded| encoded.len() + 1),
+        );
         if bytes > MAX_SHORTCUT_BYTES {
             return (listed, false);
         }
-        listed.push(shortcut);
+        listed.push(choice);
     }
     (listed, true)
 }

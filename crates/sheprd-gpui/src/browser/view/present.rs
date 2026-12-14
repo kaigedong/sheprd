@@ -14,6 +14,7 @@ use gpui::*;
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) enum Overlay {
     Toasts,
+    Suggestions,
     FileTransfer,
     Notice(crate::window::NoticeCard),
 }
@@ -96,7 +97,7 @@ impl SheprdWindow {
             return Vec::new();
         }
         let mut live = self.live_pages(cx);
-        live.extend(self.shown_chat_pages());
+        live.extend(self.shown_chat_pages(cx));
         #[cfg(target_os = "macos")]
         live.retain(|id| !self.machine_is_dark(*id, cx));
         live
@@ -127,11 +128,27 @@ impl SheprdWindow {
         };
         // Toasts, notice cards, and the file-transfer card show over the
         // groups, and would be hidden, and unclickable, under a page they reach.
+        // Child windows intercept clicks even before a new list has been
+        // measured. Hide them for that frame, then use the list's bounds.
+        let measuring_list = self.suggestions.popover
+            && !self
+                .browser
+                .overlays
+                .borrow()
+                .drawn
+                .iter()
+                .any(|(kind, _)| *kind == Overlay::Suggestions);
         let overlays = self.present_overlays();
+        if measuring_list {
+            return (Vec::new(), false);
+        }
         let drawn = self.browser.pages.drawn();
         let drawn = drawn.borrow();
         let shown = live
             .into_iter()
+            // Leave the chat's layout record intact so its settle probe
+            // does not request frames continuously while a menu is open.
+            .filter(|id| !self.chat_menu_covers_page(*id))
             .filter(|id| !covered(cover, &overlays, drawn.get(id).copied()))
             .collect();
         (shown, cover == Some(Cover::Unknown))

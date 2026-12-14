@@ -223,7 +223,7 @@ Every part of the note is a template you can replace. Copy the built-in file fro
 | `terminal.md` | In the chat view of the agent's terminal pane |
 | `remote.md` | Anywhere else that cannot open the agent's files, such as the desktop app over SSH |
 | `phone.md` | In the iPhone and iPad app or the phone web app |
-| `space-name.md` | Background naming of a space (automatic after an agent turn when **Settings > Chat > Automatically rename spaces** / `[chat] auto_rename_spaces` is on, waiting up to 3 round trips if the agent replies `NONE`, or manual **Name with Claude** (or Codex) in Rename workspace); accepts `{{ context }}` (built-in copy in `crates/sheprd-chat-protocol/prompts/space-name.md`) |
+| `space-name.md` | Background naming of a space (automatic after an agent turn when **Settings > Chat > Automatically rename spaces** / `[chat] auto_rename_spaces` is on, waiting up to 3 round trips if the agent replies `NONE`, or manual **Name with Claude**, **Name with Codex**, or **Name with Copilot** in Rename workspace); accepts `{{ context }}` (built-in copy in `crates/sheprd-chat-protocol/prompts/space-name.md`) |
 
 `{{ name }}` is replaced by a value:
 

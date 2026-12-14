@@ -221,6 +221,20 @@ fn chat_voice_toggles_unless_told() {
 }
 
 #[test]
+fn palette_commands_target_the_callers_chat_or_a_pane() {
+    assert_eq!(
+        command(&["chat", "commands"]),
+        ControlCommand::Chat(ChatCommand::Commands { pane: None })
+    );
+    assert_eq!(
+        command(&["chat", "commands", "--pane", "core:t7"]),
+        ControlCommand::Chat(ChatCommand::Commands {
+            pane: Some("core:t7".into())
+        })
+    );
+}
+
+#[test]
 fn suggestions_list_one_chats_prompts() {
     let invocation = parse(&[
         "chat",

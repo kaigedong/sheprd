@@ -3,31 +3,32 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Sheprd — Your agents, wherever your machines are</title>
-<meta name="description" content="Sheprd is an open-source desktop app for running a team of coding agents across your laptop, SSH machines, containers and cloud sandboxes.">
-<meta property="og:title" content="Sheprd — Your agents, wherever your machines are">
-<meta property="og:description" content="Every agent, worktree, machine and pull request in one native window. Open source, for macOS, Linux and Windows.">
+<title>Sheprd — Your coding agents, wherever you are.</title>
+<meta name="description" content="Run Claude Code, Codex and more side by side. Review changes and reply in native apps for macOS, Windows, Linux, iPhone, iPad and Android.">
+<meta property="og:title" content="Sheprd — Your coding agents, wherever you are.">
+<meta property="og:description" content="Run coding agents side by side, review changes and reply from your phone. Native, open-source apps for macOS, Windows, Linux, iPhone, iPad and Android.">
 <!-- After changing the social image, raise ?v= here and on twitter:image so
      crawlers fetch it again instead of using their cached copy. -->
-<meta property="og:image" content="https://sheprd.org/assets/sheprd-social-preview.png?v=2">
+<meta property="og:image" content="https://sheprd.org/assets/sheprd-social-preview.png?v=3">
 <meta property="og:image:type" content="image/png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="Sheprd: cream paw on an orange circle beside the name and the line Your agents. One place.">
+<meta property="og:image:alt" content="Start on one device. Pick up on another. Sheprd shows a desktop code review and a mobile agent list. Native on macOS, Windows, Linux, iOS and Android.">
 <meta property="og:site_name" content="Sheprd">
 <meta property="og:url" content="https://sheprd.org/">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="Sheprd — Your agents, wherever your machines are">
-<meta name="twitter:description" content="Every agent, worktree, machine and pull request in one native window. Open source, for macOS, Linux and Windows.">
-<meta name="twitter:image" content="https://sheprd.org/assets/sheprd-social-preview.png?v=2">
-<meta name="twitter:image:alt" content="Sheprd: cream paw on an orange circle beside the name and the line Your agents. One place.">
+<meta name="twitter:title" content="Sheprd — Your coding agents, wherever you are.">
+<meta name="twitter:description" content="Run coding agents side by side, review changes and reply from your phone. Native, open-source apps for macOS, Windows, Linux, iPhone, iPad and Android.">
+<meta name="twitter:image" content="https://sheprd.org/assets/sheprd-social-preview.png?v=3">
+<meta name="twitter:image:alt" content="Start on one device. Pick up on another. Sheprd shows a desktop code review and a mobile agent list. Native on macOS, Windows, Linux, iOS and Android.">
 <meta property="og:type" content="website">
 <link rel="canonical" href="https://sheprd.org/">
 <link rel="icon" href="assets/paw.svg">
 <link rel="stylesheet" href="assets/base.css">
-<link rel="stylesheet" href="assets/site.css">
-<script src="assets/features.js" defer></script>
-<script src="assets/site.js" defer></script>
+<link rel="stylesheet" href="assets/site.css?v=2">
+<link rel="stylesheet" href="assets/tour.css">
+<script src="assets/features.js?v=2" defer></script>
+<script src="assets/site.js?v=3" defer></script>
 </head>
 <body>
 <a class="skip-link" href="#main">Skip to content</a>
@@ -51,39 +52,217 @@
 <main id="main">
   <section class="hero wrap" aria-labelledby="hero-h">
     <div class="hero-copy">
-      <p class="kicker">Open source Rust · macOS, Linux, Windows</p>
-      <h1 id="hero-h">Your agents, wherever your machines&nbsp;are.</h1>
-      <p class="dek">Sheprd is a native desktop app, built in Rust, for running a team of coding agents. Start them on your laptop, a build box over SSH, a container or a cloud sandbox, keep them all in one window, then review, checkpoint and ship what they produce.</p>
+      <p class="kicker">Open source · Desktop &amp; mobile</p>
+      <h1 id="hero-h">Your coding agents, wherever you&nbsp;are.</h1>
+      <p class="dek">Run Claude Code, Codex and more side by side, locally or remotely. Review changes and reply in <strong>native apps</strong> for macOS, Windows, Linux, iPhone, iPad and Android.</p>
       <div class="hero-install" id="hero-install">
         <div class="ins-os" role="group" aria-label="Your system">
-          <a href="/ios/" aria-label="iOS on the App Store">iOS</a>
-          <a href="/android/" aria-label="Android on Google Play beta">Android</a>
+          <a href="/testflight/" aria-label="iOS on TestFlight">iOS</a>
+          <a href="/android/" aria-label="Android on Google Play closed beta">Android</a>
         </div>
         <p class="ins-fallback"><a class="btn" href="#get">Get Sheprd</a></p>
+        <p class="ins-req ins-ios">For iPhone and iPad. The <a href="/ios/">App Store</a> version gets updates later.</p>
       </div>
-      <p class="hero-more"><a href="/testflight/">iPhone and iPad beta</a> · <a href="/android/">Android beta</a> · <a href="#get">Nix and other ways to install</a> · <a href="#ch2">Walk the loop</a></p>
+      <p class="hero-more">
+        <a href="#get">More install options</a>
+        &nbsp;·&nbsp;
+        <a href="#ch2">From issue to PR ↓</a>
+      </p>
     </div>
     <figure class="hero-shot">
-      <!-- Links like this one open the full-size image; site.js shows it in place. -->
-      <a class="zoom" href="assets/shots/chat-context-large.webp" aria-label="Enlarge the main screenshot"><img src="assets/shots/chat-context.webp" width="1800" height="1090" alt="The Sheprd window: a sidebar of three machines and their agents, a chat where Claude adds rate limiting to a login endpoint, and a Context pane with its pull request, tests at 7 of 9, a four-step plan, a running sub-agent and a shell."></a>
-      <div class="float float-a" aria-hidden="true"><span class="fdot fdot-done"></span> docs-site · done</div>
-      <div class="float float-b" aria-hidden="true"><span class="fdot fdot-blocked"></span> codex needs you</div>
+      <div class="spread">
+        <a class="zoom" href="assets/shots/chat-context-large.webp" aria-label="Enlarge desktop screenshot"><img src="assets/shots/chat-context.webp" width="1800" height="1090" alt="Claude working on the login endpoint in Sheprd, with agents across three machines and test progress."></a>
+        <a class="zoom pocket" href="assets/shots/iphone-home.webp">
+          <img src="assets/shots/iphone-home.webp" width="720" height="1565" alt="Sheprd on iPhone showing an agent waiting for permission to push.">
+        </a>
+        <div class="float float-a" aria-hidden="true">
+          <span class="fdot fdot-blocked"></span>
+          Needs you · 1
+        </div>
+      </div>
+      <figcaption>
+        <div class="views" role="group" aria-label="Explore Sheprd">
+          <button aria-pressed="true">Overview</button>
+          <button aria-pressed="false">Worktrees</button>
+          <button aria-pressed="false">Review</button>
+          <button aria-pressed="false">Mobile</button>
+        </div>
+        <p class="caption" aria-live="polite">See who needs you across all your computers.</p>
+      </figcaption>
     </figure>
   </section>
 
-  <section class="prologue measure" aria-labelledby="prologue-h">
-    <h2 id="prologue-h" class="sr-only">Prologue</h2>
-    <p class="dropcap">Somewhere between the second and the fifth agent, the terminal stops being enough. One agent is waiting on a question, another finished an hour ago, a third is quietly burning through your weekly plan, and the branch you need to review is in a worktree whose name you no longer remember.</p>
-    <p>Sheprd is written for that moment. It does not replace your agents or your editor. It gives them a place to live: native terminals for every agent CLI you already use, a sidebar that knows which worktree each one is in, and the tools to turn their work into pull requests you trust.</p>
-    <aside class="marginal"><p><b>What Sheprd is not.</b> It is not a terminal server. Your terminals run in Herdr's servers, <code>herdr server</code> or herdr-core, which keep every process alive when the window closes. A pinned herdr-core ships with the app.</p></aside>
+  <nav class="contents wrap" aria-label="Chapters">
+    <a href="#tour">What’s new ↓</a>
+    <a href="#ch1"><b>I</b> Agents</a>
+    <a href="#ch2"><b>II</b> Workflow</a>
+    <a href="#ch3"><b>III</b> Machines</a>
+    <a href="#ch4"><b>IV</b> Mobile</a>
+    <a href="#tools">Tools &amp; usage</a>
+    <a href="#ch5"><b>V</b> Platforms</a>
+    <a href="#features">Feature index ↓</a>
+  </nav>
+
+  <section id="tour" class="chapter wrap" aria-labelledby="tourtitle">
+    <p class="chapter-num">What’s new in Sheprd</p>
+    <h2 id="tourtitle">From the first prompt to a shared session</h2>
+    <p class="chapter-dek">Choose a task, then open a screenshot for a closer look. Some features require a recent build.</p>
+    <div class="switches" role="tablist" aria-label="Feature tour">
+      <button id="topic-brief" role="tab" aria-selected="true" aria-controls="story-brief" data-fragment="tour-brief">Brief</button>
+      <button id="topic-conversation" role="tab" aria-selected="false" tabindex="-1" aria-controls="story-conversation" data-fragment="tour-conversation">Conversation</button>
+      <button id="topic-devices" role="tab" aria-selected="false" tabindex="-1" aria-controls="story-devices" data-fragment="tour-devices">Devices</button>
+      <button id="topic-sharing" role="tab" aria-selected="false" tabindex="-1" aria-controls="story-sharing" data-fragment="tour-sharing">Sharing</button>
+      <button id="topic-mobile" role="tab" aria-selected="false" tabindex="-1" aria-controls="story-mobile" data-fragment="tour-mobile">Mobile</button>
+      <button id="topic-history" role="tab" aria-selected="false" tabindex="-1" aria-controls="story-history" data-fragment="tour-history">History</button>
+    </div>
+    <div role="tabpanel" id="story-brief" aria-labelledby="topic-brief" class="story">
+      <div>
+        <p class="folio">01 / 06 &nbsp; · &nbsp; Brief</p>
+        <h3>Give the agent a proper brief.</h3>
+        <p>Expand the composer to write a specification with headings, code and a checklist. Preview the Markdown before you send it.</p>
+        <p>Prefer to talk? Voice mode transcribes your prompt and reads the reply aloud through providers you choose.</p>
+        <button class="jump" data-area="chat">Explore related features →</button>
+      </div>
+      <figure>
+        <div class="plates">
+          <a class="zoom" href="assets/shots/brief-write.webp">
+            <img src="assets/shots/brief-write.webp" width="1600" height="1075" alt="Write a brief in Sheprd" loading="lazy">
+          </a>
+          <a class="zoom" href="assets/shots/brief-preview.webp" hidden>
+            <img src="assets/shots/brief-preview.webp" width="1600" height="1075" alt="Preview Markdown in Sheprd" loading="lazy">
+          </a>
+        </div>
+        <figcaption>
+          <button aria-pressed="true">Write a brief</button>
+          <button aria-pressed="false">Preview Markdown</button>
+        </figcaption>
+      </figure>
+    </div>
+    <div role="tabpanel" id="story-conversation" aria-labelledby="topic-conversation" class="story" hidden>
+      <div>
+        <p class="folio">02 / 06 &nbsp; · &nbsp; Conversation</p>
+        <h3>Change course mid-task.</h3>
+        <p>Queue a follow-up while the agent works. If it matters now, steer the current turn. You can also choose a different agent for the next prompt.</p>
+        <p>Ask for a diagram, a table or a choice you can tap. Use /suggestions to find an earlier next step.</p>
+        <button class="jump" data-area="chat">Explore related features →</button>
+      </div>
+      <figure>
+        <div class="plates">
+          <a class="zoom" href="assets/shots/queue-steering.webp">
+            <img src="assets/shots/queue-steering.webp" width="2560" height="1380" alt="Steer a turn in Sheprd" loading="lazy">
+          </a>
+          <a class="zoom" href="assets/shots/diagram.webp" hidden>
+            <img src="assets/shots/diagram.webp" width="2232" height="1602" alt="Inspect a diagram in Sheprd" loading="lazy">
+          </a>
+        </div>
+        <figcaption>
+          <button aria-pressed="true">Steer a turn</button>
+          <button aria-pressed="false">Inspect a diagram</button>
+        </figcaption>
+      </figure>
+    </div>
+    <div role="tabpanel" id="story-devices" aria-labelledby="topic-devices" class="story" hidden>
+      <div>
+        <p class="folio">03 / 06 &nbsp; · &nbsp; Devices</p>
+        <h3>See what the agent sees.</h3>
+        <p>Watch a connected device in the conversation while the agent tests a change. Record the stream to show someone how to reproduce a bug.</p>
+        <p>For a web page, pin a note to an element and send it to the agent with the surrounding context.</p>
+        <button class="jump" data-area="hosts">Explore related features →</button>
+      </div>
+      <figure>
+        <div class="plates">
+          <a class="zoom" href="assets/shots/device-stream.webp">
+            <img src="assets/shots/device-stream.webp" width="954" height="612" alt="Watch a device in Sheprd" loading="lazy">
+          </a>
+          <a class="zoom" href="assets/shots/annotate-page.webp" hidden>
+            <img src="assets/shots/annotate-page.webp" width="2880" height="1800" alt="Annotate a page in Sheprd" loading="lazy">
+          </a>
+        </div>
+        <figcaption>
+          <button aria-pressed="true">Watch a device</button>
+          <button aria-pressed="false">Annotate a page</button>
+        </figcaption>
+      </figure>
+    </div>
+    <div role="tabpanel" id="story-sharing" aria-labelledby="topic-sharing" class="story" hidden>
+      <div>
+        <p class="folio">04 / 06 &nbsp; · &nbsp; Sharing</p>
+        <h3>Let someone follow along.</h3>
+        <p>Preview exactly what a guest will see. Send a read-only live link or a snapshot with an expiry. The snapshot stays fixed while you keep working.</p>
+        <p>A recipient can continue a compatible shared conversation in a new chat of their own.</p>
+        <button class="jump" data-area="sharing">Explore related features →</button>
+      </div>
+      <figure>
+        <div class="plates">
+          <a class="zoom" href="assets/shots/share-preview.webp">
+            <img src="assets/shots/share-preview.webp" width="2560" height="1440" alt="Choose what to share in Sheprd" loading="lazy">
+          </a>
+          <a class="zoom" href="assets/shots/share-reader.webp" hidden>
+            <img src="assets/shots/share-reader.webp" width="1120" height="720" alt="See the guest view in Sheprd" loading="lazy">
+          </a>
+        </div>
+        <figcaption>
+          <button aria-pressed="true">Choose what to share</button>
+          <button aria-pressed="false">See the guest view</button>
+        </figcaption>
+      </figure>
+    </div>
+    <div role="tabpanel" id="story-mobile" aria-labelledby="topic-mobile" class="story" hidden>
+      <div>
+        <p class="folio">05 / 06 &nbsp; · &nbsp; Mobile</p>
+        <h3>Start the fix on the spot.</h3>
+        <p>
+          Send a screenshot, a link or text to Sheprd from the share sheet. Pick a computer and a project, add a prompt and let the task start in the background.
+        </p>
+        <p>Choose Herdr, tmux or T3 Code where available. Your desktop keeps its own default.</p>
+        <button class="jump" data-area="phone">Explore related features →</button>
+      </div>
+      <figure>
+        <div class="plates">
+          <a class="zoom" href="assets/shots/ios-share.webp">
+            <img src="assets/shots/ios-share.webp" width="1206" height="2622" alt="iPhone share sheet in Sheprd" loading="lazy">
+          </a>
+          <a class="zoom" href="assets/shots/android-launcher.webp" hidden>
+            <img src="assets/shots/android-launcher.webp" width="461" height="826" alt="Android launcher in Sheprd" loading="lazy">
+          </a>
+        </div>
+        <figcaption>
+          <button aria-pressed="true">iPhone share sheet</button>
+          <button aria-pressed="false">Android launcher</button>
+        </figcaption>
+      </figure>
+    </div>
+    <div role="tabpanel" id="story-history" aria-labelledby="topic-history" class="story" hidden>
+      <div>
+        <p class="folio">06 / 06 &nbsp; · &nbsp; History</p>
+        <h3>Find the session behind a change.</h3>
+        <p>Search Traces by project, model, computer or branch. Open the session to see its prompts, replies and tool calls.</p>
+        <p>Looking for the result? Library gathers pictures, files, links and interactive pages across connected computers.</p>
+        <button class="jump" data-area="usage">Explore related features →</button>
+      </div>
+      <figure>
+        <div class="plates">
+          <a class="zoom" href="assets/shots/traces.webp">
+            <img src="assets/shots/traces.webp" width="1400" height="900" alt="Explore Traces in Sheprd" loading="lazy">
+          </a>
+          <a class="zoom" href="assets/shots/traces-detail.webp" hidden>
+            <img src="assets/shots/traces-detail.webp" width="1400" height="1000" alt="Read a session in Sheprd" loading="lazy">
+          </a>
+        </div>
+        <figcaption>
+          <button aria-pressed="true">Explore Traces</button>
+          <button aria-pressed="false">Read a session</button>
+        </figcaption>
+      </figure>
+    </div>
   </section>
 
   <section class="chapter wrap" id="ch1" aria-labelledby="ch1-h">
     <div class="cols">
       <div>
         <p class="chapter-num">Chapter I</p>
-        <h2 id="ch1-h">Everyone on one board</h2>
-        <p class="chapter-dek">Before you type anything, find out what needs you.</p>
+        <h2 id="ch1-h">Which agent needs you?</h2>
+        <p class="chapter-dek">One has a question. Another finished while you were away.</p>
         <p>The <b>Overview</b> gathers agents that are waiting on you, runs that failed and work that finished while you were away. Snooze what can wait, pin what cannot, and reopen a finished Claude, Codex or opencode session where it stopped.</p>
         <p>The status bar answers the next two questions: how much plan you have left, across more than 85 AI services, and which machine is free, with CPU, memory and disk read over SSH for remote hosts.</p>
       </div>
@@ -115,8 +294,8 @@
 
   <section class="chapter wrap" id="ch2" aria-labelledby="ch2-h">
     <p class="chapter-num">Chapter II</p>
-    <h2 id="ch2-h">From issue to merged pull request</h2>
-    <p class="chapter-dek">Six steps, with agents doing the typing. Click any step to see it.</p>
+    <h2 id="ch2-h">From issue to pull request</h2>
+    <p class="chapter-dek">Give each task its own checkout. Inspect the diff and send notes back before you push.</p>
     <div class="rail" role="tablist" aria-label="Issue to pull request">
         <button role="tab" id="t-issue" aria-controls="p-issue" aria-selected="true"><span class="n">1</span><span class="l">Issue</span></button>
         <button role="tab" id="t-tree" aria-controls="p-tree" aria-selected="false" tabindex="-1"><span class="n">2</span><span class="l">Worktree</span></button>
@@ -167,6 +346,7 @@
           <div class="panel-text">
             <p class="step-kicker">Let it work</p>
             <h3>Your agent, in a native chat or its own terminal.</h3>
+            <p>Your terminals keep running when you close Sheprd. Each pane reconnects to its original session, even if you <a href="/docs/terminals/">change the backend</a> for new terminals.</p>
             <p>Run Claude Code, Codex, Gemini, OpenCode, Copilot and the rest as they run in your terminal, or talk to them over ACP in a native chat. Beside the chat, the <strong>Context</strong> pane keeps the plan, sub-agents, shells, pull requests and changed files in view. When an agent needs permission, the question waits above the reply box.</p>
             <ul class="agents" aria-label="Agents with brand icons">
               <li><img src="assets/agent-claude.svg" alt="" width="20" height="20">Claude Code</li>
@@ -175,7 +355,7 @@
               <li><img src="assets/agent-opencode.svg" alt="" width="20" height="20">OpenCode</li>
               <li><img src="assets/agent-copilot.svg" alt="" width="20" height="20">Copilot</li>
             </ul>
-            <p class="caveat">Native ACP chat view (Claude, Codex, Copilot, Gemini, OpenCode, Pi) is on by default, for local and SSH hosts.</p>
+            <p class="caveat">Choose an installed agent such as Claude Code, Codex, Gemini, Copilot, Pi, OpenCode, Antigravity, Kimi Code or Muse Code.</p>
           </div>
           <figure class="panel-fig">
             <a class="zoom" href="assets/shots/chat-approval-large.webp" aria-label="Enlarge the approval request screenshot"><img src="assets/shots/chat-approval.webp" width="1800" height="1090" loading="lazy" alt="A Codex chat about moving billing amounts to integer cents, waiting on a request to run a migration with Allow, Always allow and Reject buttons, beside a Context pane listing the changed migration file."></a>
@@ -192,7 +372,7 @@
               <li>"Viewed" marks, search, huge-diff handling</li>
               <li>Annotate terminal output the same way</li>
             </ul>
-            <p class="caveat">Review works on local checkouts. For an agent in a Herdr 2 terminal, the button copies the notes for you to paste.</p>
+            <p class="caveat">Review works on local checkouts. If no agent is available, use Copy to paste the notes into a chat.</p>
           </div>
           <figure class="panel-fig">
             <a class="zoom" href="assets/shots/review-large.webp" aria-label="Enlarge the review screenshot"><img src="assets/shots/review.webp" width="1800" height="1090" loading="lazy" alt="Review changes tab for feat/rate-limit: a file tree, a diff of three files in src/auth with word-level highlights, and two numbered notes in a side panel."></a>
@@ -249,8 +429,8 @@ sheprd checkpoint restore &lt;id&gt;   # opens the dialog; you confirm</code></p
     <div class="cols cols-center">
       <div>
         <p class="chapter-num">Chapter III</p>
-        <h2 id="ch3-h">Run them where the cores are</h2>
-        <p class="chapter-dek">Your laptop is just one machine.</p>
+        <h2 id="ch3-h">Put your other machines to work</h2>
+        <p class="chapter-dek">Start a job where there’s room, or move a worktree with Teleport.</p>
         <p>Saved SSH machines, WSL distributions, Docker or Podman containers, Coder workspaces and Azure sit in one sidebar beside your laptop, with their agents, load and ports. Daytona, Fly Sprites, Boat, Railway and self-hosted OpenSandbox are there too, and marked <span class="st st-experimental">Experimental</span>.</p>
         <p class="note">Cloud devices and containers need a macOS or Linux client today. WSL devices are Windows only.</p>
       </div>
@@ -313,7 +493,7 @@ sheprd checkpoint restore &lt;id&gt;   # opens the dialog; you confirm</code></p
       <div class="move-panels">
         <div role="tabpanel" id="panel-dispatch" aria-labelledby="tab-dispatch" class="move-panel">
           <div>
-            <p class="big">Sheprd ranks connected machines by spare cores and load, then creates the worktree on the best one, shipping a Git bundle when the host does not have the branch.</p>
+            <p class="big">Sheprd ranks connected machines by spare cores and load, then lets you choose the destination, shipping a Git bundle when the host does not have the branch.</p>
             <p class="meta"><span class="st st-shipped">Shipped</span> <span class="where">macOS and Linux clients</span></p>
           </div>
           <figure class="shot shot-narrow">
@@ -334,7 +514,7 @@ sheprd checkpoint restore &lt;id&gt;   # opens the dialog; you confirm</code></p
         </div>
         <div role="tabpanel" id="panel-teleport" aria-labelledby="tab-teleport" class="move-panel" hidden>
           <div>
-            <p class="big">Move a worktree to another machine with its commits, uncommitted changes, tabs, splits, running programs and agent sessions (Claude Code, Codex, opencode, pi, Copilot CLI, Letta), then teleport it back.</p>
+            <p class="big">Move a branch, local edits, tabs and splits to another machine. Programs restart there. Compatible agents resume their conversation once they’re idle or waiting. <a href="/docs/teleport/">Check session support</a>.</p>
             <p class="meta"><span class="st st-shipped">Shipped</span> <span class="where">macOS and Linux clients · local, SSH and cloud hosts</span></p>
           </div>
           <figure class="shot shot-small">
@@ -349,15 +529,47 @@ sheprd checkpoint restore &lt;id&gt;   # opens the dialog; you confirm</code></p
     <div class="cols cols-center">
       <div>
         <p class="chapter-num">Chapter IV</p>
-        <h2 id="ch4-h">Answer the agent from the sofa</h2>
-        <p class="chapter-dek">Your agents, in your pocket, with the labels left on.</p>
-        <p>Turn on remote control and your computer serves a small installable web app to your phone: chats, the questions agents are waiting on, and Web Push notifications. Approving one phone also enrols it on the SSH and cloud machines your computer uses.</p>
+        <h2 id="ch4-h">Keep working from your phone</h2>
+        <p class="chapter-dek">Use the native apps for iPhone, iPad and Android to start a task, answer a question or open a terminal on a paired computer.</p>
+        <p>
+          Spotted a bug on your phone? Share a screenshot to Sheprd, choose a project and ask your agent to fix it. The agent runs on the computer you picked.
+        </p>
         <ul class="pocket-list">
-          <li><span class="st st-optin">Opt-in</span><div><strong>Remote control web app</strong><span>Any modern phone browser, Android included. Off until you enable it.</span></div></li>
-          <li><span class="st st-optin">Opt-in</span><div><strong>Pairing approved on both screens</strong><span>QR plus a matching six-digit code, then Allow on the desktop. Its own certificate authority, over your LAN or Tailscale.</span></div></li>
-          <li><span class="st st-testflight">TestFlight beta</span><div><strong>Native iPhone and iPad app</strong><span>Merged home across computers, chat, dictation, a terminal with key rows, iPad split view. iOS 26. <a href="/testflight/">Join the beta</a>.</span></div></li>
-          <li><span class="st st-experimental">Experimental</span><div><strong>Live Activities, widgets, Apple Watch, nearby pairing</strong><span>Built into TestFlight builds; not yet verified on real devices.</span></div></li>
-          <li><span class="st st-shipped">Google Play beta</span><div><strong>Native Android app</strong><span>Merged home across computers, chat, diffs, native terminal with key rows, GitHub PRs, and push notifications. <a href="/android/">Join the Android beta</a>.</span></div></li>
+          <li>
+            <span class="st st-testflight">TestFlight</span>
+            <div>
+              <strong>iPhone and iPad</strong>
+              <span>
+                See chats across computers, dictate a reply or work in split view on iPad.
+                <a href="/testflight/">Join the TestFlight beta</a>.
+              </span>
+            </div>
+          </li>
+          <li>
+            <span class="st st-beta">Closed beta</span>
+            <div>
+              <strong>Android</strong>
+              <span>
+                Review diffs and pull requests on phones, tablets and foldables.
+                <a href="/android/">Join on Google Play</a>
+                .
+              </span>
+            </div>
+          </li>
+          <li>
+            <span class="st st-optin">Pair once</span>
+            <div>
+              <strong>Connect your computer</strong>
+              <span>Turn on Remote control in Settings, scan the QR code, compare the codes and approve the connection.</span>
+            </div>
+          </li>
+          <li>
+            <span class="st st-optin">Web</span>
+            <div>
+              <strong>Use a mobile browser</strong>
+              <span>Follow chats and answer questions in the web app served by your computer.</span>
+            </div>
+          </li>
         </ul>
       </div>
       <figure class="phone-fig">
@@ -381,7 +593,8 @@ sheprd checkpoint restore &lt;id&gt;   # opens the dialog; you confirm</code></p
         <figcaption>On iPad, the list and the chat side by side.</figcaption>
       </figure>
     </div>
-    <p class="cta"><a class="btn" href="/testflight/">Join the iPhone and iPad beta</a></p>
+    <p class="cta"><a class="btn" href="/testflight/">Join the TestFlight beta</a></p>
+    <p class="ins-req">The <a href="/ios/">App Store</a> version gets updates later.</p>
 
     <h3 class="sub-h" id="android">On Android</h3>
     <p class="devices-dek">A native app for Android 10 and later, on phones, foldables and tablets. It pairs with your computer the same way and shows the same agents. It is in closed beta on Google Play, so you join the testers group first; signed APKs are on GitHub Releases too.</p>
@@ -407,22 +620,119 @@ sheprd checkpoint restore &lt;id&gt;   # opens the dialog; you confirm</code></p
     <p class="note">Phone screenshots show the apps' built-in demo, with sample projects.</p>
   </section>
 
+  <section class="chapter wrap" id="tools" aria-labelledby="tools-h">
+    <p class="chapter-num">Tools &amp; usage</p>
+    <h2 id="tools-h">What happens between prompts?</h2>
+    <p class="chapter-dek">Give agents access to the right tools, set limits and see where the time went.</p>
+    <div class="cols cols-center">
+      <div class="notes">
+        <details open>
+          <summary>Connect a tool once</summary>
+          <p>
+            Add an MCP server in Settings and choose which folders can use it. Switch between Claude, Codex and other compatible agents. On mobile, pick a paired
+            computer to manage its servers.
+          </p>
+          <button class="jump" data-query="MCP">Explore MCP →</button>
+        </details>
+        <details>
+          <summary>Review every commit</summary>
+          <p>
+            Choose repositories, approve a review automation and set a daily token cap. A local agent can review each commit or pick up a pull request after a
+            failed check.
+          </p>
+          <button class="jump" data-area="extend">Explore automations and mods →</button>
+        </details>
+        <details>
+          <summary>Follow a pull request in chat</summary>
+          <p>
+            See the failed CI step alongside local test runs. On eligible pull requests, choose Merge when ready to have the agent address blockers before the
+            merge.
+          </p>
+          <button class="jump" data-area="git">Explore Git and review →</button>
+        </details>
+        <details>
+          <summary>Check the cost of a prompt</summary>
+          <p>
+            Compare token counts and estimated API cost across computers. With enough plan history, Sheprd can also estimate how much of your provider’s usage
+            window a prompt consumed.
+          </p>
+          <button class="jump" data-area="usage">Explore usage and Replay →</button>
+        </details>
+        <details>
+          <summary>Make the workspace your own</summary>
+          <p>
+            Use a Luau mod to add a panel, a command or a small app. A script can add buttons to the chat sidebar, and an agent can show a choice or a chart
+            inside a reply.
+          </p>
+          <button class="jump" data-query="sidebar">Explore sidebar tools →</button>
+        </details>
+      </div>
+      <figure class="sample">
+        <div class="print">
+          <div class="print-label">
+            <img src="assets/paw.svg" width="24" height="24" alt="">
+            Sheprd
+            <span>Sample week</span>
+          </div>
+          <h3>You and your agents</h3>
+          <div class="totals">
+            <span>
+              <i></i>
+              You
+              <b>12h</b>
+            </span>
+            <span>
+              <i></i>
+              Agents
+              <b>30h</b>
+            </span>
+          </div>
+          <svg viewBox="0 0 360 166" role="img" aria-label="Example cumulative hours. You worked 12 hours. Agents ran for an estimated 30 hours.">
+            <path d="M10 15H350M10 55H350M10 95H350M10 135H350" stroke="#d9cdbb" stroke-dasharray="3 4"/>
+            <g fill="none" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">
+              <path class="trace" pathLength="1" d="M10 135L58 121L107 108L155 76L204 65L253 35L301 25L350 15" stroke="#b04518"/>
+              <path class="trace" pathLength="1" d="M10 135L58 128L107 120L155 115L204 106L253 98L301 93L350 87" stroke="#322119"/>
+            </g>
+            <g font-family="system-ui" font-size="10" fill="#665342">
+              <text x="32" y="158">M</text>
+              <text x="80" y="158">T</text>
+              <text x="128" y="158">W</text>
+              <text x="177" y="158">T</text>
+              <text x="226" y="158">F</text>
+              <text x="275" y="158">S</text>
+              <text x="324" y="158">S</text>
+            </g>
+          </svg>
+          <div class="print-foot">
+            <span>2.5×</span>
+            estimated agent hours per active hour
+          </div>
+        </div>
+        <figcaption>
+          <button class="btn" id="play" type="button">▷ Play sample</button>
+          <span>Illustration · Sample data</span>
+        </figcaption>
+        <p>In Usage → You on mobile, export a square image or a six-second Replay. The ratio compares time spent. It can include overlapping agent sessions.</p>
+      </figure>
+    </div>
+  </section>
+
   <section class="chapter wrap" id="ch5" aria-labelledby="ch5-h">
     <p class="chapter-num">Chapter V</p>
-    <h2 id="ch5-h">What works where, honestly</h2>
-    <p class="chapter-dek">Most of Sheprd works on all three desktop systems. These are the differences today.</p>
+    <h2 id="ch5-h">What works on each desktop</h2>
+    <p class="chapter-dek">Sheprd runs natively on macOS, Linux and Windows. All three use Rust and GPUI. Here’s where their features differ.</p>
     <div class="table-wrap" tabindex="0" role="region" aria-label="Platform matrix, scrolls horizontally">
       <table class="matrix">
           <caption class="sr-only">Capabilities by desktop platform</caption>
           <thead><tr><th scope="col">Capability</th><th scope="col">macOS</th><th scope="col">Linux</th><th scope="col">Windows</th></tr></thead>
           <tbody>
             <tr><th scope="row">Terminals, agents, worktrees, review, checkpoints, orchestrator, usage, mods, automations, CLI</th><td data-os="macOS" class="y">Yes</td><td data-os="Linux" class="y">Yes</td><td data-os="Windows" class="y">Yes</td></tr>
-            <tr><th scope="row">Browser tabs, page annotations, VS Code and px0 tabs</th><td data-os="macOS" class="y">Yes</td><td data-os="Linux" class="n">System browser instead</td><td data-os="Windows" class="y">Yes</td></tr>
+            <tr><th scope="row">Browser tabs, page annotations, VS Code and px0 tabs</th><td data-os="macOS" class="y">Yes</td><td data-os="Linux" class="p">X11 and XWayland. System browser on native Wayland.</td><td data-os="Windows" class="y">Yes</td></tr>
             <tr><th scope="row">Teleport, Fan-out, Smart Dispatch to other hosts</th><td data-os="macOS" class="y">Yes</td><td data-os="Linux" class="y">Yes</td><td data-os="Windows" class="n">Not yet</td></tr>
             <tr><th scope="row">Cloud devices and containers</th><td data-os="macOS" class="y">Yes</td><td data-os="Linux" class="y">Yes</td><td data-os="Windows" class="n">Not yet</td></tr>
             <tr><th scope="row">SSH machines</th><td data-os="macOS" class="y">Yes</td><td data-os="Linux" class="y">Yes</td><td data-os="Windows" class="p">Yes, without connection sharing, uploads or port forwarding</td></tr>
             <tr><th scope="row">WSL distributions as devices</th><td data-os="macOS" class="na">—</td><td data-os="Linux" class="na">—</td><td data-os="Windows" class="y">Yes</td></tr>
-            <tr><th scope="row">Dock or taskbar badge</th><td data-os="macOS" class="y">Dock</td><td data-os="Linux" class="n">None</td><td data-os="Windows" class="y">Taskbar</td></tr>
+            <tr><th scope="row">Dock or taskbar badge</th><td data-os="macOS" class="y">Dock</td><td data-os="Linux" class="p">Compatible launchers</td><td data-os="Windows" class="y">Taskbar</td></tr>
             <tr><th scope="row">Launch at login</th><td data-os="macOS" class="n">Not yet</td><td data-os="Linux" class="n">Not yet</td><td data-os="Windows" class="y">Yes</td></tr>
             <tr><th scope="row">Remote control daemon for phones</th><td data-os="macOS" class="y">Yes</td><td data-os="Linux" class="y">Yes</td><td data-os="Windows" class="y">Yes</td></tr>
           </tbody>
@@ -432,17 +742,18 @@ sheprd checkpoint restore &lt;id&gt;   # opens the dialog; you confirm</code></p
 
   <section class="chapter wrap" id="features" aria-labelledby="features-h">
     <p class="chapter-num">Appendix</p>
-    <h2 id="features-h">Everything, with honest labels</h2>
-    <p class="chapter-dek">Every feature with its status today. Guides and reference are in <a href="/docs/">the docs</a>.</p>
+    <h2 id="features-h">Explore every feature</h2>
+    <p class="chapter-dek">Search by task, tool or platform. <strong>In source</strong> marks additions in the current code. Release availability varies by build. <a href="https://github.com/sheprd-labs/sheprd/releases">Release notes ↗</a></p>
     <div class="ft-controls">
-      <label class="ft-search"><span class="sr-only">Search features</span><input id="ft-q" type="search" placeholder="Search every feature: teleport, ssh, phone…" autocomplete="off"></label>
+      <button class="clear-filter" type="button">Reset filters</button>
+      <label class="ft-search"><span class="sr-only">Search features</span><input id="ft-q" type="search" placeholder="Search for MCP, Replay, T3 Code…" autocomplete="off"></label>
       <label class="ft-area"><span class="sr-only">Filter by area</span><select id="ft-area"><option value="all">All areas</option></select></label>
       <div class="ft-view" role="group" aria-label="Feature view">
         <button type="button" data-view="table" aria-pressed="true">Table</button>
         <button type="button" data-view="cards" aria-pressed="false">Directory</button>
       </div>
       <div class="ft-chips" id="ft-chips" role="group" aria-label="Filter by status"></div>
-      <p class="ft-count" id="ft-count" aria-live="polite"></p>
+      <p class="ft-count" id="ft-count" tabindex="-1" aria-live="polite"></p>
     </div>
     <div class="table-wrap" id="ft-table" tabindex="0" role="region" aria-label="Feature table, scrolls horizontally">
       <table class="ft">
@@ -452,6 +763,7 @@ sheprd checkpoint restore &lt;id&gt;   # opens the dialog; you confirm</code></p
       </table>
     </div>
     <div class="ft-cards" id="ft-cards" hidden></div>
+    <p class="note">As of <a href="https://github.com/sheprd-labs/sheprd/tree/90e9e14607f599630e8775542e31487ea7868453">December 12, 2026</a>, Sheprd spans 46 Rust crates, about 800,000 lines of production Rust and over 19,000 Rust tests.</p>
   </section>
 
   <section class="get" id="get" aria-labelledby="get-h">
@@ -463,14 +775,21 @@ sheprd checkpoint restore &lt;id&gt;   # opens the dialog; you confirm</code></p
       <button role="tab" id="t-linux" aria-controls="p-linux" aria-selected="false" tabindex="-1">Linux</button>
       <button role="tab" id="t-win" aria-controls="p-win" aria-selected="false" tabindex="-1">Windows</button>
       <button role="tab" id="t-nix" aria-controls="p-nix" aria-selected="false" tabindex="-1">Nix</button>
-      <button role="tab" id="t-phone" aria-controls="p-phone" aria-selected="false" tabindex="-1">Phone</button>
+      <button role="tab" id="t-phone" aria-controls="p-phone" aria-selected="false" tabindex="-1">Mobile</button>
     </div>
       <div class="get-panel" role="tabpanel" id="p-mac" aria-labelledby="t-mac"><pre><code>brew install sheprd-labs/tap/sheprd</code></pre><p>macOS 14.2 or newer, universal app. Current channel.</p></div>
     <div class="get-panel" role="tabpanel" id="p-linux" aria-labelledby="t-linux" hidden><pre><code>curl -fsSL https://sheprd.org/install.sh | sh</code></pre><p>x86_64 and ARM64; APT, DNF, zypper or pacman. Current channel.</p></div>
     <div class="get-panel" role="tabpanel" id="p-win" aria-labelledby="t-win" hidden><pre><code>irm https://sheprd.org/install.ps1 | iex</code></pre><p>x86_64 and ARM64, per-user, no admin rights. Current channel.</p></div>
     <div class="get-panel" role="tabpanel" id="p-nix" aria-labelledby="t-nix" hidden><pre><code>nix run github:sheprd-labs/sheprd</code></pre><p>Builds from source on x86_64 and ARM64 Linux. Current channel.</p></div>
-    <div class="get-panel" role="tabpanel" id="p-phone" aria-labelledby="t-phone" hidden><p class="big-p"><strong>Any phone:</strong> turn on remote control in Settings and scan the QR code (opt-in).<br><strong>iPhone &amp; iPad:</strong> native app in TestFlight beta, iOS 26.<br><strong>Android:</strong> native app in Google Play closed beta, Android 10+.</p><p><a class="btn btn-line" href="/testflight/">Join the TestFlight beta</a> <a class="btn btn-line" href="/android/">Join the Android beta</a></p></div>
-    
+    <div class="get-panel" role="tabpanel" id="p-phone" aria-labelledby="t-phone" hidden>
+      <p class="big-p">Turn on remote control in Settings on your computer and scan the QR code. Use a mobile browser or install the app on iPhone, iPad (iOS or iPadOS 26+) or Android 10+.</p>
+      <p>
+        <a class="btn btn-line" href="/testflight/">Join the iOS TestFlight beta</a>
+        <a class="btn btn-line" href="/android/">Join the Google Play closed beta</a>
+      </p>
+      <p>iPhone and iPad get new features first on TestFlight. The <a href="/ios/">App Store</a> version gets updates later.</p>
+    </div>
+
       <p class="sr-only" id="copy-status" aria-live="polite"></p>
       <p class="gh"><a class="btn btn-line" href="https://github.com/sheprd-labs/sheprd">github.com/sheprd-labs/sheprd</a></p>
     </div>
@@ -481,8 +800,7 @@ sheprd checkpoint restore &lt;id&gt;   # opens the dialog; you confirm</code></p
   <div class="colophon-inner">
     <img src="assets/paw.svg" alt="" width="44" height="44">
     <div>
-      <p>Sheprd is an independent, open-source (Apache-2.0) client for Herdr's terminal servers (herdr server and herdr-core). It is not made, endorsed or supported by the <a href="https://herdr.dev">Herdr project</a>.</p>
-      <p>26 Rust crates, about 380k lines of production Rust and 8,000+ tests, measured with tokei over tracked first-party source at commit 8e03793da, excluding dependencies, docs, the site and assets.</p>
+      <p><a href="/docs/">Read the guides</a> · <a href="https://github.com/sheprd-labs/sheprd/releases">Release notes</a> · <a href="https://github.com/sheprd-labs/sheprd">Source code</a> · <a href="https://github.com/sheprd-labs/sheprd/blob/main/LICENSE">Apache 2.0</a></p>
     </div>
   </div>
 </footer>

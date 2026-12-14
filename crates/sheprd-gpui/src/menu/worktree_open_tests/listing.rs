@@ -103,3 +103,58 @@ fn open_worktree_targets_parent_and_keeps_exact_daemon_path() {
             .is_err()
     );
 }
+
+/// Both dialogs can ask the same daemon for different lists. Register
+/// through each form's own slot and deliver the responses in either order.
+#[gpui::test]
+fn standalone_and_main_worktree_lists_keep_their_own_replies(cx: &mut TestAppContext) {
+    use sheprd_client::ClientEvent;
+
+    for order in [["draft", "list"], ["list", "draft"]] {
+        let (view, cx) = cx.add_window_view(fixture_window);
+        cx.update(|window, cx| {
+            view.update(cx, |view, cx| {
+                view.hosted = true;
+                view.luau_new_worktree = true;
+                view.live.status = ConnectionStatus::Connected;
+                view.open_workspace_dialog_for(
+                    "w3",
+                    WorkspaceAction::NewWorktree,
+                    Default::default(),
+                    window,
+                    cx,
+                );
+                view.open_workspace_dialog_for(
+                    "w3",
+                    WorkspaceAction::OpenWorktree,
+                    Default::default(),
+                    window,
+                    cx,
+                );
+                pending(&mut view.menu, cx);
+                view.checkout_slot().register(&mut view.live, "list".into());
+                view.show_existing_worktrees(window, cx);
+                view.with_worktree(|view| {
+                    view.menu.worktree.as_mut().unwrap().checkouts.request = Some("draft".into());
+                    view.checkout_slot()
+                        .register(&mut view.live, "draft".into());
+                });
+                for id in order {
+                    let mut answer = listing();
+                    answer["result"]["worktrees"][1]["path"] = format!("/{id}").into();
+                    view.live.apply(ClientEvent::Response {
+                        request_id: id.into(),
+                        response: answer,
+                    });
+                    view.update_workspace_dialog(window, cx);
+                }
+                let picker = view.menu.worktree_open.as_ref().unwrap();
+                assert!(picker.pending.is_none());
+                assert!(picker.entries.iter().any(|entry| entry.path == "/list"));
+                let draft = &view.menu.worktree_source().unwrap().checkouts;
+                assert!(draft.request.is_none() && draft.listed);
+                assert_eq!(draft.entries[0].path, "/draft");
+            });
+        });
+    }
+}

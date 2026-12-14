@@ -1,15 +1,16 @@
-use super::*;
-use crate::{browser::Location, core_terminals::panes::Panes};
+use crate::chat::tests::visual::scheduling::*;
+use crate::{
+    browser::{GroupId, Location, TabId},
+    chat::page::{ChatPage, PageKey},
+    core_terminals::panes::Panes,
+};
 use sheprd_backend::TerminalId;
 
-#[gpui::test]
-fn core_panes_share_the_budget_without_a_herdr_surface_and_skip_hidden_tabs(
-    cx: &mut TestAppContext,
-) {
-    let (view, _peer, cx) = open(cx);
-    let previous = take(&view, cx);
-    assert_eq!(previous.len(), visual::MAX_RUNNING);
-    let (group, driven, mirror) = view.update(cx, |view, cx| {
+fn show_core_tabs(
+    view: &Entity<SheprdWindow>,
+    cx: &mut VisualTestContext,
+) -> (GroupId, TabId, TabId) {
+    view.update(cx, |view, cx| {
         let mut targets = targets();
         let first = TerminalId::new("t1").unwrap();
         let second = TerminalId::new("t2").unwrap();
@@ -44,7 +45,65 @@ fn core_panes_share_the_budget_without_a_herdr_surface_and_skip_hidden_tabs(
         layout.choose(group, Pick::Page(driven));
         view.live.surface = None;
         (group, driven, mirror)
+    })
+}
+
+#[gpui::test]
+fn inline_html_follows_the_visible_core_chat_without_a_herdr_surface(cx: &mut TestAppContext) {
+    use gpui::{Bounds, point, px, size};
+
+    let (view, _peer, cx) = open(cx);
+    let (group, driven, mirror) = show_core_tabs(&view, cx);
+    view.update(cx, |view, cx| {
+        let id = TabId::panel(1);
+        let key = PageKey {
+            entry: EntryId(1),
+            part: 0,
+        };
+        let page = ChatPage::new(key, id);
+        let bounds = Bounds::new(point(px(10.), px(20.)), size(px(600.), px(page.height)));
+        view.chats.pane_mut("core:t1").unwrap().pages.push(page);
+        let drawn = view.browser.drawn_pages();
+        assert!(!view.presentable_pages(cx).contains(&id));
+        drawn.borrow_mut().insert(id, bounds);
+        assert!(view.presentable_pages(cx).contains(&id));
+        assert_eq!(view.chats.presented.borrow().as_slice(), &[id]);
+
+        let menu = crate::chat::chats::Menu::Resume;
+        view.chats.pane_mut("core:t2").unwrap().menu = Some(menu.clone());
+        assert!(!view.chat_menu_covers_page(id));
+        view.chats.pane_mut("core:t1").unwrap().menu = Some(menu);
+        assert!(view.chat_menu_covers_page(id));
+        view.chats.pane_mut("core:t1").unwrap().menu = None;
+        assert!(!view.chat_menu_covers_page(id));
+
+        // Keep the last frame's rectangle through a switch to a mirror or raw terminal.
+        view.ensure_layout()
+            .unwrap()
+            .choose(group, Pick::Page(mirror));
+        assert!(!view.presentable_pages(cx).contains(&id));
+        view.ensure_layout()
+            .unwrap()
+            .choose(group, Pick::Page(driven));
+        view.chats.set_raw("core:t1", true);
+        assert!(!view.presentable_pages(cx).contains(&id));
+        view.chats.set_raw("core:t1", false);
+        assert!(view.presentable_pages(cx).contains(&id));
+
+        drawn.borrow_mut().clear();
+        assert!(!view.presentable_pages(cx).contains(&id));
+        assert!(view.chats.presented.borrow().is_empty());
     });
+}
+
+#[gpui::test]
+fn core_panes_share_the_budget_without_a_herdr_surface_and_skip_hidden_tabs(
+    cx: &mut TestAppContext,
+) {
+    let (view, _peer, cx) = open(cx);
+    let previous = take(&view, cx);
+    assert_eq!(previous.len(), visual::MAX_RUNNING);
+    let (group, driven, mirror) = show_core_tabs(&view, cx);
     // Old jobs still occupy the shared slots even after their panes disappear.
     assert!(take(&view, cx).is_empty());
     for job in previous {

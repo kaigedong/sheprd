@@ -94,10 +94,13 @@ pub(crate) struct SidebarLink {
 }
 
 impl SidebarLink {
-    pub(crate) fn is_project_picked(&self, project_id: &str) -> bool {
+    /// Whether the project `project_id` was picked: on `endpoint` when
+    /// given, or across every host from the merged project list.
+    pub(crate) fn is_project_picked(&self, endpoint: Option<&str>, project_id: &str) -> bool {
         matches!(
             &self.pick,
-            Some(SidebarPick::Project { project_id: id, .. }) if id == project_id
+            Some(SidebarPick::Project { endpoint: picked, project_id: id, .. })
+                if id == project_id && picked.as_deref() == endpoint
         )
     }
 }
@@ -105,7 +108,10 @@ impl SidebarLink {
 /// What the user explicitly clicked in the native left Spaces sidebar.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum SidebarPick {
+    /// A project header: under one host, or across every host in the
+    /// merged project list (`endpoint` unset).
     Project {
+        endpoint: Option<String>,
         project_id: String,
         label: String,
     },
@@ -608,9 +614,14 @@ impl SheprdWindow {
         let pick = self.sidebar_link.pick.as_ref()?;
         let seq = self.sidebar_link.pick_seq;
         Some(match pick {
-            SidebarPick::Project { project_id, label } => json!({
+            SidebarPick::Project {
+                endpoint,
+                project_id,
+                label,
+            } => json!({
                 "seq": seq,
                 "kind": "project",
+                "endpoint": endpoint,
                 "project_id": project_id,
                 "label": label,
             }),
@@ -650,10 +661,20 @@ impl SheprdWindow {
         });
     }
 
-    /// Records an explicit merged project header click in the native Spaces sidebar.
-    pub(crate) fn record_sidebar_project_pick(&mut self, project_id: String, label: String) {
+    /// Records an explicit project header click in the native Spaces
+    /// sidebar: under the host `endpoint`, or across every host when `None`.
+    pub(crate) fn record_sidebar_project_pick(
+        &mut self,
+        endpoint: Option<String>,
+        project_id: String,
+        label: String,
+    ) {
         self.sidebar_link.pick_seq = self.sidebar_link.pick_seq.saturating_add(1);
-        self.sidebar_link.pick = Some(SidebarPick::Project { project_id, label });
+        self.sidebar_link.pick = Some(SidebarPick::Project {
+            endpoint,
+            project_id,
+            label,
+        });
     }
 
     /// The window's state for a host's layout.

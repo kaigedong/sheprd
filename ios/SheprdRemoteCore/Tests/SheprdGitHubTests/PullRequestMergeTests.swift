@@ -129,6 +129,12 @@ struct PullRequestMergeTests {
         #expect(!String(decoding: transport.requests[0].httpBody ?? Data(), as: UTF8.self).contains("mergePullRequest"))
     }
 
+    @Test func acceptedButStillOpenIsNotMerged() throws {
+        let response = try answer(["data": ["mergePullRequest": ["pullRequest": ["state": "OPEN"]]]])
+        let outcome = try PullRequestMergeAnswer.parse(response, now: GitHubFixtures.start)
+        guard case .refused = outcome else { Issue.record("Unconfirmed merge"); return }
+    }
+
     @Test func aMergeReturnsTheNewState() async throws {
         lenders.answer("mac", GitHubFixtures.answer("t1"))
         transport.enqueue(try answer(["data": ["mergePullRequest": ["pullRequest": ["state": "MERGED"]]]]))
@@ -201,6 +207,28 @@ struct PullRequestMergeRefreshTests {
         let fresh = fence.begin()
         #expect(fence.accepts(fresh))
         #expect(!fence.accepts(stale))
+    }
+
+    @Test func confirmedMergeUpdatesBothListsAndOnlyItsRepository() {
+        let host = GitHubFixtures.host
+        let target = PullRequestTarget(host: host, owner: "Acme", repo: "App", number: 42)
+        var merges = ConfirmedMerges()
+        merges.record(target)
+        let pull = GitHubSearchPull(host: host, owner: "acme", repo: "app", number: 42, title: "Fix", headRefName: "fix")
+        var other = pull
+        other.repo = "another"
+        let stale = PullRequestLists(mine: [pull, other], reviewRequested: [pull])
+        let updated = merges.applying(to: stale)
+        #expect(updated.mine.map(\.state) == [.merged, .open])
+        #expect(updated.reviewRequested.first?.state == .merged)
+        #expect(merges.applying(to: stale) == updated)
+        #expect(target.methodKey(login: "A") != target.methodKey(login: "B"))
+        var next = target
+        next.number += 1
+        #expect(!merges.contains(next))
+        #expect(target.methodKey(login: "A") == next.methodKey(login: "a"))
+        #expect(PullRequestMergeMethod.lastUsed("SQUASH", allowed: [.merge]) == nil)
+        #expect(PullRequestMergeMethod.lastUsed("SQUASH", allowed: [.merge, .squash]) == .squash)
     }
 
     @Test func aMergeIsFinalAcrossLaggingAnswers() {

@@ -69,11 +69,23 @@ fn git_names_the_checkout_of_a_folder_the_daemon_reports_none_for() {
     };
     let reported = crate::sidebar::layout_tests::REPO_KEY.trim_end_matches("/.git");
     let folders = HashMap::from([
-        ("/tmp".to_owned(), found.clone()),
-        (reported.to_owned(), Worktree::default()),
+        (
+            "/tmp".to_owned(),
+            FolderCheckout {
+                tree: found.clone(),
+                replaces: None,
+            },
+        ),
+        (
+            reported.to_owned(),
+            FolderCheckout {
+                tree: Worktree::default(),
+                replaces: Some("stale".into()),
+            },
+        ),
     ]);
     if cfg!(unix) {
-        let asked: Vec<_> = unreported_folders(&snapshot).collect();
+        let asked: Vec<_> = checkout_folders(&snapshot, false).collect();
         assert_eq!(asked, ["/tmp", "/tmp", "/tmp"], "w3 has the daemon's own");
     }
     let session = of_snapshot_with(&snapshot, &folders);

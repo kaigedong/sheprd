@@ -43,6 +43,11 @@ fn pages_are_sent_with_what_serves_them() {
 
 #[test]
 fn views_the_app_draws_and_new_tabs_are_left_out() {
+    let root = std::env::temp_dir().join("preview");
+    let file =
+        LocalFile::from_attachment(&root.join("index.html"), root.join("original.html"), None)
+            .unwrap();
+    assert!(browser_tab(&tab(Some(Location::Local { file }))).is_none());
     assert!(browser_tab(&tab(None)).is_none());
     assert!(browser_tab(&tab(Some(Location::Devices))).is_none());
 }

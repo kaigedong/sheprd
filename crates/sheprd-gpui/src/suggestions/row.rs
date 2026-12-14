@@ -1,40 +1,20 @@
-//! One suggestion as the card and the list draw it: what it is about, why,
-//! what, and its buttons. The card also quotes the prompt an agent would
-//! start with, so the person knows what they are sending.
+//! A suggestion in the bulb's list, including a preview of what starting
+//! an agent will send.
 
-use super::{Action, Kind, Suggestion};
+use crate::suggestions::{Action, Kind, Suggestion};
 use crate::{SheprdWindow, config::corners, i18n::fl};
 use gpui::{prelude::*, *};
 
-/// The most of a prompt the card quotes.
 const PROMPT_PREVIEW: usize = 280;
 
-/// Where a row is drawn.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum Place {
-    /// The Welcome back card: roomy, with the prompt.
-    Card,
-    /// The status bar chip's list: one line of buttons, no prompt.
-    List,
-}
-
-impl Place {
-    fn name(self) -> &'static str {
-        match self {
-            Self::Card => "card",
-            Self::List => "list",
-        }
-    }
-}
-
-fn id(place: Place, what: &str, key: &str) -> (ElementId, String) {
-    let name = format!("suggestion-{}-{what}-{key}", place.name());
+fn id(what: &str, key: &str) -> (ElementId, String) {
+    let name = format!("suggestion-list-{what}-{key}");
     (ElementId::Name(name.clone().into()), name)
 }
 
 impl SheprdWindow {
     /// The label of a suggestion's action button.
-    pub(super) fn suggestion_action_label(&self, action: &Action) -> String {
+    fn suggestion_action_label(&self, action: &Action) -> String {
         match action {
             Action::Chat { agent, .. } => {
                 let named = agent.as_deref().and_then(|name| name.parse().ok());
@@ -53,7 +33,7 @@ impl SheprdWindow {
         }
     }
 
-    fn suggestion_tile(&self, suggestion: &Suggestion, size: f32) -> Div {
+    fn suggestion_tile(&self, suggestion: &Suggestion) -> Div {
         let theme = &self.theme;
         let (icon, color) = match (&suggestion.action, suggestion.kind) {
             (Action::Open { panel }, Kind::UsageSpike) => {
@@ -67,25 +47,24 @@ impl SheprdWindow {
         let ink = theme.ink(color);
         div()
             .flex_none()
-            .size(px(size))
+            .size(px(26.))
             .rounded(px(corners::CONTROL))
             .bg(rgba((color << 8) | 0x33))
             .flex()
             .items_center()
             .justify_center()
-            .child(svg().path(icon).size(px(size * 0.55)).text_color(rgb(ink)))
+            .child(svg().path(icon).size(px(14.)).text_color(rgb(ink)))
     }
 
     fn suggestion_button(
         &self,
-        place: Place,
         what: &str,
         key: &str,
         label: String,
         primary: bool,
     ) -> Stateful<Div> {
         let theme = &self.theme;
-        let (id, selector) = id(place, what, key);
+        let (id, selector) = id(what, key);
         div()
             .id(id)
             .debug_selector(move || selector.clone())
@@ -112,24 +91,20 @@ impl SheprdWindow {
             .child(label)
     }
 
-    /// The row of `suggestion`, drawn in `place`.
     pub(super) fn suggestion_row(
         &self,
         suggestion: &Suggestion,
-        place: Place,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let theme = &self.theme;
         let key = suggestion.key.clone();
-        let (row_id, row_selector) = id(place, "row", &key);
-        let card = place == Place::Card;
+        let (row_id, row_selector) = id("row", &key);
         let take = self
             .suggestion_button(
-                place,
                 "take",
                 &key,
                 self.suggestion_action_label(&suggestion.action),
-                card,
+                true,
             )
             .on_click(cx.listener({
                 let key = key.clone();
@@ -139,16 +114,16 @@ impl SheprdWindow {
                 }
             }));
         let later = self
-            .suggestion_button(place, "later", &key, fl!("suggestions-later"), false)
+            .suggestion_button("later", &key, fl!("suggestions-later"), false)
             .tooltip(self.suggestion_hint(fl!("suggestions-later-hint")))
             .on_click(cx.listener({
                 let key = key.clone();
-                move |this, _, window, cx| {
+                move |this, _, _, cx| {
                     cx.stop_propagation();
-                    this.later_suggestion(&key, window, cx);
+                    this.later_suggestion(&key, cx);
                 }
             }));
-        let (dismiss_id, dismiss_selector) = id(place, "dismiss", &key);
+        let (dismiss_id, dismiss_selector) = id("dismiss", &key);
         let dismiss = div()
             .id(dismiss_id)
             .debug_selector(move || dismiss_selector.clone())
@@ -168,15 +143,13 @@ impl SheprdWindow {
             )
             .on_click(cx.listener({
                 let key = key.clone();
-                move |this, _, window, cx| {
+                move |this, _, _, cx| {
                     cx.stop_propagation();
-                    this.dismiss_suggestion(&key, window, cx);
+                    this.dismiss_suggestion(&key, cx);
                 }
             }));
-        let prompt = match (&suggestion.action, card) {
-            (Action::Chat { prompt, .. }, true) => {
-                Some(crate::truncate::one_line(prompt, PROMPT_PREVIEW))
-            }
+        let prompt = match &suggestion.action {
+            Action::Chat { prompt, .. } => Some(crate::truncate::one_line(prompt, PROMPT_PREVIEW)),
             _ => None,
         };
         let small = px(self.config.ui.size - 1.);
@@ -190,13 +163,11 @@ impl SheprdWindow {
                 div()
                     .text_size(small)
                     .text_color(rgb(theme.subtext()))
-                    .when(!card, |line| line.truncate())
                     .child(suggestion.reason.clone()),
             )
             .child(
                 div()
                     .font_weight(FontWeight::SEMIBOLD)
-                    .when(!card, |line| line.truncate())
                     .child(suggestion.title.clone()),
             )
             .when_some(prompt, |text, prompt| {
@@ -218,27 +189,24 @@ impl SheprdWindow {
             .flex()
             .flex_wrap()
             .items_center()
-            .gap(px(if card { 6. } else { 4. }))
+            .gap(px(6.))
             .child(take)
             .child(later);
-        let (text, beside) = if card {
-            (text.child(buttons.mt(px(8.))), None)
-        } else {
-            (text, Some(buttons))
-        };
         div()
             .id(row_id)
             .debug_selector(move || row_selector.clone())
             .role(Role::Group)
+            .when(self.suggestions.selected.as_ref() == Some(&key), |row| {
+                row.bg(rgb(theme.active))
+            })
             .aria_label(suggestion.title.clone())
             .flex()
             .items_start()
             .gap(px(10.))
-            .p(px(if card { 10. } else { 6. }))
+            .p(px(6.))
             .rounded(px(corners::CONTROL))
-            .child(self.suggestion_tile(suggestion, if card { 32. } else { 26. }))
-            .child(text)
-            .children(beside)
+            .child(self.suggestion_tile(suggestion))
+            .child(text.child(buttons.mt(px(8.))))
             .child(dismiss)
     }
 

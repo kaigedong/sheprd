@@ -1,5 +1,5 @@
 //! Keys in the search field of a menu open over a chat's composer: Enter
-//! takes the first match, Escape closes the menu.
+//! takes the selection, Escape closes the menu.
 
 use super::super::chats;
 use crate::{SheprdWindow, search_input::SearchInput};
@@ -7,7 +7,7 @@ use gpui::{prelude::*, *};
 use sheprd_chat_protocol::Command;
 
 impl SheprdWindow {
-    /// Enter in a menu's search field picks the first match (Cmd/Ctrl+Enter
+    /// Enter in a menu's search field picks the selection (Cmd/Ctrl+Enter
     /// stages a shortcut with a trailing newline while keeping the popover
     /// open); Escape closes the menu.
     pub(super) fn chat_menu_search_key(
@@ -41,15 +41,13 @@ impl SheprdWindow {
             return;
         };
         match event.keystroke.key.as_str() {
-            "enter" if secondary_only && menu == chats::Menu::Shortcuts => {
-                let query = search.read(cx).text().to_owned();
-                if self.stage_first_chat_shortcut(pane_id, &query, window, cx) {
+            key @ ("enter" | "tab" | "up" | "down" | "escape")
+                if menu == chats::Menu::Shortcuts && (!secondary_only || key == "enter") =>
+            {
+                let picked = self.chat_palette_key(pane_id, key, secondary_only, window, cx);
+                if picked && secondary_only {
                     search.update(cx, |input, cx| input.clear(cx));
                 }
-            }
-            "enter" if !secondary_only && menu == chats::Menu::Shortcuts => {
-                let query = search.read(cx).text().to_owned();
-                self.pick_first_chat_shortcut(pane_id, &query, window, cx);
             }
             "enter" if !secondary_only && let chats::Menu::Suggestions(rows) = &menu => {
                 let query = search.read(cx).text().to_owned();

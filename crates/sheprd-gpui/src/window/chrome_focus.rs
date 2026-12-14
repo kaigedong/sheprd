@@ -145,8 +145,8 @@ impl SheprdWindow {
             "tab" if shift => window.focus_prev(cx),
             "down" if plain && region == Region::Sidebar => window.focus_next(cx),
             "up" if plain && region == Region::Sidebar => window.focus_prev(cx),
-            // An open shelf closes first; the bar keeps the keyboard.
-            "escape" if plain && self.close_status_shelf(cx) => {}
+            // An open list closes first; the bar keeps the keyboard.
+            "escape" if plain && (self.close_suggestions(cx) || self.close_status_shelf(cx)) => {}
             "escape" if plain => {
                 self.chrome_region = None;
                 window.focus(&self.focus, cx);

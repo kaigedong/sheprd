@@ -380,6 +380,10 @@ internal fun ControlsPage() {
         org.sheprd.remote.ui.workspaces.BrowserControlBar(true, false, device = true) {}
         org.sheprd.remote.ui.workspaces.BrowserControlBar(false, true, device = true) {}
     }
+    CatalogSection("MorningBulb") {
+        org.sheprd.remote.ui.design.MorningBulb("1 needs attention · 1 ready to merge", false, true, {}, {})
+        org.sheprd.remote.ui.design.MorningBulb("1 ready to merge", true, false, {}, {})
+    }
     CatalogSection("Buttons") {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(Tokens.Space.m), verticalArrangement = Arrangement.spacedBy(Tokens.Space.m)) {
             SheprdButton("Pair", onClick = {})
@@ -395,6 +399,12 @@ internal fun ControlsPage() {
             IconCircleButton(Icons.Rounded.Mic, "Dictate", onClick = {})
             IconCircleButton(Icons.Rounded.Stop, "Stop", onClick = {}, role = ButtonRole.DESTRUCTIVE)
         }
+    }
+    CatalogSection("MergeMethodPicker") {
+        org.sheprd.remote.ui.design.MergeMethodPicker(
+            org.sheprd.github.MergeMethod.entries, org.sheprd.github.MergeMethod.SQUASH,
+            count = 4, base = "main", enabled = true,
+        ) {}
     }
     CatalogSection("GitHub Projects") {
         org.sheprd.remote.ui.github.ProjectItemLabel("Remember the offline map", "luma/atlas #42 · Open · @sky · mobile")
@@ -444,6 +454,7 @@ internal fun ControlsPage() {
             onDismiss = {},
         )
         ComposerBarSamples()
+        org.sheprd.remote.ui.design.ComposerPaletteSample()
     }
     CatalogSection("Plan credit") {
         val credit = DemoChatCredit.sample

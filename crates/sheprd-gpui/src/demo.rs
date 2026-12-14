@@ -211,13 +211,18 @@ pub(crate) fn home() -> Result<PathBuf, Error> {
 
 /// Handles `--demo` before anything else reads the environment: the
 /// launcher starts the demo app and returns its exit status; the demo app
-/// starts its core and returns `None` to open its window. Without the flag
+/// starts its core and returns `None` to open its window. The demo app is
+/// started without arguments, in its profile's environment. Otherwise
 /// this does nothing.
 pub(crate) fn enter(args: &mut Vec<OsString>) -> Option<ExitCode> {
-    if args.first().is_none_or(|arg| arg != FLAG) {
+    if args.first().is_some_and(|arg| arg == FLAG) {
+        args.remove(0);
+    } else if !args.is_empty() || std::env::var_os(profile::VARIABLE).is_none() {
         return None;
     }
-    args.remove(0);
+    // Otherwise this is the demo app its launcher started, which it starts
+    // without arguments: the Luau window's Moonframe reads the process's own
+    // and refuses any it does not know, `--demo` included.
     let (launch_opts, phone, explicit_profile) = match options(args) {
         Ok(parsed) => parsed,
         Err(word) => {

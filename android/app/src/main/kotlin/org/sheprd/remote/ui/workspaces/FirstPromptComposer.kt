@@ -102,8 +102,6 @@ internal fun FirstPromptComposer(
                     }
                 }
             },
-            shortcuts = emptyList(),
-            onUseShortcut = {},
             onRemoveImage = { uri ->
                 if (editable) {
                     onPicturesChange(current - uri)

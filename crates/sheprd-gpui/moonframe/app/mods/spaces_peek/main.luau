@@ -6,6 +6,9 @@
 local SHEPRD = "provider:sheprd"
 local meta_row = use "sheprd-meta-row"
 
+-- The lift of the selected row, as the Agents panel lifts its selected card.
+local LIFT_SHADOW = "0 1px 2px #0000000f, 0 3px 10px #00000014"
+
 local function is_random_slug(s: string?): boolean
 	if type(s) ~= "string" or s == "" then return false end
 	local cleaned = string.gsub(string.lower(s), "^worktree[/%-]", "")
@@ -158,9 +161,8 @@ return mod {
 					style = {
 						padding = { x = 9, y = if is_pinned then 7 else 5 },
 						radius = 9,
-						background = if ws.focused then theme.surface else nil,
-						border = if ws.focused then "all" else nil,
-						border_color = theme.accent,
+						background = if ws.focused then theme.background else nil,
+						shadow = if ws.focused then LIFT_SHADOW else nil,
 					},
 					ui.row {
 						align = "center",

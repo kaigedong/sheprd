@@ -219,6 +219,25 @@ pub fn create_in_herdr1(
     label: Option<&str>,
     cancelled: &AtomicBool,
 ) -> Result<Worktree> {
+    let created = create_in_herdr1_reply(host, workspace_id, branch, base, label, cancelled)?;
+    Ok(Worktree {
+        path: created.worktree.path,
+        opened: Opened::Herdr1 {
+            workspace_id: created.workspace.workspace_id,
+            pane_id: created.root_pane.pane_id,
+        },
+    })
+}
+
+/// Dispatch needs the root terminal identity to retry a busy shell safely.
+pub(crate) fn create_in_herdr1_reply(
+    host: &Host,
+    workspace_id: &str,
+    branch: Option<&str>,
+    base: &str,
+    label: Option<&str>,
+    cancelled: &AtomicBool,
+) -> Result<WorktreeCreated> {
     let mut args = vec!["worktree", "create", "--workspace", workspace_id];
     if let Some(branch) = branch {
         args.extend(["--branch", branch]);
@@ -236,13 +255,7 @@ pub fn create_in_herdr1(
             source,
         })?
         .result;
-    Ok(Worktree {
-        path: created.worktree.path,
-        opened: Opened::Herdr1 {
-            workspace_id: created.workspace.workspace_id,
-            pane_id: created.root_pane.pane_id,
-        },
-    })
+    Ok(created)
 }
 
 /// Starts `agent` in `worktree`'s first pane, or a new herdr-core shell in

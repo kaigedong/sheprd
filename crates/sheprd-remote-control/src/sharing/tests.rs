@@ -40,6 +40,7 @@ impl Fixture {
             transcript: Transcript {
                 agent: "Example agent".into(),
                 session: Some(SessionInfo {
+                    restored_entries: Default::default(),
                     can_steer: false,
                     id: "stable-agent-session".into(),
                     cwd: Some("private-folder".into()),

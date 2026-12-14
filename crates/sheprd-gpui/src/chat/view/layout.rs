@@ -162,8 +162,6 @@ pub(super) struct ComposerParts {
     /// The draft's earlier lines and the editable one.
     pub(super) draft: Div,
     pub(super) attach: Stateful<Div>,
-    /// Opens the text shortcuts' popover, beside `attach`.
-    pub(super) shortcuts: Stateful<Div>,
     /// The session's settings and the auto-accept switch.
     pub(super) settings: Vec<AnyElement>,
     /// Context use, once the agent reports them.
@@ -313,7 +311,6 @@ pub(super) fn summary_row(row: Row<'_>, look: &Look<'_>, above: f32) -> AnyEleme
 /// with context use and send anchored at the end.
 pub(super) fn composer_foot(
     attach: Stateful<Div>,
-    shortcuts: Stateful<Div>,
     settings: Vec<AnyElement>,
     usage: Option<Div>,
     send: Stateful<Div>,
@@ -335,7 +332,6 @@ pub(super) fn composer_foot(
                 .items_center()
                 .gap(gap)
                 .child(attach)
-                .child(shortcuts)
                 .children(settings),
         )
         .child(

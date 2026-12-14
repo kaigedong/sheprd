@@ -356,7 +356,9 @@ internal fun PullRequestDetailView(
     }
 
     // A chat may know only the number, so the title and state shown are the loaded ones once they arrive.
-    val shown = detail?.summary ?: pr
+    val merges by remember(fleet) { fleet.state.map { it.merges }.distinctUntilChanged() }
+        .collectAsState(initial = fleet.state.value.merges)
+    val shown = merges.apply(detail?.summary ?: pr)
     Column(Modifier.fillMaxSize()) {
         TopAppBar(
             title = { Text("#${pr.number} · ${pr.repo}", maxLines = 1, overflow = TextOverflow.Ellipsis) },

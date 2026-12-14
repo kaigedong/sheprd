@@ -1,6 +1,7 @@
 package org.sheprd.remote.ui.chat
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -27,24 +28,45 @@ import org.sheprd.remote.ui.design.current
 
 /**
  * The plan credit line under the composer, in the "Time and counts" role:
- * `1.1%/prompt · 11% this chat · 4.5% last hour`. TalkBack reads its longer
- * hint, which says how the amounts were learned.
+ * `1.1%/prompt · 11% this chat · 4.5% last hour`, with the plan's budget pace
+ * on a second line when known. TalkBack reads its longer hint, which says how
+ * the amounts were learned.
  */
 @Composable
 internal fun ChatCreditLine(credit: ChatCredit, modifier: Modifier = Modifier) {
     val line = credit.line
-    if (line.isEmpty()) return
-    Text(
-        line,
-        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
+    val pace = credit.pace
+    if (line.isEmpty() && pace == null) return
+    val style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum")
+    Column(
+        verticalArrangement = Arrangement.spacedBy(Tokens.Space.xxs),
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = Tokens.Space.l, vertical = Tokens.Space.xs)
             .clearAndSetSemantics { contentDescription = credit.hint },
-    )
+    ) {
+        if (line.isNotEmpty()) {
+            Text(
+                line,
+                style = style,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (pace != null) {
+            val paceColor = when {
+                pace.exhausted -> Tokens.ToneInk.attention.current
+                pace.runsOut != null -> Tokens.ToneInk.waiting.current
+                else -> MaterialTheme.colorScheme.onSurfaceVariant
+            }
+            Text(
+                pace.line,
+                style = style,
+                color = paceColor,
+            )
+        }
+    }
 }
 
 /**

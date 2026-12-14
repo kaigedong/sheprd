@@ -240,3 +240,43 @@ fn a_running_turn_shows_how_long_it_has_taken(cx: &mut TestAppContext) {
         "{text}"
     );
 }
+
+#[gpui::test]
+fn model_opens_the_native_menu_until_the_agent_advertises_its_own_command(cx: &mut TestAppContext) {
+    let (view, _peer, cx) = open(cx, ConnectTarget::Local);
+    let program = Program::new();
+    let mut stream = attach_with(&view, &program, rich(), cx);
+    cx.simulate_input("/model");
+    poll(&view, &program, cx);
+    assert!(cx.debug_bounds("chat-model-completion").is_some());
+    cx.simulate_keystrokes("tab");
+    poll(&view, &program, cx);
+    assert!(cx.debug_bounds("chat-menu-row-1").is_some());
+    let model = cx.debug_bounds("chat-setting-model").unwrap();
+    cx.simulate_click(model.center(), Modifiers::default());
+    cx.simulate_input("/model");
+    poll(&view, &program, cx);
+    send(
+        &mut stream,
+        &change(
+            Change::Commands {
+                commands: vec![SlashCommand {
+                    name: "model".into(),
+                    description: "Select an agent model".into(),
+                    hint: Some("name".into()),
+                }],
+            },
+            cursor(1, 1),
+        ),
+    );
+    wait_until(|| {
+        poll(&view, &program, cx);
+        cx.debug_bounds("chat-completion-0").is_some()
+    });
+    assert!(cx.debug_bounds("chat-model-completion").is_none());
+    cx.simulate_keystrokes("tab");
+    view.read_with(cx, |view, cx| {
+        let pane = view.chats.pane("w1:p1").unwrap();
+        assert_eq!(pane.composer.as_ref().unwrap().read(cx).text(), "/model ");
+    });
+}

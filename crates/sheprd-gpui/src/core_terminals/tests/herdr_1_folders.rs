@@ -45,3 +45,61 @@ fn a_herdr_1_folder_without_a_worktree_takes_gits_checkout(cx: &mut TestAppConte
         })
     });
 }
+
+#[cfg(unix)]
+#[gpui::test]
+fn a_remote_herdr_only_host_groups_unreported_folders_without_using_local_git(
+    cx: &mut TestAppContext,
+) {
+    let (view, cx) = window(cx, false);
+    cx.update(|_, cx| {
+        view.update(cx, |view, cx| {
+            let target = sheprd_client::ConnectTarget::Ssh {
+                target: "unused".into(),
+                session: "default".into(),
+            };
+            let mut endpoint = crate::endpoint::Endpoint::new(
+                "ssh:test".into(),
+                "Framework".into(),
+                target.clone(),
+                true,
+            );
+            let mut snapshot = crate::sidebar::layout_tests::snapshot(4);
+            snapshot.workspaces.truncate(2);
+            snapshot.workspaces[0].new_workspace_cwd = "/code/sheprd".into();
+            snapshot.workspaces[0].worktree = Some(sheprd_client::protocol::ClientShellWorktree {
+                key: "/code/sheprd/.git".into(),
+                label: "sheprd".into(),
+                is_linked_worktree: false,
+            });
+            snapshot.workspaces[1].new_workspace_cwd = "/trees/feature".into();
+            endpoint.live.snapshot = Some(Arc::new(snapshot));
+            let scope = crate::browser::scope(&endpoint);
+            view.endpoints.push(endpoint);
+            view.core_terminals.set_remote_hub_for_test(
+                scope.clone(),
+                target,
+                crate::core_terminals::Hub::without_core_for_test(),
+            );
+            view.core_terminals.seed_remote_checkout_for_test(
+                &scope,
+                "/trees/feature",
+                Some(sheprd_vcs::git::Identity {
+                    branch: None,
+                    key: "/code/sheprd/.git".into(),
+                    label: "sheprd".into(),
+                    linked: true,
+                    root: "/trees/feature".into(),
+                }),
+            );
+            view.refresh_core_session(cx);
+            let sessions = view.sessions(1);
+            let session = sessions.merged();
+            assert_eq!(
+                crate::sidebar::workspace_entries(&session.workspaces),
+                [(0, false), (1, true)]
+            );
+            assert!(view.live.folder_checkouts.is_empty());
+        })
+    });
+}

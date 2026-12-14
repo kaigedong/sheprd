@@ -35,7 +35,7 @@ use std::{
 
 /// How often the cache is scanned for a merged pull request.
 const SCAN: Duration = Duration::from_secs(1);
-/// How long asking waits for an open menu or dialog before checking again.
+/// How long to wait before rechecking the checkout while a dialog is open.
 const ASK_DEFER: Duration = Duration::from_secs(5);
 /// How long a candidate that was not removable waits before it is checked
 /// again: uncommitted files may be committed, a busy agent may finish.
@@ -179,8 +179,36 @@ impl Ledger {
 /// A check running on the background executor. Dropping it cancels the read.
 struct Probe {
     candidate: Candidate,
-    receiver: mpsc::Receiver<crate::Result<Report>>,
+    receiver: mpsc::Receiver<(Instant, crate::Result<Report>)>,
     cancelled: Arc<AtomicBool>,
+}
+
+impl Probe {
+    fn start(candidate: Candidate, target: ConnectTarget, cx: &gpui::App) -> Self {
+        let (sender, receiver) = mpsc::sync_channel(1);
+        let cancelled = Arc::new(AtomicBool::new(false));
+        let (input, cancellation) = (candidate.input.clone(), cancelled.clone());
+        cx.background_executor()
+            .spawn(async move {
+                let result = probe_on(&target, &input, &cancellation);
+                let _ = sender.send((Instant::now(), result));
+            })
+            .detach();
+        Self {
+            candidate,
+            receiver,
+            cancelled,
+        }
+    }
+
+    fn poll(&self) -> Option<crate::Result<Report>> {
+        // A clean result parked while the window slept is no longer evidence.
+        match self.receiver.try_recv() {
+            Ok((when, result)) if when.elapsed() < SCAN => Some(result),
+            Err(mpsc::TryRecvError::Empty) => None,
+            _ => Some(Err(crate::Error::StaleWorkspace)),
+        }
+    }
 }
 
 impl Drop for Probe {
@@ -287,6 +315,15 @@ pub(crate) fn verify_kept_removal_on(
         .map_err(|_| crate::Error::StaleWorkspace)
 }
 
+fn checkout_report(output: &str, branch: &str, archive: bool) -> crate::Result<Report> {
+    let (head, dirty) = status::read(output, branch).ok_or(crate::Error::StaleWorkspace)?;
+    Ok(Report {
+        head: head.to_owned(),
+        dirty,
+        archive,
+    })
+}
+
 fn probe_on(
     target: &ConnectTarget,
     input: &Input,
@@ -309,31 +346,10 @@ fn probe_on(
     }
     let checkout =
         sheprd_remote::work::git(&host, folder, &["rev-parse", "--show-toplevel"], cancelled)?;
-    let head = sheprd_remote::work::git(
-        &host,
-        &checkout,
-        &["rev-parse", "--verify", "HEAD"],
-        cancelled,
-    )?;
-    let dirty = !sheprd_remote::work::git(
-        &host,
-        &checkout,
-        &[
-            "status",
-            "--porcelain=v1",
-            "--untracked-files=normal",
-            "--ignore-submodules=none",
-        ],
-        cancelled,
-    )?
-    .is_empty();
     let archive = crate::worktree_scripts::read_config(target, &checkout, cancelled)?
         .is_some_and(|config| config.scripts.get(ScriptKind::Archive).is_some());
-    Ok(Report {
-        head,
-        dirty,
-        archive,
-    })
+    let status = sheprd_remote::work::git(&host, &checkout, status::ARGS, cancelled)?;
+    checkout_report(&status, &input.branch, archive)
 }
 
 /// Read the checkout's head, status, and archive script. Blocking: call only
@@ -352,34 +368,17 @@ fn probe(input: &Input, cancelled: &AtomicBool) -> crate::Result<Report> {
         deadline,
         &stop,
     )?;
-    let head = crate::git::git(
-        &checkout,
-        &["rev-parse", "--verify", "HEAD"],
-        "read HEAD",
-        deadline,
-        &stop,
-    )?;
-    let dirty = !crate::git::git(
-        &checkout,
-        &[
-            "status",
-            "--porcelain=v1",
-            "--untracked-files=normal",
-            "--ignore-submodules=none",
-        ],
-        "check uncommitted files",
-        deadline,
-        &stop,
-    )?
-    .is_empty();
     let archive =
         crate::worktree_scripts::read_config(&ConnectTarget::Local, &checkout, cancelled)?
             .is_some_and(|config| config.scripts.get(ScriptKind::Archive).is_some());
-    Ok(Report {
-        head,
-        dirty,
-        archive,
-    })
+    let status = crate::git::git(
+        &checkout,
+        status::ARGS,
+        "check uncommitted files",
+        deadline,
+        &stop,
+    )?;
+    checkout_report(&status, &input.branch, archive)
 }
 
 impl SheprdWindow {
@@ -451,31 +450,12 @@ impl SheprdWindow {
         let Some(candidate) = found else {
             return;
         };
-        let (sender, receiver) = mpsc::sync_channel(1);
-        let cancelled = Arc::new(AtomicBool::new(false));
-        let (input, cancellation) = (candidate.input.clone(), cancelled.clone());
-        cx.background_executor()
-            .spawn(async move {
-                let _ = sender.send(probe(&input, &cancellation));
-            })
-            .detach();
-        self.merged_cleanup.probe = Some(Probe {
-            candidate,
-            receiver,
-            cancelled,
-        });
+        self.merged_cleanup.probe = Some(Probe::start(candidate, ConnectTarget::Local, cx));
     }
 
     fn finish_merged_probe(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let result = match self
-            .merged_cleanup
-            .probe
-            .as_ref()
-            .map(|p| p.receiver.try_recv())
-        {
-            Some(Ok(result)) => result,
-            Some(Err(mpsc::TryRecvError::Empty)) | None => return,
-            Some(Err(mpsc::TryRecvError::Disconnected)) => Err(crate::Error::StaleWorkspace),
+        let Some(result) = self.merged_cleanup.probe.as_ref().and_then(Probe::poll) else {
+            return;
         };
         let Some(probe) = self.merged_cleanup.probe.take() else {
             return;
@@ -520,24 +500,7 @@ impl SheprdWindow {
         // A sweep was confirmed already, so even the focused one goes.
         let focused = snapshot.focused_workspace_id.as_deref() == Some(&candidate.workspace)
             && self.merged_cleanup.sweep.is_none();
-        // A Herdr 2 agent working or waiting in this Herdr 1 workspace keeps
-        // merged cleanup from removing the checkout under it.
-        let core_busy = self
-            .sessions(self.selected_endpoint)
-            .core
-            .as_ref()
-            .is_some_and(|core| {
-                core.agents.iter().any(|agent| {
-                    agent.workspace == candidate.workspace
-                        && matches!(agent.status, AgentStatus::Working | AgentStatus::Blocked)
-                })
-            });
-        let status = if core_busy {
-            AgentStatus::Working
-        } else {
-            workspace.agent_status
-        };
-        match decide_status(&candidate, &report, status, focused) {
+        match self.merged_decision(&candidate, &report, workspace.agent_status, focused, cx) {
             Err(skip) => {
                 tracing::debug!(?skip, "Merged worktree kept");
                 self.merged_cleanup.skipped(&candidate);
@@ -549,7 +512,7 @@ impl SheprdWindow {
                     self.merged_cleanup.next_scan = Some(now + ASK_DEFER);
                     return;
                 }
-                self.ask_merged_removal(&candidate.workspace, candidate.number, window, cx);
+                self.ask_merged_removal(&candidate, window, cx);
                 self.merged_cleanup.ledger.settle(candidate, None);
             }
             Ok(Action::Remove) => {
@@ -636,8 +599,12 @@ impl SheprdWindow {
     }
 }
 
+mod guard;
 mod kept;
+mod status;
 mod sweep;
+
+pub(crate) use guard::Suggestion;
 
 #[cfg(test)]
 mod tests;

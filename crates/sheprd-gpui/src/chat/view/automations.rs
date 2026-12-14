@@ -1,4 +1,4 @@
-//! The composer's automations button and its popover: the automations the
+//! The composer's Automations popover: the automations the
 //! chat can start on its pull request (approved `for_each = "pr"`
 //! triggers), a switch between this chat's PR and every open one, and a
 //! Run button each. The run then shows in the strip over the composer
@@ -12,7 +12,7 @@ use crate::i18n::fl;
 use crate::{SheprdWindow, config::corners, notifications::safe_text};
 use gpui::{prelude::*, *};
 
-/// The popover's width; narrower panes clip it as they clip the menus.
+/// Maximum width in a wide split.
 const WIDTH: f32 = 400.;
 
 /// Where the chat runs, which picks the automations of its repository.
@@ -25,38 +25,6 @@ pub(crate) fn chat_cwd(chat: &ChatPane) -> Option<&str> {
 }
 
 impl SheprdWindow {
-    /// The button beside the shortcuts', shown when the chat's host offers
-    /// it an automation.
-    pub(super) fn render_chat_automations_button(
-        &self,
-        chat: &ChatPane,
-        cx: &mut Context<Self>,
-    ) -> Option<Stateful<Div>> {
-        self.chat_automations(&chat.target, chat_cwd(chat))?;
-        let theme = &self.theme;
-        let open = chat.menu == Some(Menu::Automations);
-        let pane_id = chat.target.pane_id.clone();
-        let hint = SharedString::from(fl!("chat-automations-button"));
-        let (foreground, surface) = (theme.foreground, theme.surface);
-        let ink = if open { foreground } else { theme.subtext() };
-        Some(
-            self.chat_composer_action("chat-automations", "icons/automations.svg", ink)
-                .when(open, |button| button.bg(rgb(theme.active)))
-                .tooltip(move |_, cx| {
-                    cx.new(|_| crate::menu::SettingsHint {
-                        text: hint.clone(),
-                        foreground,
-                        surface,
-                    })
-                    .into()
-                })
-                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                    cx.stop_propagation();
-                    this.toggle_chat_menu(&pane_id, Menu::Automations, window, cx);
-                })),
-        )
-    }
-
     /// The popover over the composer while [`Menu::Automations`] is open.
     pub(super) fn render_chat_automations(
         &self,
@@ -203,9 +171,11 @@ impl SheprdWindow {
         Some(
             div()
                 .absolute()
-                .bottom(relative(1.))
+                .when(chat.long_form.open, |frame| frame.bottom(px(66.)))
+                .when(!chat.long_form.open, |frame| frame.bottom(relative(1.)))
                 .left(px(12.))
-                .w(px(WIDTH))
+                .right(px(12.))
+                .max_w(px(WIDTH))
                 .child(
                     div()
                         .id("chat-automations-popover")

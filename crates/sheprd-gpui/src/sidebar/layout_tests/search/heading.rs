@@ -1,8 +1,12 @@
-use super::*;
 use crate::{
-    sidebar::layout_tests::REPO_KEY,
+    SheprdWindow,
+    sidebar::layout_tests::{
+        REPO_KEY, full_draw,
+        search::{connected, type_query},
+    },
     worktree_notes::{Checkout, Notes},
 };
+use gpui::{Entity, Modifiers, px, size};
 
 fn placeholder(view: &Entity<SheprdWindow>, cx: &mut gpui::VisualTestContext) -> String {
     view.read_with(cx, |view, cx| {
@@ -11,21 +15,29 @@ fn placeholder(view: &Entity<SheprdWindow>, cx: &mut gpui::VisualTestContext) ->
 }
 
 #[gpui::test]
-fn the_heading_is_the_field_and_spans_a_rows_highlight(cx: &mut gpui::TestAppContext) {
+fn search_has_a_persistent_label_and_fixed_icon(cx: &mut gpui::TestAppContext) {
     let (view, cx) = cx.add_window_view(connected);
     cx.simulate_resize(size(px(800.), px(700.)));
     cx.run_until_parked();
     cx.update(|window, cx| full_draw(window, cx).clear(cx));
     let field = cx.debug_bounds("sidebar-search").unwrap();
-    let highlight = cx.debug_bounds("highlight-herdr").unwrap();
-    assert_eq!(field.left(), highlight.left());
-    assert_eq!(field.right(), highlight.right());
+    let icon = cx.debug_bounds("sidebar-search-icon").unwrap();
+    let text = cx.debug_bounds("header-label-spaces").unwrap();
+    if cfg!(windows) {
+        assert!(icon.left() >= text.right());
+    } else {
+        assert!(icon.right() <= text.left());
+    }
     let heading = cx.debug_bounds("header-spaces").unwrap();
     let list = cx.debug_bounds("spaces-scroll").unwrap();
     assert_eq!(list.top(), heading.bottom(), "no line besides the heading");
-    // At rest it reads as the heading.
+    assert_eq!(
+        field.left() - heading.left(),
+        heading.right() - field.right()
+    );
+    assert!(field.size.height >= px(28.));
     let label = placeholder(&view, cx);
-    assert!(label.eq_ignore_ascii_case("spaces"), "{label}");
+    assert_eq!(label, "Search spaces");
     assert!(cx.debug_bounds("sidebar-search-clear").is_none());
 
     cx.update(|window, cx| {
@@ -38,13 +50,20 @@ fn the_heading_is_the_field_and_spans_a_rows_highlight(cx: &mut gpui::TestAppCon
         "Devices, worktrees, branches, PRs, notes"
     );
 
-    cx.simulate_keystrokes("escape");
+    assert_eq!(cx.debug_bounds("sidebar-search-icon"), Some(icon));
+    assert_eq!(cx.debug_bounds("sidebar-search"), Some(field));
+    type_query(&view, "sidebar", cx);
+    assert_eq!(cx.debug_bounds("sidebar-search-icon"), Some(icon));
+    let clear = cx.debug_bounds("sidebar-search-clear").unwrap();
+    cx.simulate_click(clear.center(), Modifiers::none());
     cx.run_until_parked();
     cx.update(|window, cx| {
         assert!(view.read(cx).focus.is_focused(window));
         full_draw(window, cx).clear(cx);
     });
     assert_eq!(placeholder(&view, cx), label);
+    assert!(cx.debug_bounds("spaces-scroll").is_some());
+    assert!(cx.debug_bounds("sidebar-search-clear").is_none());
 }
 
 #[gpui::test]

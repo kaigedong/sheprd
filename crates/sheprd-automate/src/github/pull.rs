@@ -259,7 +259,7 @@ pub fn parse_open_prs_page(body: &Value) -> (Vec<PullRequest>, Option<String>) {
 
 /// Whether `author` is a genuine Greptile GitHub App bot (never a regular user
 /// or arbitrary substring match).
-fn is_trusted_greptile_author(author: Option<&Value>) -> bool {
+pub(super) fn is_trusted_greptile_author(author: Option<&Value>) -> bool {
     let Some(author) = author else {
         return false;
     };
@@ -723,7 +723,7 @@ fn ci_gate(pr: &PullRequest) -> PrGate {
 
 /// The commit Greptile's summary comment says it last reviewed, from its
 /// `.../commit/SHA` link.
-fn reviewed_commit(body: &str) -> Option<String> {
+pub(super) fn reviewed_commit(body: &str) -> Option<String> {
     let (_, after) = body.rsplit_once("Last reviewed commit")?;
     let (_, link) = after.split_once("/commit/")?;
     let sha = link

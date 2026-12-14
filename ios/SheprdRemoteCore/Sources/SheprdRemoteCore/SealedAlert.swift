@@ -8,6 +8,7 @@ import Foundation
 /// ciphertext.
 public struct SealedAlert: Codable, Hashable, Sendable {
     public enum Kind: String, Codable, Hashable, Sendable {
+        case prReady = "pr_ready"
         case question
         case turnEnded = "turn_ended"
         /// An agent in a plain terminal waits for the user, or finished:
@@ -65,7 +66,7 @@ public struct SealedAlert: Codable, Hashable, Sendable {
     public var computer: String
     public var pane: String
     public var title: String
-    /// Where the chat is, `workspace · title`, shown under the title.
+    /// Optional context below the headline, such as the repository and PR number.
     /// Older computers leave it out and put the place in `body`.
     public var subtitle: String
     public var body: String
@@ -119,10 +120,9 @@ public struct SealedAlert: Codable, Hashable, Sendable {
     /// Whether tapping this alert opens the terminal rather than a chat.
     public var opensTerminal: Bool { kind.isTerminal && !transcript }
 
-    /// The pull request a finished turn offers to open, when `pr` is a
-    /// GitHub pull request's page.
+    /// The verified destination for a ready alert or a finished turn’s Open PR action.
     public var pullRequest: AlertPullRequest? {
-        guard kind == .turnEnded else { return nil }
+        guard kind == .turnEnded || kind == .prReady else { return nil }
         return pr.flatMap(AlertPullRequest.init)
     }
 
@@ -298,7 +298,7 @@ public struct AlertPresentation: Hashable, Sendable {
             }
             category = (next ? Self.nextStepPullRequestCategoryPrefix : Self.pullRequestCategoryPrefix) + String(pull.number)
             actions.append(Self.openPullRequest(pull))
-        case .terminalAsking, .terminalDone, .error, .signature, .test, .other:
+        case .prReady, .terminalAsking, .terminalDone, .error, .signature, .test, .other:
             category = nil
             actions = []
         }

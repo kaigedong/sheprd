@@ -1,13 +1,13 @@
 ---
 title: Install
-blurb: Homebrew, Linux, Windows, Nix and the iOS beta.
+blurb: Homebrew, Linux, Windows, Nix and mobile apps.
 status: shipped
 platforms: macOS, Linux, Windows
 ---
 
 # Install
 
-Install the latest stable Sheprd release on macOS, Linux or Windows, or build it with Nix. This page also covers the iPhone and iPad beta and what you need from Herdr.
+Install the latest stable Sheprd release on macOS, Linux or Windows, or build it with Nix. This page also covers the iPhone, iPad and Android apps and what you need from Herdr.
 
 ## At a glance
 
@@ -17,7 +17,8 @@ Install the latest stable Sheprd release on macOS, Linux or Windows, or build it
 | Linux (APT, DNF, zypper or pacman) | `curl -fsSL https://sheprd.org/install.sh \| sh` |
 | Windows (PowerShell) | `irm https://sheprd.org/install.ps1 \| iex` |
 | Nix | `nix run github:sheprd-labs/sheprd` |
-| iPhone and iPad (beta) | Join on TestFlight: [sheprd.org/testflight](https://sheprd.org/testflight/) |
+| iPhone and iPad | [TestFlight beta](https://sheprd.org/testflight/) · [App Store](https://sheprd.org/ios/) (updates arrive later) |
+| Android | [Join the Google Play closed beta](https://sheprd.org/android/) |
 
 Every release also publishes manual downloads on [GitHub Releases](https://github.com/sheprd-labs/sheprd/releases): a macOS `.dmg`, Linux `.deb`, `.rpm`, Arch packages and tarballs, and Windows `.zip` files and `-setup.exe` installers. Each comes with a SHA-256 checksum.
 
@@ -122,7 +123,7 @@ A Nix install never updates itself. Update it through Nix.
 
 ## From source
 
-Install Rust with rustup and, on macOS, the Xcode command-line tools. Then:
+Install Rust with rustup, `just`, and the [build prerequisites for your platform](https://github.com/sheprd-labs/sheprd/blob/main/CONTRIBUTING.md#setup). Then run the following commands.
 
 ```sh
 git clone https://github.com/sheprd-labs/sheprd.git
@@ -130,14 +131,16 @@ cd sheprd
 just install
 ```
 
-This installs the optimized `sheprd` executable into Cargo's bin directory. On macOS it installs the standalone executable only; use Homebrew for the full app bundle. Linux and Windows build dependencies are listed in the [README](https://github.com/sheprd-labs/sheprd#from-source). Sheprd is not published on crates.io, so `cargo install sheprd` does not work. Source builds need their own herdr-core binary for Herdr 2 terminals.
+This installs the optimized `sheprd` executable and its helpers into Cargo's bin directory. On macOS, use Homebrew for the full app bundle. Sheprd is not published on crates.io, so `cargo install sheprd` does not work. Source builds need their own herdr-core binary for Herdr 2 terminals.
 
 ## iPhone and iPad
 
-The native iPhone and iPad app is a TestFlight beta and needs iOS 26. Nothing runs on the phone itself: the app pairs with Sheprd on your computer.
+On iOS or iPadOS 26 or later, join the [Sheprd Assistant beta on TestFlight](https://sheprd.org/testflight/) to get new features first. The [App Store](https://sheprd.org/ios/) version gets updates later.
 
-1. Install Apple's free TestFlight app from the App Store.
-2. Open [sheprd.org/testflight](https://sheprd.org/testflight/) on the device, tap **Join the TestFlight beta**, then **Accept** and **Install** in TestFlight. New builds arrive there as updates.
-3. In Sheprd on your computer, turn on remote control in Settings and open pairing. Scan the QR code with the app, or keep the phone nearby to pair over Bluetooth.
+## Android
 
-Beta builds can change or break between updates, and the invite link can change between betas; the TestFlight page always has the current one. See [Remote control](remote-control.md).
+On Android 10 or later, follow the [closed beta instructions](https://sheprd.org/android/) to join the testing group and install Sheprd from Google Play.
+
+## Pair your device
+
+In Sheprd on your computer, open **Settings → Remote control**, enable it and start pairing. Scan the QR code with the mobile app, compare the codes and approve the connection. Your agents run on the computer. See [Remote control](remote-control.md) for network and pairing options.

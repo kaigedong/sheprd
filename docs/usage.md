@@ -141,13 +141,17 @@ In a chat, a line under the composer shows, in every layout:
 
 - the estimated cost of one prompt at the chosen model and thinking level;
 - what this chat has used;
-- what the last hour used, from the plan's own reads.
+- what the last hour used, from the plan's own reads;
+- your pace against the plan's budget window (weekly when reported, else monthly, daily, or 5-hour), such as `using 1.5× weekly credit (out in 1d 4h)` when running ahead of an even spend across the window.
 
 Amounts are a percent of the 5-hour window once the provider is fitted, and
-API dollars before that. The tooltip says which, and whether the model and
-level are measured. The line has its own row, so it never crowds the model
-and thinking buttons; a narrow chat truncates it. The model and thinking menus show each other choice's
-factor against the current one: `0.3×`, or `~0.3×` while estimated.
+API dollars before that. The tooltip says which, whether the model and level
+are measured, and when the budget window runs out or resets. The line has its
+own row, so it never crowds the model and thinking buttons; on desktop, a
+narrow chat truncates the spend details before the budget pace, and on phones
+the budget pace sits on its own second line. The model and thinking menus show
+each other choice's factor against the current one: `0.3×`, or `~0.3×` while
+estimated.
 
 Above the composer, a draft that reads as light work (short, or a
 mechanical verb such as rename, commit, typo) suggests the smallest step down
@@ -163,6 +167,9 @@ chat's model is known, otherwise
 `sheprd_traces::credit::chat::ChatCredit` as JSON:
 
 - `prompt`, `chat` (`amount` and `dollars`), and `hour`: strings ready to show;
+- `pace`: optional budget pace (`rate`, `ratio`, `window`, `runs_out`,
+  `resets_in`, `exhausted`) against the plan's weekly (or longest recurring)
+  window;
 - `basis`: `measured`, `partly`, or `estimated`;
 - `factors`: each other choice's label, by setting id, then choice id;
 - `suggestion`: the setting and choice to send, the choice's name, and its

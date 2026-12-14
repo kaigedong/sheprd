@@ -112,6 +112,7 @@ internal fun SettingsCardItem(
     containerColor: Color = MaterialTheme.colorScheme.surfaceContainer,
     border: BorderStroke? = null,
     onClick: (() -> Unit)? = null,
+    enabled: Boolean = true,
     content: @Composable () -> Unit,
 ) {
     val shape = settingsItemShape(position)
@@ -119,7 +120,7 @@ internal fun SettingsCardItem(
         modifier = modifier
             .fillMaxWidth()
             .clip(shape)
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
+            .then(if (onClick != null) Modifier.clickable(enabled = enabled, onClick = onClick) else Modifier),
         shape = shape,
         color = containerColor,
         border = border,
@@ -164,8 +165,9 @@ internal fun SettingsNavRow(
     dotColor: Color? = null,
     badgeText: String? = null,
     badgeColor: Color = MaterialTheme.colorScheme.primary,
+    enabled: Boolean = true,
 ) {
-    SettingsCardItem(position = position, onClick = onClick) {
+    SettingsCardItem(position = position, onClick = onClick, enabled = enabled) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()

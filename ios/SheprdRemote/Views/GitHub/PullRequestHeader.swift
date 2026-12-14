@@ -16,10 +16,15 @@ struct PullRequestHeader: View {
     let origin: ReadOrigin?
     let sendLog: (PullRequestCheck) -> Void
 
-    private var badge: Home.PullRequest? { workspace?.pullRequest }
+    private var badge: Home.PullRequest? { workspace.flatMap { GitHubDirect.shared.badge(for: $0) } }
 
     private var summary: PullRequestSummary? {
-        if let pullRequest { return PullRequestSummary(pullRequest) }
+        if let pullRequest {
+            var summary = PullRequestSummary(pullRequest)
+            if let workspace, let target = PullRequestTarget(workspace: workspace, number: pullRequest.number),
+               GitHubDirect.shared.merges.contains(target) { summary.look = .merged }
+            return summary
+        }
         guard let number = checks.number ?? badge?.number else { return nil }
         let url = badge?.number == number ? badge?.url : nil
         return PullRequestSummary(number: number, url: url, look: PullRequestLook(tone: badge?.tone))

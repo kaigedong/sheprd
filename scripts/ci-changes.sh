@@ -11,7 +11,7 @@
 # change and covers only what the Windows release artifacts are made from,
 # `windows_native=` for the Windows GUI tests, `macos_release=` for the macOS
 # release builds, `relay_agent=` for the sheprd-relay-agent builds each
-# release ships, and `website=` for the Python-only sheprd.org and docs
+# release ships, and `website=` for the sheprd.org and docs
 # checks. A website-only change runs those and none of the native jobs.
 #
 # Every hosted job shares one account-wide runner limit, and macOS jobs a

@@ -45,7 +45,10 @@ fn the_relay_alerts_devices_with_handles_only() {
     register(&state, &relayed, handle());
     // A plain token, from an app older than the push relay.
     register(&state, &older_app, json!("9f".repeat(32)));
-    assert_eq!(alert_devices(&state), vec![relayed]);
+    assert_eq!(
+        alert_devices(&state).into_keys().collect::<Vec<_>>(),
+        vec![relayed]
+    );
 }
 
 #[test]
@@ -77,4 +80,44 @@ async fn during_a_relay_outage_an_alert_is_left_to_web_push_at_once() {
     .await
     .unwrap();
     assert!(!carried, "Web Push should carry it");
+}
+
+#[test]
+fn pr_ready_only_uses_the_opted_in_phones_budget_and_hold() {
+    let dir = tempfile::tempdir().unwrap();
+    let state = with_relay(dir.path());
+    let (on, _) = crate::web::tests::signed_in(&state, 3);
+    let (off, _) = crate::web::tests::signed_in(&state, 4);
+    register(&state, &off, handle());
+    state
+        .auth()
+        .devices_mut()
+        .set_apns(
+            &on,
+            Some(json!({"alert": handle(), "notify_key": notify_key(), "pr_ready": true})),
+        )
+        .unwrap();
+    for device in [&on, &off] {
+        state.near().set(device, true, now_ms());
+    }
+    let mut throttles = HashMap::new();
+    let mut holds = HashMap::new();
+    let mut outbox = Outbox::default();
+    let alert = Notification {
+        kind: Kind::PrReady,
+        clear: false,
+        pr: Some("https://github.com/acme/api/pull/7".into()),
+        ..Notification::cleared("pr:7")
+    };
+    offer(
+        &state,
+        &mut throttles,
+        &mut holds,
+        &mut outbox,
+        alert.clone(),
+    );
+    assert_eq!(holds.len(), 1);
+    assert_eq!(holds.get_mut(&on).unwrap().release(), vec![alert]);
+    assert!(!throttles.contains_key(&off));
+    assert!(outbox.queues.is_empty());
 }

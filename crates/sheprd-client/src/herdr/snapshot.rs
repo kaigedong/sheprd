@@ -245,7 +245,7 @@ pub struct CreatedTab {
     pub tab_id: String,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct CreatedPane {
     pub pane_id: String,
     /// Stable identity for callers that must not retry against a replaced pane.

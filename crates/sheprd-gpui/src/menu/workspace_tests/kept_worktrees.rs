@@ -102,6 +102,21 @@ fn a_kept_folder_outside_git_offers_no_worktrees(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn moonframe_open_shortcut_shows_existing_kept_checkouts(cx: &mut TestAppContext) {
+    let (view, cx, _) = window(cx, MAIN, Some(false));
+    cx.update(|window, cx| {
+        view.update(cx, |view, cx| {
+            view.hosted = true;
+            view.luau_new_worktree = true;
+            view.open_worktree_shortcut(crate::menu::WorktreeShortcut::Open, window, cx);
+            assert!(view.menu.page.is_none());
+            assert_eq!(view.hosted_new_worktree()["listing"], "existing");
+            assert!(view.focus.is_focused(window));
+        });
+    });
+}
+
+#[gpui::test]
 fn the_new_worktree_dialog_reads_the_kept_folder(cx: &mut TestAppContext) {
     let (view, cx, id) = window(cx, LINKED, Some(true));
     cx.update(|window, cx| {

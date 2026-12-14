@@ -1,6 +1,60 @@
 use crate::menu::worktree_tests::*;
 use crate::{embed::NewWorktreeEdit, teleport::AgentKind, worktree_landing::Landing};
 
+#[gpui::test]
+fn standalone_worktree_keeps_main_input_free(cx: &mut gpui::TestAppContext) {
+    let (view, cx) = cx.add_window_view(sidebar::layout_tests::fixture_window);
+    cx.update(|_, cx| {
+        view.update(cx, |view, _| {
+            view.endpoints[0].connection.target = sheprd_client::ConnectTarget::Local;
+            view.endpoints[0].label = "Development Mac".into();
+            view.hosted = true;
+            view.luau_new_worktree = true;
+        });
+    });
+    open_dialog(&view, cx, true, Tab::New);
+    cx.update(|window, cx| {
+        view.update(cx, |view, cx| {
+            assert!(view.menu.page.is_none());
+            assert!(view.focus.is_focused(window));
+            assert!(view.luau_new_worktree_open());
+            let form = view.hosted_new_worktree();
+            let local = &form["hosts"]["rows"][0];
+            assert_eq!(local["label"], crate::i18n::fl!("dispatch-local"));
+            assert_eq!(local["picked"], true);
+            view.hosted_new_worktree_edit(NewWorktreeEdit::Branch("keep/me".into()), window, cx);
+            view.hosted_new_worktree_edit(
+                NewWorktreeEdit::Prompt("Keep this draft".into()),
+                window,
+                cx,
+            );
+            view.open_workspace_menu("w3", Default::default(), window, cx);
+            assert_eq!(view.menu.page, Some(Page::Workspace));
+            assert!(view.menu.worktree.is_none());
+            assert_eq!(view.hosted_new_worktree()["branch"]["value"], "keep/me");
+            view.open_workspace_dialog(WorkspaceAction::NewWorktree, window, cx);
+            assert!(view.menu.page.is_none());
+            assert_eq!(
+                view.menu.worktree_source().unwrap().prompt.read(cx).text(),
+                "Keep this draft"
+            );
+            view.open_new_worktree(window, cx);
+            let raised = view.hosted_new_worktree();
+            assert_eq!(raised["session"], form["session"]);
+            assert_ne!(raised["raise"], form["raise"]);
+            view.hosted_new_worktree_edit(NewWorktreeEdit::Tab("PR".into()), window, cx);
+            assert_eq!(view.hosted_new_worktree()["listing"], "PR");
+            assert!(view.focus.is_focused(window));
+            view.open_keybinds(window, cx);
+            let focus = window.focused(cx);
+            view.hosted_new_worktree_edit(NewWorktreeEdit::Cancel, window, cx);
+            assert!(view.hosted_new_worktree().is_null());
+            assert_eq!(view.menu.page, Some(Page::Keybinds));
+            assert!(window.focused(cx) == focus);
+        });
+    });
+}
+
 /// In Moonframe's window the layout draws the branch form from the state
 /// the window publishes, and its edits drive the window's own dialog, so
 /// creating runs as from the window's form.
@@ -124,7 +178,7 @@ fn hosted_pr_search_uses_the_native_list_and_herdr_fallback(cx: &mut gpui::TestA
     assert!(cx.debug_bounds("worktree-tabs").is_none());
     cx.simulate_keystrokes("down");
     assert_eq!(
-        cx.update(|_, cx| view.read(cx).menu.worktree.as_ref().unwrap().selected),
+        cx.update(|_, cx| view.read(cx).menu.worktree_source().unwrap().selected),
         1
     );
     cx.simulate_input("fork");
@@ -139,7 +193,7 @@ fn hosted_pr_search_uses_the_native_list_and_herdr_fallback(cx: &mut gpui::TestA
             assert_eq!(state["name"]["value"], "#51 Fork contribution");
             assert_eq!(state["branch"]["value"], "pr/51");
             assert!(state["listing"].is_null());
-            let source = view.menu.worktree.as_ref().unwrap();
+            let source = view.menu.worktree_source().unwrap();
             assert!(!source.busy() && !source.lookup.loading);
             view.hosted_new_worktree_edit(NewWorktreeEdit::Tab("PR".into()), window, cx);
         });

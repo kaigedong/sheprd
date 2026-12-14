@@ -6,6 +6,28 @@ import XCTest
 /// and the Search tab finds chats and GitHub items.
 final class PhoneTabsTests: XCTestCase {
     @MainActor
+    func testSearchAppearsOnlyWhileExploringDemoOnUnpairedPhone() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .phone, "Exercises the iPhone tab bar.")
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-provisionalAlerts", "YES", "-AppleLanguages", "(en)"]
+        app.launch()
+
+        let explore = app.buttons["Explore the Demo"]
+        let search = app.tabBars.buttons["Search"].firstMatch
+        XCTAssertTrue(explore.waitForExistence(timeout: 10))
+        XCTAssertFalse(app.searchFields.firstMatch.exists)
+        XCTAssertFalse(search.exists)
+
+        explore.tap()
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        app.buttons["End"].tap()
+        XCTAssertTrue(explore.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.searchFields.firstMatch.exists)
+        XCTAssertFalse(search.exists)
+    }
+
+    @MainActor
     func testWorkspaceBackendIsSelectableInOneTap() throws {
         try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .phone, "Opens New Workspace from the iPhone tab bar.")
         continueAfterFailure = false
@@ -29,6 +51,42 @@ final class PhoneTabsTests: XCTestCase {
         herdr.tap()
         XCTAssertTrue(herdr.isSelected)
         XCTAssertFalse(segments["tmux"].isSelected)
+    }
+
+    @MainActor
+    func testWorkspaceAgentDefaults() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .phone, "Opens New Workspace from the iPhone tab bar.")
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-demo", "YES", "-hideDemoBar", "YES", "-AppleLanguages", "(en)"]
+        app.launch()
+        let create = app.buttons["newWorkspace"].firstMatch
+        XCTAssertTrue(create.waitForExistence(timeout: 10))
+        create.tap()
+        XCTAssertTrue(app.segmentedControls.buttons["Herdr"].waitForExistence(timeout: 8))
+        app.swipeUp()
+        app.buttons["Claude"].firstMatch.tap()
+        let toggle = app.switches["workspaceAutoAccept"].firstMatch
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+        let original = toggle.value as? String
+        toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
+        XCTAssertNotEqual(toggle.value as? String, original)
+        let summary = app.buttons["workspaceAgentDefaults"].firstMatch
+        summary.tap()
+        XCTAssertTrue(app.navigationBars["Claude defaults"].waitForExistence(timeout: 4))
+        attach(app, "Agent defaults")
+        let nextModel = summary.label.contains("Opus") ? "Sonnet" : "Opus"
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Model,")).firstMatch.tap()
+        app.buttons[nextModel].firstMatch.tap()
+        app.buttons["Done"].firstMatch.tap()
+        XCTAssertTrue(summary.waitForExistence(timeout: 4))
+        XCTAssertTrue(summary.label.contains(nextModel))
+        attach(app, "New Workspace")
+        app.buttons["Gemini"].firstMatch.tap()
+        XCTAssertFalse(summary.exists)
+        app.buttons["Claude"].firstMatch.tap()
+        XCTAssertTrue(summary.label.contains(nextModel))
+        XCTAssertNotEqual(toggle.value as? String, original)
     }
 
     @MainActor
@@ -117,6 +175,28 @@ final class PhoneTabsTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Pull Requests"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.staticTexts["Issues"].exists)
         attach(app, "Search: relay")
+    }
+
+    @MainActor
+    func testMorningRecapWaitsForATapAndPreparesADraft() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .phone, "Exercises the iPhone Ask bar.")
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-demo", "YES", "-hideDemoBar", "YES", "-demoMorning", "YES", "-AppleLanguages", "(en)"]
+        app.launch()
+        let bulb = app.buttons["morningRecap"].firstMatch
+        XCTAssertTrue(bulb.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["ask"].firstMatch.isHittable)
+        XCTAssertFalse(app.buttons["Remind me in 4 hours"].exists)
+        attach(app, "Morning bulb")
+        bulb.tap()
+        let ask = app.buttons["Ask an agent what to tackle first"].firstMatch
+        XCTAssertTrue(ask.waitForExistence(timeout: 5))
+        attach(app, "Morning recap")
+        ask.tap()
+        let field = app.descendants(matching: .any)["askField"].firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        XCTAssertTrue((field.value as? String)?.contains("sheprd-demo/forecast/pull/412") == true)
     }
 
     /// What is typed in the quick question stays when it is closed, and a

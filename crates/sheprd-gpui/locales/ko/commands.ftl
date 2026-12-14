@@ -97,6 +97,7 @@ commands-swap-pane-down = 아래 패인과 바꾸기
 commands-swap-pane-left = 왼쪽 패인과 바꾸기
 commands-swap-pane-right = 오른쪽 패인과 바꾸기
 commands-swap-pane-up = 위 패인과 바꾸기
+commands-take-tour = 투어 시작
 commands-themes = 테마
 commands-toggle-all-hosts = 모든 호스트 접기 또는 펼치기
 commands-toggle-pause-remote-hosts = 모든 원격 호스트 일시 정지 또는 다시 시작

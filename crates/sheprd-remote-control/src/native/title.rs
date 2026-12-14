@@ -1,6 +1,4 @@
-//! `POST /api/v2/chat/{pane}/title`: asks Claude, run once on its own, for a
-//! short title for the chat, and answers it. The phone
-//! then renames the chat, so the person sees the name before it is kept.
+//! A standalone title from the selected pane's own agent and recent context.
 
 use crate::{
     hub::{chat_title, row_summary},
@@ -25,6 +23,8 @@ pub(crate) async fn title(
     state.hub.layout().chat(&pane).ok_or(ApiError::NotFound)?;
     let link = state.hub.chat(&pane).ok_or(ApiError::NotFound)?;
     let (transcript, _) = link.base();
+    let agent = sheprd_client::one_shot::naming_agent(&transcript.agent)
+        .ok_or(ApiError::Invalid("unknown naming agent for this chat"))?;
     let input = row_summary::excerpt_of(&transcript);
     if input.is_empty() {
         return Err(ApiError::Invalid("nothing has been said in this chat yet"));
@@ -33,9 +33,12 @@ pub(crate) async fn title(
     let slot = row_summary::Slot::take()?;
     let title = tokio::task::spawn_blocking(move || {
         let _slot = slot;
-        chat_title::run(&input)
+        chat_title::run(agent, &input)
     })
     .await
-    .map_err(|_| row_summary::Error::from(sheprd_client::one_shot::Error::Failed))??;
+    .map_err(|_| row_summary::Error::Naming {
+        agent: agent.display_name(),
+        source: sheprd_client::one_shot::Error::Failed,
+    })??;
     Ok(Json(Answer { title }))
 }

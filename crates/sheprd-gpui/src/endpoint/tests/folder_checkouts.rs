@@ -8,7 +8,11 @@ use super::*;
 fn a_connection_update_keeps_the_folder_checkouts() {
     let mut endpoint = Endpoint::new(LOCAL.into(), "Local".into(), ConnectTarget::Local, true);
     let found = crate::session_model::FolderCheckouts::new(
-        [("/repo".to_owned(), sheprd_session::Worktree::default())].into(),
+        [(
+            "/repo".to_owned(),
+            crate::session_model::FolderCheckout::default(),
+        )]
+        .into(),
     );
     endpoint.live.folder_checkouts = found.clone();
     {

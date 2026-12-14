@@ -24,7 +24,7 @@ mod double_shift;
 mod edge_light;
 pub(crate) mod file_drop;
 mod file_links;
-pub(crate) use file_links::FileLink;
+pub(crate) use file_links::{FileLink, hold_editor_quit};
 mod find;
 mod flash;
 pub(crate) use commands::run_window_command;
@@ -828,7 +828,7 @@ impl SheprdWindow {
         self.tick_tour(window, cx);
         self.offer_app_rename(window, cx);
         self.offer_browser_skill(window, cx);
-        self.tick_suggestions(window, cx);
+        self.tick_suggestions(cx);
         self.poll_sessions(cx);
         self.flush_scrollbar(cx);
         self.flush_split(cx);
@@ -905,11 +905,11 @@ impl SheprdWindow {
         self.sync_remote_hosts(window, cx);
         self.reach_device_tags(cx);
         self.report_agent_focus(window, cx);
-        self.update_merged_cleanup(window, cx);
-        self.follow_removed_front(cx);
         if self.update_git() | self.update_rail_merge(cx) {
             cx.notify();
         }
+        self.update_merged_cleanup(window, cx);
+        self.follow_removed_front(cx);
         self.update_auto_pull(cx);
         if self.follow_changes_panel(cx) {
             cx.notify();

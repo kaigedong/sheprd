@@ -126,7 +126,7 @@ fn read(bytes: &[u8]) -> io::Result<App> {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("app.ipa");
     std::fs::write(&path, bytes).unwrap();
-    app(&path)
+    app(&path).map(|(app, _)| app)
 }
 
 const SHEPRD: &[(&str, &str)] = &[
@@ -232,4 +232,54 @@ fn a_dictionary_claiming_more_entries_than_its_bytes_hold_reads_as_nothing_at_on
     let started = std::time::Instant::now();
     assert_eq!(string(&plist, "CFBundleIdentifier"), None);
     assert!(started.elapsed() < std::time::Duration::from_secs(1));
+}
+
+#[test]
+fn only_the_main_apps_plist_and_small_loose_icon_supply_native_metadata() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("renamed.ipa");
+    let plist = br#"<plist><dict>
+        <key>Settings</key><dict>
+          <key>SheprdInstallVerification</key><string>1</string>
+          <key>CFBundleVersion</key><string>2</string>
+        </dict>
+        <!-- <key>SheprdInstallVerification</key><string>1</string> -->
+        <key>CFBundleIdentifier</key><string>org.example.read</string>
+        <key>CFBundleVersion</key><string>123</string>
+        <key>CFBundleShortVersionString</key><string>2.1</string>
+    </dict></plist>"#;
+    let png = b"\x89PNG\r\n\x1a\n";
+    for (icon, expected) in [
+        (png.as_slice(), Some(STANDARD.encode(png))),
+        (b"oops".as_slice(), None),
+        ([0; 100_000].as_slice(), None),
+    ] {
+        let bytes = zip(&[
+            ("Payload/A.app/Info.plist", plist, false),
+            ("Payload/Other.app/Icon.png", png, true),
+            ("Payload/A.app/AppIcon60x60@2x.png", icon, true),
+        ]);
+        std::fs::write(&path, bytes).unwrap();
+        let (_, details) = app(&path).unwrap();
+        assert_eq!(details.build.as_deref(), Some("123"));
+        assert!(!details.verification);
+        assert_eq!(details.icon, expected);
+    }
+}
+
+#[test]
+fn a_fallback_manifest_version_cannot_verify_a_build() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("Reader-99.ipa");
+    for field in ["CFBundleVersion", "CFBundleShortVersionString"] {
+        let bytes = ipa(
+            &[("CFBundleIdentifier", "org.example.read"), (field, "42")],
+            true,
+        );
+        std::fs::write(&path, bytes).unwrap();
+        let (app, details) = app(&path).unwrap();
+        assert_eq!(app.version, "42");
+        assert_eq!(details.build, None);
+        assert_eq!(details.icon, None);
+    }
 }

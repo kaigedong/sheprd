@@ -332,7 +332,7 @@ pub(crate) enum Mark {
     Wait,
 }
 
-/// One `pr_check` step as the strip shows it.
+/// One `pr_check` or `pr_land` step as the strip shows it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct CheckRow {
     pub(crate) label: String,
@@ -350,7 +350,7 @@ pub(crate) enum Outcome {
     Passed,
     /// Ended having prompted an agent about a failing check.
     Prompted,
-    /// Stopped, halted, failed, or never started.
+    /// Stopped, halted, failed, never started, or left its PR unmerged.
     Failed,
 }
 
@@ -372,6 +372,7 @@ pub(crate) fn strip(run: &ChatRun) -> Strip {
         .as_ref()
         .map_or(&[][..], |detail| &detail.steps[..]);
     let mut prompted = false;
+    let mut not_merged = false;
     let mut prs: Vec<String> = Vec::new();
     let mut checks = Vec::new();
     for step in steps {
@@ -387,14 +388,19 @@ pub(crate) fn strip(run: &ChatRun) -> Strip {
         if step.kind == "prompt_agent" && step.state == StepState::Succeeded {
             prompted = true;
         }
-        if step.kind != "pr_check" {
-            continue;
-        }
-        let requirement = rest
-            .strip_prefix("pr_check ")
-            .and_then(|rest| rest.split([':', ' ', ',']).next())
-            .unwrap_or_default();
-        let mut label = check_label(requirement);
+        let mut label = match step.kind.as_str() {
+            "pr_check" => check_label(
+                rest.strip_prefix("pr_check ")
+                    .and_then(|rest| rest.split([':', ' ', ',']).next())
+                    .unwrap_or_default(),
+            ),
+            "pr_land" => {
+                // The script goes on to tell the person, so the run completes.
+                not_merged |= matches!(step.state, StepState::Failed | StepState::Halted);
+                fl!("chat-automations-check-merged")
+            }
+            _ => continue,
+        };
         if prs.len() > 1
             && let Some(pr) = &pr
         {
@@ -427,6 +433,7 @@ pub(crate) fn strip(run: &ChatRun) -> Strip {
         // agent is not known, so it reads as running until they are.
         Some(_) if !run.finished() => Outcome::Running,
         Some(RunState::Running) => Outcome::Running,
+        Some(RunState::Completed) if not_merged => Outcome::Failed,
         Some(RunState::Completed) if prompted => Outcome::Prompted,
         Some(RunState::Completed) => Outcome::Passed,
         Some(RunState::Stopped | RunState::Halted | RunState::Failed | RunState::Interrupted) => {

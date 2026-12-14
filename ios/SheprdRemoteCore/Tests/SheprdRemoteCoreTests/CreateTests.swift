@@ -156,19 +156,15 @@ import Testing
         #expect(try JSONDecoder().decode(NewWorkspaceRequest.Source.self, from: JSONEncoder().encode(round)) == round)
     }
 
-    /// The values `generated_branches_are_namespaced_and_reproducible`
-    /// pins on the desktop, so the two clients keep proposing alike.
     @Test func proposedBranchesMatchTheDesktop() {
-        #expect(NewWorkspaceRequest.proposedBranch(seed: 0) == "worktree/brave-river-0000")
-        #expect(NewWorkspaceRequest.proposedBranch(seed: 9) == "worktree/calm-cloud-0009")
-        #expect(NewWorkspaceRequest.proposedBranch(seed: .max) == "worktree/silver-valley-ffff")
-    }
-
-    @Test func clockProposalsAreSeededInMicroseconds() {
-        let date = Date(timeIntervalSince1970: 1)
-        #expect(NewWorkspaceRequest.proposedBranch(at: date) == NewWorkspaceRequest.proposedBranch(seed: 1_000_000))
-        // A clock before 1970 still proposes a branch rather than trapping.
-        #expect(NewWorkspaceRequest.proposedBranch(at: Date(timeIntervalSince1970: -1)) == "worktree/brave-river-0000")
+        #expect(NewWorkspaceRequest.proposedBranch(seed: 0) == "worktree/able-acorn-0000")
+        #expect(NewWorkspaceRequest.proposedBranch(seed: 0x0081_0009) == "worktree/agile-arch-0009")
+        #expect(NewWorkspaceRequest.proposedBranch(seed: .max) == "worktree/wise-zebra-ffff")
+        let branches = (0..<(128 * 128)).map { pair in
+            NewWorkspaceRequest.proposedBranch(seed: (UInt64(pair) << 16) | 0xcafe)
+        }
+        #expect(branches.allSatisfy { $0.hasSuffix("-cafe") })
+        #expect(Set(branches).count == 128 * 128)
     }
 
     @Test func creationStatusFollowsEachStep() throws {

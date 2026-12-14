@@ -186,7 +186,7 @@ fn three_pane_native_sidebar_adds_clickable_project_header_and_extracts_main(
     cx.run_until_parked();
     view.read_with(cx, |view, _| {
         assert!(
-            view.sidebar_link.is_project_picked("sheprd"),
+            view.sidebar_link.is_project_picked(Some("local"), "sheprd"),
             "clicking project header should pick `sheprd`, got: {:?}",
             view.sidebar_link.pick
         );

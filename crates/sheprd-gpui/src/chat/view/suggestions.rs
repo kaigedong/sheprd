@@ -23,12 +23,11 @@ impl SheprdWindow {
         };
         // A stale click must never replace a draft that has moved on.
         let draft = input.read(cx).text().trim();
-        if pane.input() != ChatInput::Composer
-            || super::sign_in::wants_code(pane)
-            || !draft
+        let offered = (pane.menu == Some(Menu::Shortcuts) && draft.is_empty())
+            || draft
                 .strip_prefix('/')
-                .is_some_and(|typed| next_steps::COMMAND.starts_with(typed))
-        {
+                .is_some_and(|typed| next_steps::COMMAND.starts_with(typed));
+        if pane.input() != ChatInput::Composer || super::sign_in::wants_code(pane) || !offered {
             return;
         }
         let rows = next_steps::history(

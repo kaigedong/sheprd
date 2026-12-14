@@ -5,6 +5,7 @@ import SwiftUI
 /// it stands, and a button that asks which of the repository's methods
 /// to merge with before it does.
 struct PullRequestMergeSection: View {
+    let target: PullRequestTarget
     let detail: PullRequestDetail
     let login: String?
     let merging: Bool
@@ -53,14 +54,38 @@ struct PullRequestMergeSection: View {
             // `-githubDemo detail-merge` asks how to merge, for the simulator loop.
             .onAppear { if PullRequestDemo.opensMerge { confirmed = detail } }
             #endif
-            .confirmationDialog(
-                confirmTitle, isPresented: confirming, titleVisibility: .visible, presenting: confirmed
-            ) { confirmed in
-                ForEach(confirmed.merge?.methods ?? []) { method in
-                    Button(method.title) { onMerge(method, confirmed) }
+            .sheet(isPresented: confirming) {
+                if let confirmed, let merge = confirmed.merge {
+                    let base = confirmed.baseRef.isEmpty ? "the base branch" : confirmed.baseRef
+                    let saved = target.methodKey(login: login).flatMap { UserDefaults.standard.string(forKey: $0) }
+                    let last = PullRequestMergeMethod.lastUsed(saved, allowed: merge.methods)
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: Tokens.Space.l) {
+                            HStack {
+                                Text("Merge #\(String(confirmed.number)) into \(base)").font(.title2.bold())
+                                Spacer()
+                                IconCircleButton(systemImage: "xmark", label: "Cancel") { self.confirmed = nil }
+                            }
+                            Text(verbatim: [login.map { "@\($0)" }, confirmed.repository, String(merge.headOid.prefix(10))]
+                                .compactMap { $0 }.joined(separator: " · "))
+                                .font(.footnote).foregroundStyle(Color.primary.opacity(0.72))
+                            if merge.state == .unstable { status }
+                            MergeMethodPicker(methods: merge.methods, last: last, count: merge.commitCount, base: base) { method in
+                                self.confirmed = nil
+                                onMerge(method, confirmed)
+                            }
+                        }
+                        .padding(Tokens.Space.xl).padding(.top, Tokens.Space.m)
+                    }
+                    .presentationBackground(Color(uiColor: .secondarySystemGroupedBackground))
+                    .presentationDetents([.fraction(0.70), .large])
+                    .presentationDragIndicator(.visible)
                 }
-                Button("Cancel", role: .cancel) {}
             }
+            .onChange(of: target) { confirmed = nil }
+            .onChange(of: detail.merge?.methods) { confirmed = nil }
+            .onChange(of: detail.merge?.state) { confirmed = nil }
+            .onChange(of: detail.mergeBlocker) { confirmed = nil }
             // A push read while the dialog is open closes it, so what was
             // confirmed is always what was shown.
             .onChange(of: login) { confirmed = nil }
@@ -70,12 +95,6 @@ struct PullRequestMergeSection: View {
                 if head != confirmed?.merge?.headOid { confirmed = nil }
             }
         }
-    }
-
-    private var confirmTitle: String {
-        let account = login.map { "@\($0) · " } ?? ""
-        let revision = String(detail.merge?.headOid.prefix(10) ?? "")
-        return account + detail.repository + " · " + revision + "\n" + (detail.baseRef.isEmpty ? "Merge #\(detail.number)?" : "Merge #\(detail.number) into \(detail.baseRef)?")
     }
 
     @ViewBuilder private var status: some View {

@@ -130,3 +130,4 @@ fn reading_never_writes() -> anyhow::Result<()> {
 }
 
 mod catalog;
+mod sound;

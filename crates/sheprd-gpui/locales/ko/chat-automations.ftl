@@ -19,4 +19,5 @@ chat-automations-check-conflicts = 충돌
 chat-automations-check-ci = CI
 chat-automations-check-greptile = Greptile
 chat-automations-check-approved = 승인됨
+chat-automations-check-merged = 병합됨
 chat-automations-not-started = 실행이 시작되지 않았습니다. 자동화 섹션을 확인하세요.

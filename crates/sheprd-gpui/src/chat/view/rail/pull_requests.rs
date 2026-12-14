@@ -250,6 +250,7 @@ impl SheprdWindow {
             RailSection::PullRequests,
             Heading {
                 badge_color: rgb(theme.muted),
+                action: None,
                 below_header: None,
                 full: chat_section_rows(count) * LINE * 2.5,
                 step: None,
