@@ -31,8 +31,9 @@ use crate::{
 };
 
 use self::store::{
-    AntigravitySession, SessionFilter, SidebarPrefs, WorkspaceGroupIdx, db_mtime, default_db_path,
-    default_prefs_path, group_session_indices, home_dir, load_sessions, search_fts,
+    AntigravitySession, DEFAULT_WORKSPACE_NAME, SessionFilter, SidebarPrefs, WorkspaceGroupIdx,
+    WorkspaceOverride, db_mtime, default_db_path, default_prefs_path, group_session_indices,
+    home_dir, load_sessions, search_fts,
 };
 
 /// Whether a refresh should skip reading SQLite when the DB mtime is unchanged.
@@ -99,6 +100,8 @@ pub(crate) struct AntigravitySidebar {
     pub(super) expanded_limits: HashMap<String, usize>,
     /// Session whose `⋯` inline action drawer is currently expanded.
     pub(super) menu_session_id: Option<String>,
+    /// Session whose inline workspace picker is currently expanded.
+    pub(super) moving_session_id: Option<String>,
     /// Session currently being renamed inline.
     pub(super) renaming_session_id: Option<String>,
     pub(super) rename_input: Entity<SearchInput>,
@@ -159,6 +162,7 @@ impl AntigravitySidebar {
             filter: SessionFilter::All,
             expanded_limits: HashMap::new(),
             menu_session_id: None,
+            moving_session_id: None,
             renaming_session_id: None,
             rename_input,
             scroll: ScrollHandle::new(),
@@ -557,5 +561,61 @@ impl SheprdWindow {
         }
         self.antigravity_sidebar.bump_prefs(cx);
         cx.notify();
+    }
+
+    /// Reassigns a session to another workspace group (or `None` to reset to original).
+    pub(super) fn move_antigravity_session_workspace(
+        &mut self,
+        id: &str,
+        target: Option<WorkspaceOverride>,
+        cx: &mut Context<Self>,
+    ) {
+        let label = match target {
+            Some(ov) => {
+                let name = ov.name.clone();
+                self.antigravity_sidebar
+                    .prefs
+                    .workspace_overrides
+                    .insert(id.to_owned(), ov);
+                format!("已移动到「{name}」")
+            }
+            None => {
+                self.antigravity_sidebar
+                    .prefs
+                    .workspace_overrides
+                    .remove(id);
+                "已恢复原工作区归属".to_owned()
+            }
+        };
+        self.antigravity_sidebar.menu_session_id = None;
+        self.antigravity_sidebar.moving_session_id = None;
+        self.antigravity_sidebar.bump_prefs(cx);
+        self.show_flash(Flash::hint(label), cx);
+        cx.notify();
+    }
+
+    /// Distinct workspace destinations available in the inline move picker.
+    pub(super) fn antigravity_move_targets(&self) -> Vec<WorkspaceOverride> {
+        let mut seen = HashSet::new();
+        let mut targets = Vec::new();
+        for ov in self.antigravity_sidebar.prefs.workspace_overrides.values() {
+            if ov.name != DEFAULT_WORKSPACE_NAME && seen.insert(ov.name.clone()) {
+                targets.push(ov.clone());
+            }
+        }
+        for s in &self.antigravity_sidebar.sessions {
+            if s.workspace_name != DEFAULT_WORKSPACE_NAME && seen.insert(s.workspace_name.clone()) {
+                targets.push(WorkspaceOverride {
+                    name: s.workspace_name.clone(),
+                    path: s.workspace_path.clone(),
+                });
+            }
+        }
+        targets.sort_by(|a, b| a.name.cmp(&b.name));
+        targets.push(WorkspaceOverride {
+            name: DEFAULT_WORKSPACE_NAME.to_owned(),
+            path: None,
+        });
+        targets
     }
 }

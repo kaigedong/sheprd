@@ -6,8 +6,8 @@ use rusqlite::Connection;
 
 use super::store::{
     AntigravitySession, DEFAULT_WORKSPACE_KEY, DEFAULT_WORKSPACE_NAME, SessionFilter, SidebarPrefs,
-    build_fts_query, format_relative_time, group_session_indices, load_sessions, parse_timestamp,
-    parse_workspace_uri, search_fts,
+    WorkspaceOverride, build_fts_query, format_relative_time, group_session_indices, load_sessions,
+    parse_timestamp, parse_workspace_uri, search_fts,
 };
 
 fn sample_session(
@@ -178,4 +178,50 @@ fn group_sessions_breaks_equal_timestamp_ties_deterministically() {
     assert_eq!(grouped[1].key, "/repo/beta");
     assert_eq!(sessions[grouped[0].session_indices[0]].id, "s-a");
     assert_eq!(sessions[grouped[0].session_indices[1]].id, "s-a2");
+}
+
+#[test]
+fn workspace_overrides_regroup_sessions_and_match_search() {
+    let sessions = vec![
+        sample_session(
+            "s1",
+            "Sheprd Fix",
+            "/repo/ratio-backend",
+            "ratio-backend",
+            200,
+        ),
+        sample_session(
+            "s2",
+            "DNS Issue",
+            "/repo/ratio-backend",
+            "ratio-backend",
+            100,
+        ),
+    ];
+    let mut prefs = SidebarPrefs::default();
+    prefs.workspace_overrides.insert(
+        "s1".into(),
+        WorkspaceOverride {
+            name: "sheprd".into(),
+            path: Some(PathBuf::from("/Users/bobo/Documents/bobo/sheprd")),
+        },
+    );
+    prefs.workspace_overrides.insert(
+        "s2".into(),
+        WorkspaceOverride {
+            name: DEFAULT_WORKSPACE_NAME.into(),
+            path: None,
+        },
+    );
+
+    let open = HashSet::new();
+    let grouped = group_session_indices(&sessions, &prefs, &open, SessionFilter::All, "", None);
+    assert_eq!(grouped.len(), 2);
+    assert_eq!(grouped[0].name, "sheprd");
+    assert_eq!(grouped[1].key, DEFAULT_WORKSPACE_KEY);
+
+    let filtered =
+        group_session_indices(&sessions, &prefs, &open, SessionFilter::All, "sheprd", None);
+    assert_eq!(filtered.len(), 1);
+    assert_eq!(filtered[0].name, "sheprd");
 }

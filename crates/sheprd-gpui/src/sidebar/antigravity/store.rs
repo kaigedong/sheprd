@@ -110,6 +110,15 @@ pub(crate) struct WorkspaceGroupIdx {
     pub(crate) session_indices: Vec<usize>,
 }
 
+/// Optional user override for which workspace folder a session is grouped under
+/// in the sidebar (without altering the session's underlying `agy` database).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct WorkspaceOverride {
+    pub(crate) name: String,
+    #[serde(default)]
+    pub(crate) path: Option<PathBuf>,
+}
+
 /// User preferences persisted locally by Sheprd for the Antigravity sidebar.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -119,6 +128,7 @@ pub(crate) struct SidebarPrefs {
     pub(crate) pinned: BTreeSet<String>,
     pub(crate) archived: BTreeSet<String>,
     pub(crate) renamed: BTreeMap<String, String>,
+    pub(crate) workspace_overrides: BTreeMap<String, WorkspaceOverride>,
     pub(crate) collapsed_workspaces: BTreeSet<String>,
 }
 
@@ -336,7 +346,7 @@ pub(crate) fn group_session_indices(
     fts_hits: Option<&HashSet<String>>,
 ) -> Vec<WorkspaceGroupIdx> {
     let q = query.trim().to_lowercase();
-    let mut buckets: HashMap<&str, WorkspaceGroupIdx> = HashMap::new();
+    let mut buckets: HashMap<String, WorkspaceGroupIdx> = HashMap::new();
 
     for (idx, session) in sessions.iter().enumerate() {
         let is_archived = prefs.archived.contains(&session.id);
@@ -352,13 +362,38 @@ pub(crate) fn group_session_indices(
             continue;
         }
 
+        let (ws_key, ws_name, ws_path, ws_name_lower) =
+            if let Some(ov) = prefs.workspace_overrides.get(&session.id) {
+                let key = match &ov.path {
+                    Some(path) => path.to_string_lossy().into_owned(),
+                    None if ov.name == DEFAULT_WORKSPACE_NAME => DEFAULT_WORKSPACE_KEY.to_owned(),
+                    None => format!("custom:{}", ov.name),
+                };
+                (
+                    key,
+                    ov.name.as_str(),
+                    ov.path.clone(),
+                    Some(ov.name.to_lowercase()),
+                )
+            } else {
+                (
+                    session.workspace_key.clone(),
+                    session.workspace_name.as_str(),
+                    session.workspace_path.clone(),
+                    None,
+                )
+            };
+
         if !q.is_empty() {
             let custom_match = prefs
                 .renamed
                 .get(&session.id)
                 .is_some_and(|custom| custom.to_lowercase().contains(&q));
             let title_match = custom_match || session.title_lower.contains(&q);
-            let ws_match = session.workspace_name_lower.contains(&q);
+            let ws_match = match &ws_name_lower {
+                Some(lower) => lower.contains(&q),
+                None => session.workspace_name_lower.contains(&q),
+            };
             let id_match = session.id_lower.contains(&q);
             let fts_match = fts_hits.is_some_and(|hits| hits.contains(&session.id));
             if !(title_match || ws_match || id_match || fts_match) {
@@ -367,12 +402,12 @@ pub(crate) fn group_session_indices(
         }
 
         buckets
-            .entry(session.workspace_key.as_str())
+            .entry(ws_key.clone())
             .or_insert_with(|| WorkspaceGroupIdx {
-                key: session.workspace_key.clone(),
-                name: SharedString::from(session.workspace_name.clone()),
-                group_name: SharedString::from(format!("ag-ws-{}", session.workspace_key)),
-                path: session.workspace_path.clone(),
+                group_name: SharedString::from(format!("ag-ws-{ws_key}")),
+                key: ws_key,
+                name: SharedString::from(ws_name.to_owned()),
+                path: ws_path,
                 session_indices: Vec::new(),
             })
             .session_indices

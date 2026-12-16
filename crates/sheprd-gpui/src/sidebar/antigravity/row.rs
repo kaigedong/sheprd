@@ -29,6 +29,7 @@ impl SheprdWindow {
         let is_pinned = self.antigravity_sidebar.prefs.pinned.contains(id_str);
         let is_archived = self.antigravity_sidebar.prefs.archived.contains(id_str);
         let menu_open = self.antigravity_sidebar.menu_session_id.as_deref() == Some(id_str);
+        let moving = self.antigravity_sidebar.moving_session_id.as_deref() == Some(id_str);
         let renaming = self.antigravity_sidebar.renaming_session_id.as_deref() == Some(id_str);
 
         if renaming {
@@ -222,6 +223,7 @@ impl SheprdWindow {
         let rename_id = session.id.clone();
         let rename_title = title.to_string();
         let copy_id = session.id.clone();
+        let move_toggle_id = session.id.clone();
         let arch_id = session.id.clone();
 
         let action_bar = div()
@@ -255,6 +257,28 @@ impl SheprdWindow {
                             window,
                             cx,
                         );
+                    })),
+            )
+            .child(
+                div()
+                    .id(("ag-act-move", session_idx))
+                    .px(px(6.))
+                    .py(px(2.))
+                    .rounded(px(5.))
+                    .cursor_pointer()
+                    .when(moving, |el| el.text_color(rgb(p.accent)))
+                    .hover(move |s| s.bg(p.soft_hover))
+                    .child("移动工作区")
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if this.antigravity_sidebar.moving_session_id.as_deref()
+                            == Some(move_toggle_id.as_str())
+                        {
+                            this.antigravity_sidebar.moving_session_id = None;
+                        } else {
+                            this.antigravity_sidebar.moving_session_id =
+                                Some(move_toggle_id.clone());
+                        }
+                        cx.notify();
                     })),
             )
             .child(
@@ -306,7 +330,65 @@ impl SheprdWindow {
                     })),
             );
 
-        div().flex().flex_col().child(row).child(action_bar)
+        let mut container = div().flex().flex_col().child(row).child(action_bar);
+        if moving {
+            let targets = self.antigravity_move_targets();
+            let mut picker = div()
+                .ml(px(26.))
+                .mr(px(8.))
+                .mb(px(4.))
+                .px(px(6.))
+                .py(px(4.))
+                .rounded(px(8.))
+                .bg(rgb(p.theme.surface))
+                .border_1()
+                .border_color(rgb(p.theme.active))
+                .flex()
+                .flex_wrap()
+                .gap(px(4.))
+                .text_size(px((p.font_size - 1.5).max(10.5)));
+            for (t_idx, target) in targets.into_iter().enumerate() {
+                let sid = session.id.clone();
+                let label = target.name.clone();
+                picker = picker.child(
+                    div()
+                        .id(("ag-mv-dst", session_idx * 128 + t_idx))
+                        .px(px(6.))
+                        .py(px(2.))
+                        .rounded(px(5.))
+                        .cursor_pointer()
+                        .hover(move |s| s.bg(p.soft_hover))
+                        .child(label)
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.move_antigravity_session_workspace(&sid, Some(target.clone()), cx);
+                        })),
+                );
+            }
+            if self
+                .antigravity_sidebar
+                .prefs
+                .workspace_overrides
+                .contains_key(id_str)
+            {
+                let sid = session.id.clone();
+                picker = picker.child(
+                    div()
+                        .id(("ag-mv-reset", session_idx))
+                        .px(px(6.))
+                        .py(px(2.))
+                        .rounded(px(5.))
+                        .cursor_pointer()
+                        .text_color(rgb(p.subtext))
+                        .hover(move |s| s.bg(p.soft_hover))
+                        .child("恢复默认")
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.move_antigravity_session_workspace(&sid, None, cx);
+                        })),
+                );
+            }
+            container = container.child(picker);
+        }
+        container
     }
 
     fn render_ag_rename_row(&self, p: SidebarPalette<'_>, cx: &mut Context<Self>) -> Div {
