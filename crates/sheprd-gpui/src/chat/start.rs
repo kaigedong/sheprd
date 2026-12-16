@@ -578,10 +578,11 @@ impl SheprdWindow {
                     .map(|pane| pane.workspace_id.as_str())
                     .or(snapshot.focused_workspace_id.as_deref())
                     .ok_or(Error::NoWorkspace)?;
-                // A resumed session runs in its own folder, whatever the pane's.
-                let cwd = match &self.chats.resume {
-                    Some(resume) => Some(resume.cwd.to_string_lossy()),
-                    None => pane
+                // A resumed session (or workspace-picked new chat) runs in its own folder.
+                let cwd = match (&self.chats.resume, &self.chats.start_cwd) {
+                    (Some(resume), _) => Some(resume.cwd.to_string_lossy()),
+                    (None, Some(dir)) => Some(dir.to_string_lossy()),
+                    (None, None) => pane
                         .and_then(|pane| pane.foreground_cwd.as_deref().or(pane.cwd.as_deref()))
                         .map(Cow::Borrowed),
                 };

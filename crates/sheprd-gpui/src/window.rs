@@ -160,6 +160,7 @@ pub(crate) struct SheprdWindow {
     /// The expanded Sheprd announcement's text, scrolled by the keyboard
     /// as well as the mouse; see `sheprd_announcement`.
     pub(crate) announcement_scroll: ScrollHandle,
+    pub(crate) antigravity_sidebar: sidebar::antigravity::AntigravitySidebar,
     /// A tab torn off another window, waiting for its host to be listed.
     pub(crate) arrival: Option<tab_tear::TornTab>,
     /// Automatic background renaming of unnamed spaces after an agent round trip.

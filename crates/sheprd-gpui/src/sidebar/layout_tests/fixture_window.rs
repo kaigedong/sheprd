@@ -293,6 +293,7 @@ pub(crate) fn fixture_window(window: &mut Window, cx: &mut Context<SheprdWindow>
         sidebar_nested_tab_reorder: Default::default(),
         sidebar_folded: Default::default(),
         sidebar_search: crate::sidebar::SidebarSearch::new(cx),
+        antigravity_sidebar: crate::sidebar::antigravity::AntigravitySidebar::new(cx),
         sidebar_slide: Default::default(),
         _poll: Task::ready(()),
         _activation: cx.observe_window_activation(window, |_, _, _| {}),

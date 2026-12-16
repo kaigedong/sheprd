@@ -719,17 +719,22 @@ impl SheprdWindow {
             .border_e(px(1.))
             .border_color(rgb(theme.active))
             .when(expanded, |title| {
-                title.child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .truncate()
-                        .child(label(panel).to_uppercase()),
-                )
+                if panel == ActivityPanel::Workspaces {
+                    title.child(self.render_antigravity_title_switch(&label(panel), cx))
+                } else {
+                    title.child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .child(label(panel).to_uppercase()),
+                    )
+                }
             })
             .when(
                 expanded
                     && panel == ActivityPanel::Workspaces
+                    && !self.antigravity_sidebar.is_active_view()
                     && self.spaces_actions_in_title(window),
                 |title| {
                     let look = crate::sidebar::layout::for_config(&self.config, self.fill());

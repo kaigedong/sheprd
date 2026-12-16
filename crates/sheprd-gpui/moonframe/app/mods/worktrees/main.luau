@@ -154,10 +154,12 @@ end
 
 local function view_popover_content(props: {
 	grouped: boolean,
+	antigravity: boolean,
 	has_groups: boolean,
 	has_host_grouping: boolean,
 	workspace_count: number,
 	group_count: number,
+	antigravity_count: number,
 	host_mode: string,
 	theme: any,
 	labels: any,
@@ -166,42 +168,49 @@ local function view_popover_content(props: {
 	local labels = props.labels
 	local items = {}
 
+	table.insert(items, popover_section_label(label(labels, "sidebar_view", "SIDEBAR VIEW")))
+	table.insert(items, popover_option {
+		icon = if not props.grouped and not props.antigravity then "check" else nil,
+		title = label(labels, "workspaces", "Workspaces"),
+		desc = label(labels, "workspaces_desc", "All hosts, repositories & worktrees"),
+		badge = if props.workspace_count > 0 then tostring(props.workspace_count) else nil,
+		selected = not props.grouped and not props.antigravity,
+		msg = { set_view = "workspaces" },
+		theme = theme,
+	})
 	if props.has_groups then
-		table.insert(items, popover_section_label(label(labels, "sidebar_view", "SIDEBAR VIEW")))
 		table.insert(items, popover_option {
-			icon = if not props.grouped then "check" else nil,
-			title = label(labels, "workspaces", "Workspaces"),
-			desc = label(labels, "workspaces_desc", "All hosts, repositories & worktrees"),
-			badge = if props.workspace_count > 0 then tostring(props.workspace_count) else nil,
-			selected = not props.grouped,
-			msg = { set_grouped = false },
-			theme = theme,
-		})
-		table.insert(items, popover_option {
-			icon = if props.grouped then "check" else nil,
+			icon = if props.grouped and not props.antigravity then "check" else nil,
 			title = label(labels, "project_groups", "Project Groups"),
 			desc = label(labels, "project_groups_desc", "Custom folders & multi-repo agents"),
 			badge = if props.group_count > 0 then tostring(props.group_count) else nil,
-			selected = props.grouped,
-			msg = { set_grouped = true },
+			selected = props.grouped and not props.antigravity,
+			msg = { set_view = "groups" },
 			theme = theme,
 		})
 	end
+	table.insert(items, popover_option {
+		icon = if props.antigravity then "check" else nil,
+		title = "Antigravity 会话",
+		desc = "按工作区分组，随时恢复已关闭会话",
+		badge = if props.antigravity_count > 0 then tostring(props.antigravity_count) else nil,
+		selected = props.antigravity,
+		msg = { set_view = "antigravity" },
+		theme = theme,
+	})
 
 	if props.has_host_grouping then
-		if props.has_groups then
-			table.insert(items, ui.row {
-				height = 1,
-				shrink = false,
-				style = { background = theme.active, margin = { x = 6, y = 4 } },
-			})
-		end
+		table.insert(items, ui.row {
+			height = 1,
+			shrink = false,
+			style = { background = theme.active, margin = { x = 6, y = 4 } },
+		})
 		table.insert(items, popover_section_label(label(labels, "host_grouping", "HOST GROUPING")))
 		table.insert(items, popover_option {
 			icon = if props.host_mode == "by_host" then "circle-check" else "circle",
 			title = label(labels, "by_host", "By host"),
 			desc = label(labels, "by_host_desc", "Grouped under each device"),
-			selected = not props.grouped and props.host_mode == "by_host",
+			selected = not props.grouped and not props.antigravity and props.host_mode == "by_host",
 			msg = { pick_host_grouping = "by_host" },
 			theme = theme,
 		})
@@ -209,7 +218,7 @@ local function view_popover_content(props: {
 			icon = if props.host_mode == "merged" then "circle-check" else "circle",
 			title = label(labels, "merged", "Merged by project"),
 			desc = label(labels, "merged_desc", "Same repo combined across hosts"),
-			selected = not props.grouped and props.host_mode == "merged",
+			selected = not props.grouped and not props.antigravity and props.host_mode == "merged",
 			msg = { pick_host_grouping = "merged" },
 			theme = theme,
 		})
@@ -217,7 +226,7 @@ local function view_popover_content(props: {
 			icon = if props.host_mode == "hide_host" then "circle-check" else "circle",
 			title = label(labels, "hide_host", "Hide host headings"),
 			desc = label(labels, "hide_host_desc", "Flat worktrees directly under repos"),
-			selected = not props.grouped and props.host_mode == "hide_host",
+			selected = not props.grouped and not props.antigravity and props.host_mode == "hide_host",
 			msg = { pick_host_grouping = "hide_host" },
 			theme = theme,
 		})
@@ -240,14 +249,17 @@ return mod {
 	init = function(previous)
 		return {
 			grouped = previous and previous.grouped or false,
+			antigravity = previous and previous.antigravity,
 			menu_open = false,
 		}
 	end,
 	update = function(state, msg)
 		if msg == "toggle" then
 			state.grouped = not state.grouped
+			state.antigravity = false
 			state.menu_open = false
 			state.name, state.remove = nil, nil
+			return state, { { to = SHEPRD, msg = { set_antigravity_sessions = false } } }
 		elseif msg == "toggle_menu" then
 			state.menu_open = not state.menu_open
 		elseif msg == "close_menu" then
@@ -257,15 +269,28 @@ return mod {
 			state.name = ""
 		elseif msg == "cancel" then
 			state.name, state.remove = nil, nil
+		elseif type(msg) == "table" and msg.set_view ~= nil then
+			local v = msg.set_view
+			state.grouped = v == "groups"
+			state.antigravity = v == "antigravity"
+			state.menu_open = false
+			state.name, state.remove = nil, nil
+			return state, { { to = SHEPRD, msg = { set_antigravity_sessions = state.antigravity } } }
 		elseif type(msg) == "table" and msg.set_grouped ~= nil then
 			state.grouped = msg.set_grouped == true
+			state.antigravity = false
 			state.menu_open = false
 			state.name, state.remove = nil, nil
+			return state, { { to = SHEPRD, msg = { set_antigravity_sessions = false } } }
 		elseif type(msg) == "table" and msg.pick_host_grouping then
 			state.grouped = false
+			state.antigravity = false
 			state.menu_open = false
 			state.name, state.remove = nil, nil
-			return state, { { to = SHEPRD, msg = { set_merge_hosts = msg.pick_host_grouping } } }
+			return state, {
+				{ to = SHEPRD, msg = { set_antigravity_sessions = false } },
+				{ to = SHEPRD, msg = { set_merge_hosts = msg.pick_host_grouping } },
+			}
 		elseif type(msg) == "table" and msg.edit then
 			state.name = msg.value or ""
 		elseif type(msg) == "table" and msg.create and state.name then
@@ -294,10 +319,12 @@ return mod {
 		end
 		local height = sheprd.sidebar_title_height or 0
 		local has_groups = device ~= nil
-		local grouped = height > 0 and has_groups and state.grouped == true
+		local antigravity_count = sheprd.antigravity_sessions_count or 0
+		local antigravity = height > 0 and (if state.antigravity ~= nil then state.antigravity == true else sheprd.antigravity_sessions_active == true)
+		local grouped = height > 0 and not antigravity and has_groups and state.grouped == true
 		local group_count = if has_groups then #device.project_groups else 0
 		local has_host_grouping = sheprd.moonframe_layouts == true and #devices > 1
-		local has_menu = has_groups or has_host_grouping
+		local has_menu = true
 		local host_mode = if sheprd.hide_host == true then "hide_host"
 			elseif sheprd.merge_hosts == true then "merged"
 			else "by_host"
@@ -336,20 +363,20 @@ return mod {
 
 		local menu_open = has_menu and state.menu_open == true
 
-		-- Title label with animated slot swap between Workspaces and Project Groups.
+		-- Title label with animated slot swap between Workspaces, Project Groups, and Antigravity Sessions.
 		local title_slot = ui.row {
-			key = if grouped then "title-groups" else "title-workspaces",
+			key = if antigravity then "title-antigravity" elseif grouped then "title-groups" else "title-workspaces",
 			class = "mf-spaces-slot",
 			align = "center",
 			gap = "small",
 			shrink = false,
 			ui.icon {
-				if grouped then "folder" else "app-terminal",
+				if antigravity then "app-sparkles" elseif grouped then "folder" else "app-terminal",
 				size = "small",
-				style = { color = if grouped then theme.accent else theme.subtext },
+				style = { color = if antigravity or grouped then theme.accent else theme.subtext },
 			},
 			ui.text {
-				if grouped then label(labels, "project_groups", "Project Groups") else label(labels, "workspaces", "Workspaces"),
+				if antigravity then "Antigravity 会话" elseif grouped then label(labels, "project_groups", "Project Groups") else label(labels, "workspaces", "Workspaces"),
 				size = "small",
 				weight = "bold",
 				truncate = true,
@@ -398,10 +425,12 @@ return mod {
 				keys = { escape = "close_menu" },
 				content = view_popover_content {
 					grouped = grouped,
+					antigravity = antigravity,
 					has_groups = has_groups,
 					has_host_grouping = has_host_grouping,
 					workspace_count = workspace_count,
 					group_count = group_count,
+					antigravity_count = antigravity_count,
 					host_mode = host_mode,
 					theme = theme,
 					labels = labels,
@@ -418,9 +447,9 @@ return mod {
 		end
 
 		-- Right-side contextual actions swap smoothly while the sidebar toggle stays pinned.
-		local show_sweep = not grouped and (sheprd.merged or 0) > 0
-		local show_fold = not grouped and sheprd.hosts_folded ~= nil and not (sheprd.merge_hosts == true)
-		local show_pause = not grouped and sheprd.remote_paused ~= nil
+		local show_sweep = not grouped and not antigravity and (sheprd.merged or 0) > 0
+		local show_fold = not grouped and not antigravity and sheprd.hosts_folded ~= nil and not (sheprd.merge_hosts == true)
+		local show_pause = not grouped and not antigravity and sheprd.remote_paused ~= nil
 		local has_context_actions = grouped or show_sweep or show_fold or show_pause
 
 		local context_actions = if grouped then
@@ -506,7 +535,19 @@ return mod {
 			text_button(label(labels, "cancel", "Cancel"), "cancel"),
 		} else false
 
-		local body = if grouped then
+		local body = if antigravity then
+			ui.column {
+				key = "pane-antigravity",
+				class = "mf-spaces-pane",
+				grow = true,
+				gap = "none",
+				ui.view {
+					name = "sheprd",
+					id = "antigravity_sessions",
+					props = { region = "antigravity_sessions" },
+				},
+			}
+		elseif grouped then
 			ui.column {
 				key = "pane-groups",
 				class = "mf-spaces-pane",

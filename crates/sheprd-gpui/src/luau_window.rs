@@ -277,6 +277,7 @@ fn action(message: &Data) -> Option<Action> {
                 })
                 .map(Action::SetMergeHosts)
         })
+        .or_else(|| flag("set_antigravity_sessions").map(Action::SetAntigravitySessionsView))
         .or_else(|| flag("three_pane").map(Action::SetThreePane))
         .or_else(|| {
             text("reveal_workspace").map(|workspace| Action::RevealWorkspace {
@@ -558,6 +559,7 @@ impl SheprdRegion {
                 Some(Region::WorktreesHostedHeader)
             }
             Some("worktrees") => Some(Region::Worktrees),
+            Some("antigravity_sessions") => Some(Region::AntigravitySessions),
             Some("agents") => Some(Region::Agents),
             Some("sidebar_actions") => Some(Region::SidebarActions),
             Some("build") => Some(Region::Build),

@@ -658,6 +658,9 @@ pub(crate) struct Chats {
     /// Extra CLI flags (such as `--mcp-server` or `--load`) for the single
     /// local chat start in progress; cleared immediately after launch.
     pub(crate) extra_args: Vec<String>,
+    /// Optional working directory override for starting a new chat from the
+    /// Antigravity workspace sidebar.
+    pub(crate) start_cwd: Option<std::path::PathBuf>,
     /// The herdr-core agent moving into a chat, one at a time with the above.
     pub(crate) converting_core: Option<super::convert::CoreJob>,
     /// Last attachment decision logged for the daemon's focused pane.

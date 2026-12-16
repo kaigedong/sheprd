@@ -21,6 +21,8 @@ pub enum Region {
     /// Native workspaces list mounted beneath a Moonframe layout header that
     /// already draws the view switcher, grouping controls, and sidebar toggle.
     WorktreesHostedHeader,
+    /// DeepSeek-style Antigravity (`agy acp`) workspace & session sidebar view.
+    AntigravitySessions,
     /// Search and virtualized results inside the new worktree dialog.
     WorktreeListing,
     Agents,
@@ -62,6 +64,7 @@ impl Region {
                 | Self::SidebarActions
                 | Self::Worktrees
                 | Self::WorktreesHostedHeader
+                | Self::AntigravitySessions
                 | Self::Agents
                 | Self::Devices
                 | Self::Sidebar
@@ -234,6 +237,7 @@ impl SheprdWindow {
                     root.child(list).child(drag).into_any_element()
                 }
             }
+            Region::AntigravitySessions => self.render_antigravity_sessions_region(window, cx),
             Region::SidebarActions => self
                 .sidebar_list_root()
                 .child(self.sidebar_actions(cx))

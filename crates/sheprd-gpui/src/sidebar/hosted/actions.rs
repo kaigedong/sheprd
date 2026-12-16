@@ -102,6 +102,8 @@ pub enum Action {
     ToggleMergeHosts,
     /// Sets `[sidebar] merge_hosts` directly to a chosen grouping mode.
     SetMergeHosts(crate::config::MergeHosts),
+    /// Persists whether the Moonframe sidebar is showing the Antigravity Sessions view.
+    SetAntigravitySessionsView(bool),
     /// Opens the usage panel of the provider with this id, as a click on
     /// its status bar segment does.
     Usage(String),
@@ -342,6 +344,9 @@ impl SheprdWindow {
                 if self.config.features.moonframe_layouts {
                     self.set_merge_hosts(mode, cx);
                 }
+            }
+            Action::SetAntigravitySessionsView(active) => {
+                self.set_antigravity_sessions_view(active, cx);
             }
             Action::ToggleDevice(id) => self.toggle_device(&id, cx),
             Action::Usage(id) => self.open_hosted_usage(&id, pointer.x, window, cx),

@@ -63,8 +63,14 @@ impl SheprdWindow {
         let agents_panel = self.config.show_agents
             && self.config.agents_placement == AgentsPlacement::Panel
             && self.config.layout.mode.lists_workspaces();
-        let (mut spaces, drag) = self.sidebar_worktrees(indicators, width, window, cx);
-        spaces.style().flex_grow = Some(if agents_panel { split } else { 1. });
+        let antigravity_view = self.antigravity_sidebar.is_active_view();
+        let (spaces, drag) = if antigravity_view {
+            (None, None)
+        } else {
+            let (mut spaces, drag) = self.sidebar_worktrees(indicators, width, window, cx);
+            spaces.style().flex_grow = Some(if agents_panel { split } else { 1. });
+            (Some(spaces), Some(drag))
+        };
         div()
             .id("sidebar")
             .debug_selector(|| "sidebar".into())
@@ -85,16 +91,22 @@ impl SheprdWindow {
             .bg(self.fill().panel(theme.sidebar_background()))
             .border_e(px(1.))
             .border_color(rgb(theme.active))
-            .child(spaces.child(self.sidebar_actions(cx)))
-            .when(agents_panel, |sidebar| {
-                let mut agents = self.render_agent_section(indicators, width, window, cx);
-                agents.style().flex_grow = Some(1. - split);
-                sidebar
-                    .child(self.sidebar_split_edge(theme, cx))
-                    .child(agents)
+            .when(antigravity_view, |s| {
+                s.child(self.render_antigravity_sessions_panel(window, cx))
             })
-            .children(self.render_mod_sidebar_sections(cx))
-            .children(self.render_pinned_droplets_shelf(cx))
+            .when_some(spaces, |sidebar, spaces| {
+                sidebar
+                    .child(spaces.child(self.sidebar_actions(cx)))
+                    .when(agents_panel, |sidebar| {
+                        let mut agents = self.render_agent_section(indicators, width, window, cx);
+                        agents.style().flex_grow = Some(1. - split);
+                        sidebar
+                            .child(self.sidebar_split_edge(theme, cx))
+                            .child(agents)
+                    })
+                    .children(self.render_mod_sidebar_sections(cx))
+                    .children(self.render_pinned_droplets_shelf(cx))
+            })
             .map(|sidebar| {
                 if self.device_footer_shown() {
                     sidebar.child(self.render_device_footer(cx))
@@ -103,7 +115,7 @@ impl SheprdWindow {
                 }
             })
             .child(self.sidebar_width_edge(width, cx))
-            .child(drag)
+            .children(drag)
     }
 
     pub(crate) fn sidebar_worktrees(

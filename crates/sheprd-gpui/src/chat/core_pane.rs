@@ -569,6 +569,8 @@ impl SheprdWindow {
         if let Some(resume) = &self.chats.resume {
             resume.insert_into(&mut spawn.argv);
             spawn.cwd = Some(resume.cwd.clone());
+        } else if let Some(dir) = &self.chats.start_cwd {
+            spawn.cwd = Some(dir.clone());
         }
         if route == Route::Local && !self.chats.extra_args.is_empty() {
             let at = spawn.argv.len().saturating_sub(1);

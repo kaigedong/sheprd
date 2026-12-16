@@ -278,6 +278,7 @@ macro_rules! embedded_icons {
 // on different lines.
 embedded_icons! {
     // keep-sorted start
+    "archive.svg",
     "arrow-left.svg",
     "arrow-right.svg",
     "arrow-up.svg",
@@ -321,6 +322,7 @@ embedded_icons! {
     "external.svg",
     "fan-out.svg",
     "file.svg",
+    "folder.svg",
     "git-branch.svg",
     "github.svg",
     "gitlab.svg",

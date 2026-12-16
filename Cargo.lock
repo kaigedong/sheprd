@@ -12599,6 +12599,7 @@ dependencies = [
  "raw-window-handle",
  "regex",
  "rodio",
+ "rusqlite",
  "rustix",
  "secrecy",
  "serde",

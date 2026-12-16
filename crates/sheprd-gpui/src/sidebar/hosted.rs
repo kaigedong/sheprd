@@ -736,6 +736,8 @@ impl SheprdWindow {
         let theme = &self.theme;
         let mut main = json!({
                 "agents": agents,
+                "antigravity_sessions_active": self.antigravity_sidebar.is_active_view(),
+                "antigravity_sessions_count": self.antigravity_sidebar.visible_count(),
                 "hide_host": self.merge_hosts_hides_host(),
                 "merge_hosts": self.merge_hosts_active(),
                 "moonframe_layouts": self.config.features.moonframe_layouts,

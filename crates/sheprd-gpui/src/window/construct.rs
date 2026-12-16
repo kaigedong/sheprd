@@ -104,6 +104,7 @@ impl SheprdWindow {
         // Starts the thread that reads and saves the marks file.
         let teleport_marks = crate::teleport::Marks::start();
         let sidebar_search = sidebar::SidebarSearch::new(cx);
+        let antigravity_sidebar = sidebar::antigravity::AntigravitySidebar::new(cx);
         let local_ports_search = crate::local_ports::LocalPortsSearch::new(cx);
         let security_search = crate::security::SecuritySearch::new(cx);
         let surface_signal = cx.new(|_| SurfaceSignal);
@@ -187,6 +188,7 @@ impl SheprdWindow {
             agent_sort: preferences::AgentSort::default(),
             agent_sort_modified: false,
             announcement_scroll: ScrollHandle::default(),
+            antigravity_sidebar,
             arrival: None,
             auto_rename: Default::default(),
             automations: Default::default(),
