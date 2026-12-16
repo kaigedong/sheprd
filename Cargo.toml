@@ -227,7 +227,7 @@ aes-gcm              = { default-features = false, features = ["aes", "alloc"], 
 chacha20poly1305     = { default-features = false, features = ["alloc"], version = "0.11" }
 # sheprd-remote-control: draws shared sessions' link-preview cards (SVG to
 # PNG) with the system's fonts; the version GPUI already builds.
-resvg                = { default-features = false, features = ["system-fonts", "text"], version = "0.46" }
+resvg                = { default-features = false, features = ["system-fonts", "text"], version = "0.49" }
 hkdf                 = "0.13"
 hmac                 = "0.13"
 ml-kem               = { default-features = false, version = "0.3.4" }
