@@ -1,15 +1,13 @@
 //! GPUI rendering for the DeepSeek-style Antigravity sessions sidebar view.
 //! Session rows, hover actions, and inline rename live in [`super::row`].
 
-use std::collections::HashSet;
-
 use chrono::Utc;
 use gpui::{prelude::*, *};
 
 use crate::{SheprdWindow, config::corners, fonts::StyledFont as _, sidebar::line_height};
 
 use super::{
-    EXPAND_PAGE_SIZE, INITIAL_VISIBLE_PER_WORKSPACE, RefreshMode,
+    EXPAND_PAGE_SIZE, INITIAL_VISIBLE_PER_WORKSPACE, LiveSessions, RefreshMode, SessionIndicator,
     store::{SessionFilter, WorkspaceGroupIdx},
 };
 
@@ -122,7 +120,6 @@ impl SheprdWindow {
 
         let theme = &self.theme;
         let font = &self.config.sidebar;
-        let open_ids = self.open_antigravity_session_ids();
         let focused_session_id = self
             .focused_core_key(window, cx)
             .or_else(|| {
@@ -137,11 +134,14 @@ impl SheprdWindow {
                     .and_then(|pane| pane.session.transcript().session.as_ref())
                     .map(|info| info.id.as_str())
             });
+        let live = self.live_antigravity_sessions(focused_session_id);
 
         let total_visible = self.antigravity_sidebar.visible_count();
         let palette = SidebarPalette {
             theme,
-            hover_bg: rgba((theme.active << 8) | 0xCC),
+            // Opaque fill so the right-edge hover overlay (⋯ / archive / pin)
+            // completely masks title text underneath without bleed-through.
+            hover_bg: rgba((theme.active << 8) | 0xFF),
             soft_hover: rgba((theme.active << 8) | 0x7A),
             accent: theme.primary(),
             subtext: theme.subtext(),
@@ -161,7 +161,7 @@ impl SheprdWindow {
 
         let list = self
             .antigravity_sidebar
-            .with_grouped_indices(&open_ids, |groups| {
+            .with_grouped_indices(&live.open_ids, |groups| {
                 let mut list = div()
                     .id("antigravity-sessions-scroll")
                     .flex()
@@ -207,14 +207,9 @@ impl SheprdWindow {
                     );
                 } else {
                     for (ws_idx, group) in groups.iter().enumerate() {
-                        list = list.child(self.render_ag_workspace_group(
-                            ws_idx,
-                            group,
-                            &open_ids,
-                            focused_session_id,
-                            palette,
-                            cx,
-                        ));
+                        list = list.child(
+                            self.render_ag_workspace_group(ws_idx, group, &live, palette, cx),
+                        );
                     }
                 }
                 list
@@ -490,8 +485,7 @@ impl SheprdWindow {
         &self,
         ws_idx: usize,
         group: &WorkspaceGroupIdx,
-        open_ids: &HashSet<&str>,
-        focused_session_id: Option<&str>,
+        live: &LiveSessions<'_>,
         p: SidebarPalette<'_>,
         cx: &mut Context<Self>,
     ) -> Div {
@@ -506,7 +500,10 @@ impl SheprdWindow {
         let has_open = group
             .session_indices
             .iter()
-            .any(|&i| open_ids.contains(sessions[i].id.as_str()));
+            .any(|&i| live.open_ids.contains(sessions[i].id.as_str()));
+        let has_unread = group.session_indices.iter().any(|&i| {
+            live.indicators.get(sessions[i].id.as_str()).copied() == Some(SessionIndicator::Unread)
+        });
         let ws_key = group.key.clone();
         let ws_path = group.path.clone();
         let folder_color = if !collapsed || has_open {
@@ -562,7 +559,16 @@ impl SheprdWindow {
                             .truncate()
                             .font_weight(FontWeight::MEDIUM)
                             .child(group.name.clone()),
-                    ),
+                    )
+                    .when(collapsed && has_unread, |el| {
+                        el.child(
+                            div()
+                                .size(px(7.))
+                                .flex_none()
+                                .rounded_full()
+                                .bg(rgb(p.accent)),
+                        )
+                    }),
             )
             .child(
                 div()
@@ -611,8 +617,7 @@ impl SheprdWindow {
             col = col.child(self.render_ag_session_row(
                 session_idx,
                 &sessions[session_idx],
-                open_ids,
-                focused_session_id,
+                live,
                 p,
                 cx,
             ));

@@ -2,13 +2,12 @@
 //! rename row for the Antigravity sidebar. Uses tuple `ElementId`s and
 //! precomputed `SharedString`s to avoid per-frame `format!` heap allocations.
 
-use std::collections::HashSet;
-
 use gpui::{prelude::*, *};
 
 use crate::SheprdWindow;
 
 use super::{
+    LiveSessions, SessionIndicator,
     render::SidebarPalette,
     store::{AntigravitySession, format_relative_time},
 };
@@ -18,14 +17,19 @@ impl SheprdWindow {
         &self,
         session_idx: usize,
         session: &AntigravitySession,
-        open_ids: &HashSet<&str>,
-        focused_session_id: Option<&str>,
+        live: &LiveSessions<'_>,
         p: SidebarPalette<'_>,
         cx: &mut Context<Self>,
     ) -> Div {
         let id_str = session.id.as_str();
-        let is_open = open_ids.contains(id_str);
-        let is_focused = focused_session_id == Some(id_str);
+        let is_open = live.open_ids.contains(id_str);
+        let is_focused = live.focused_id == Some(id_str);
+        let indicator = live
+            .indicators
+            .get(id_str)
+            .copied()
+            .unwrap_or(SessionIndicator::None);
+        let is_unread = indicator == SessionIndicator::Unread;
         let is_pinned = self.antigravity_sidebar.prefs.pinned.contains(id_str);
         let is_archived = self.antigravity_sidebar.prefs.archived.contains(id_str);
         let menu_open = self.antigravity_sidebar.menu_session_id.as_deref() == Some(id_str);
@@ -42,18 +46,20 @@ impl SheprdWindow {
         let fg = p.theme.foreground;
         let action_hover_bg = rgba((fg << 8) | 0x16);
 
-        let status_mark = if is_open {
-            div().size(px(8.)).rounded_full().bg(rgb(if is_focused {
-                p.accent
-            } else {
-                p.theme.palette[2]
-            }))
-        } else {
-            div()
-                .size(px(11.))
-                .rounded_full()
-                .border_1()
-                .border_color(rgba((p.subtext << 8) | 0x99))
+        // DeepSeek-style left indicator:
+        // - Unread reply (unfocused session with new output): solid accent dot.
+        // - Working / starting: subtle hollow accent ring.
+        // - Read / idle / closed: clean empty slot (no dot).
+        let status_mark = match indicator {
+            SessionIndicator::Unread => Some(div().size(px(8.)).rounded_full().bg(rgb(p.accent))),
+            SessionIndicator::Working => Some(
+                div()
+                    .size(px(10.))
+                    .rounded_full()
+                    .border_1()
+                    .border_color(rgb(p.accent)),
+            ),
+            SessionIndicator::None => None,
         };
 
         let more_id = session.id.clone();
@@ -78,7 +84,7 @@ impl SheprdWindow {
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.open_or_resume_antigravity_session(session_idx, window, cx);
                 }))
-                // Left status circle: fades out cleanly on hover (matches DeepSeek screenshot).
+                // Left status indicator: fades out cleanly on hover (matches DeepSeek).
                 .child(
                     div()
                         .size(px(14.))
@@ -88,7 +94,7 @@ impl SheprdWindow {
                         .justify_center()
                         .when(menu_open, |el| el.opacity(0.))
                         .group_hover(row_group.clone(), |s| s.opacity(0.))
-                        .child(status_mark),
+                        .children(status_mark),
                 )
                 // Title gets full width when unhovered (no 74px reservation eating title space).
                 .child(
@@ -96,8 +102,14 @@ impl SheprdWindow {
                         .flex_1()
                         .min_w_0()
                         .truncate()
-                        .text_color(rgb(if is_open || is_focused { fg } else { p.subtext }))
-                        .when(is_focused, |el| el.font_weight(FontWeight::MEDIUM))
+                        .text_color(rgb(if is_open || is_focused || is_unread {
+                            fg
+                        } else {
+                            p.subtext
+                        }))
+                        .when(is_focused || is_unread, |el| {
+                            el.font_weight(FontWeight::MEDIUM)
+                        })
                         .group_hover(row_group.clone(), move |s| s.text_color(rgb(fg)))
                         .child(title.clone()),
                 )
@@ -126,13 +138,15 @@ impl SheprdWindow {
                         ),
                 )
                 // Hover overlay capsule pinned to the right edge: ⋯ | Archive | Pin.
+                // Uses opaque `p.hover_bg` matching the hovered row fill so title
+                // text underneath is cleanly masked with zero bleed-through.
                 .child(
                     div()
                         .absolute()
                         .right(px(6.))
-                        .top(px(4.))
-                        .bottom(px(4.))
-                        .pl(px(8.))
+                        .top(px(2.))
+                        .bottom(px(2.))
+                        .pl(px(10.))
                         .pr(px(2.))
                         .rounded(px(7.))
                         .bg(p.hover_bg)

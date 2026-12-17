@@ -21,7 +21,7 @@ use std::{
 use gpui::{
     AppContext as _, ClipboardItem, Context, Entity, ScrollHandle, Subscription, Task, Window,
 };
-use sheprd_chat_protocol::Agent;
+use sheprd_chat_protocol::{Agent, EntryKind, Status, Transcript};
 
 use crate::{
     SheprdWindow,
@@ -52,6 +52,121 @@ pub(super) const INITIAL_VISIBLE_PER_WORKSPACE: usize = 5;
 /// Incremental page size when expanding folded sessions inside a workspace.
 pub(super) const EXPAND_PAGE_SIZE: usize = 20;
 
+/// Snapshot of live open/focused/indicator state for one render pass.
+pub(super) struct LiveSessions<'a> {
+    pub(super) open_ids: HashSet<&'a str>,
+    pub(super) indicators: HashMap<&'a str, SessionIndicator>,
+    pub(super) focused_id: Option<&'a str>,
+}
+/// Compact watermark of agent reply progress inside an open chat transcript.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct ReplyWatermark {
+    /// Highest `EntryId` of any non-user entry (agent reply, thought, tool, turn, notice).
+    pub(super) last_non_user_entry_id: u64,
+    /// Byte length of the latest `EntryKind::Agent` message (catches streaming growth).
+    pub(super) last_agent_text_len: usize,
+}
+
+impl ReplyWatermark {
+    pub(super) fn from_transcript(transcript: &Transcript) -> Self {
+        let mut last_non_user_entry_id = 0;
+        let mut last_agent_text_len = 0;
+        let mut found_non_user = false;
+        let mut found_agent = false;
+
+        for entry in transcript.entries.iter().rev() {
+            if !found_non_user && !matches!(entry.kind, EntryKind::User { .. }) {
+                last_non_user_entry_id = entry.id.0;
+                found_non_user = true;
+            }
+            if !found_agent && let EntryKind::Agent { text } = &entry.kind {
+                last_agent_text_len = text.len();
+                found_agent = true;
+            }
+            if found_non_user && found_agent {
+                break;
+            }
+        }
+
+        Self {
+            last_non_user_entry_id,
+            last_agent_text_len,
+        }
+    }
+}
+
+/// Visual status indicator shown to the left of a session row (DeepSeek style).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) enum SessionIndicator {
+    /// Read, idle, or closed historical session: no dot.
+    #[default]
+    None,
+    /// Agent is currently working / starting a turn.
+    Working,
+    /// Agent produced a new reply while this session was not focused.
+    Unread,
+}
+
+/// Tracks per-session read watermarks so unread dots only appear when an
+/// unfocused session receives a new reply and disappear immediately on click
+/// or focus.
+#[derive(Debug, Default)]
+pub(super) struct UnreadTracker {
+    seen: HashMap<String, ReplyWatermark>,
+}
+
+impl UnreadTracker {
+    pub(super) fn observe(
+        &mut self,
+        session_id: &str,
+        status: &Status,
+        watermark: ReplyWatermark,
+        is_focused: bool,
+    ) -> SessionIndicator {
+        let is_starting = matches!(status, Status::Starting);
+        let is_working = matches!(status, Status::Working | Status::Starting);
+
+        if is_focused {
+            if !(is_starting && watermark == ReplyWatermark::default()) {
+                self.seen.insert(session_id.to_owned(), watermark);
+            }
+            return if is_working {
+                SessionIndicator::Working
+            } else {
+                SessionIndicator::None
+            };
+        }
+
+        // Wait until an initial empty `Starting` snapshot settles before
+        // seeding, so resumed history replay in the background never flashes
+        // a false unread dot.
+        if is_starting
+            && watermark == ReplyWatermark::default()
+            && !self.seen.contains_key(session_id)
+        {
+            return SessionIndicator::Working;
+        }
+
+        let seen = *self.seen.entry(session_id.to_owned()).or_insert(watermark);
+
+        if is_working {
+            SessionIndicator::Working
+        } else if watermark != seen {
+            SessionIndicator::Unread
+        } else {
+            SessionIndicator::None
+        }
+    }
+
+    pub(super) fn mark_seen(&mut self, session_id: &str, watermark: ReplyWatermark) {
+        self.seen.insert(session_id.to_owned(), watermark);
+    }
+
+    pub(super) fn retain_open(&mut self, open_ids: &HashSet<&str>) {
+        self.seen.retain(|id, _| open_ids.contains(id.as_str()));
+    }
+}
+
 #[derive(Default, PartialEq, Eq)]
 struct GroupCacheKey {
     sessions_rev: u64,
@@ -80,6 +195,7 @@ pub(crate) struct AntigravitySidebar {
     fts_rev: u64,
     visible_count_cache: usize,
     cached_groups: RefCell<CachedGroups>,
+    unread_tracker: RefCell<UnreadTracker>,
 
     pub(super) loading: bool,
     pub(super) error: Option<String>,
@@ -147,6 +263,7 @@ impl AntigravitySidebar {
             fts_rev: 0,
             visible_count_cache: 0,
             cached_groups: RefCell::new(CachedGroups::default()),
+            unread_tracker: RefCell::new(UnreadTracker::default()),
             loading: false,
             error: None,
             last_mtime: None,
@@ -391,13 +508,62 @@ impl SheprdWindow {
         }));
     }
 
-    /// Borrowed set of session IDs currently open in any chat tab of this window.
-    pub(super) fn open_antigravity_session_ids(&self) -> HashSet<&str> {
-        self.chats
-            .panes()
-            .filter_map(|pane| pane.session.transcript().session.as_ref())
-            .map(|info| info.id.as_str())
-            .collect()
+    /// Collects open session IDs and computes each open session's DeepSeek-style
+    /// indicator (`Working`, `Unread`, or `None`) while updating read watermarks.
+    pub(super) fn live_antigravity_sessions<'a>(
+        &'a self,
+        focused_id: Option<&'a str>,
+    ) -> LiveSessions<'a> {
+        let mut open_ids = HashSet::new();
+        let mut indicators = HashMap::new();
+        let mut tracker = self.antigravity_sidebar.unread_tracker.borrow_mut();
+
+        for pane in self.chats.panes() {
+            let transcript = pane.session.transcript();
+            let Some(info) = transcript.session.as_ref() else {
+                continue;
+            };
+            let id = info.id.as_str();
+            open_ids.insert(id);
+            let is_focused = focused_id == Some(id);
+            let watermark = ReplyWatermark::from_transcript(transcript);
+            let next = tracker.observe(id, &transcript.status, watermark, is_focused);
+            indicators
+                .entry(id)
+                .and_modify(|cur| {
+                    // Prefer Working > Unread > None if two panes observe the same session.
+                    if matches!(next, SessionIndicator::Working)
+                        || (matches!(next, SessionIndicator::Unread)
+                            && matches!(cur, SessionIndicator::None))
+                    {
+                        *cur = next;
+                    }
+                })
+                .or_insert(next);
+        }
+
+        tracker.retain_open(&open_ids);
+        LiveSessions {
+            open_ids,
+            indicators,
+            focused_id,
+        }
+    }
+
+    fn mark_antigravity_session_seen(&self, session_id: &str) {
+        if let Some(pane) = self.chats.panes().find(|pane| {
+            pane.session
+                .transcript()
+                .session
+                .as_ref()
+                .is_some_and(|info| info.id == session_id)
+        }) {
+            let watermark = ReplyWatermark::from_transcript(pane.session.transcript());
+            self.antigravity_sidebar
+                .unread_tracker
+                .borrow_mut()
+                .mark_seen(session_id, watermark);
+        }
     }
 
     /// Opens or resumes an Antigravity session in Sheprd's native chat view.
@@ -413,6 +579,7 @@ impl SheprdWindow {
         let Some(session) = self.antigravity_sidebar.sessions.get(session_idx).cloned() else {
             return;
         };
+        self.mark_antigravity_session_seen(&session.id);
 
         match self.chat_running_anywhere(&session.id, window, cx) {
             Some(Running {

@@ -3,11 +3,15 @@
 use std::{collections::HashSet, path::PathBuf};
 
 use rusqlite::Connection;
+use sheprd_chat_protocol::{Entry, EntryId, EntryKind, Status, Transcript};
 
-use super::store::{
-    AntigravitySession, DEFAULT_WORKSPACE_KEY, DEFAULT_WORKSPACE_NAME, SessionFilter, SidebarPrefs,
-    WorkspaceOverride, build_fts_query, format_relative_time, group_session_indices, load_sessions,
-    parse_timestamp, parse_workspace_uri, search_fts,
+use super::{
+    ReplyWatermark, SessionIndicator, UnreadTracker,
+    store::{
+        AntigravitySession, DEFAULT_WORKSPACE_KEY, DEFAULT_WORKSPACE_NAME, SessionFilter,
+        SidebarPrefs, WorkspaceOverride, build_fts_query, format_relative_time,
+        group_session_indices, load_sessions, parse_timestamp, parse_workspace_uri, search_fts,
+    },
 };
 
 fn sample_session(
@@ -224,4 +228,121 @@ fn workspace_overrides_regroup_sessions_and_match_search() {
         group_session_indices(&sessions, &prefs, &open, SessionFilter::All, "sheprd", None);
     assert_eq!(filtered.len(), 1);
     assert_eq!(filtered[0].name, "sheprd");
+}
+
+#[test]
+fn unread_tracker_shows_dot_only_for_unviewed_background_replies() {
+    let mut tracker = UnreadTracker::default();
+    let initial = ReplyWatermark {
+        last_non_user_entry_id: 10,
+        last_agent_text_len: 120,
+    };
+
+    // Initial observation of an already-open idle background tab is read (no false dot).
+    assert_eq!(
+        tracker.observe("s1", &Status::Idle, initial, false),
+        SessionIndicator::None
+    );
+
+    // Focused idle tab never shows a dot.
+    assert_eq!(
+        tracker.observe("s1", &Status::Idle, initial, true),
+        SessionIndicator::None
+    );
+
+    // Tab switches to background and begins working -> shows working ring.
+    assert_eq!(
+        tracker.observe("s1", &Status::Working, initial, false),
+        SessionIndicator::Working
+    );
+
+    // Agent produces a new reply and finishes while unfocused -> solid unread dot.
+    let replied = ReplyWatermark {
+        last_non_user_entry_id: 12,
+        last_agent_text_len: 340,
+    };
+    assert_eq!(
+        tracker.observe("s1", &Status::Idle, replied, false),
+        SessionIndicator::Unread
+    );
+
+    // Clicking / focusing immediately clears the dot.
+    assert_eq!(
+        tracker.observe("s1", &Status::Idle, replied, true),
+        SessionIndicator::None
+    );
+
+    // Switching away afterwards keeps the dot cleared until a newer reply arrives.
+    assert_eq!(
+        tracker.observe("s1", &Status::Idle, replied, false),
+        SessionIndicator::None
+    );
+
+    // Explicit click-time mark_seen also clears an unread session immediately.
+    let newer = ReplyWatermark {
+        last_non_user_entry_id: 14,
+        last_agent_text_len: 400,
+    };
+    assert_eq!(
+        tracker.observe("s1", &Status::Idle, newer, false),
+        SessionIndicator::Unread
+    );
+    tracker.mark_seen("s1", newer);
+    assert_eq!(
+        tracker.observe("s1", &Status::Idle, newer, false),
+        SessionIndicator::None
+    );
+}
+
+#[test]
+fn unread_tracker_ignores_starting_resume_replay_and_user_only_entries() {
+    let mut tracker = UnreadTracker::default();
+
+    // Resumed session starts empty in Starting state, then loads historical entries in Idle.
+    assert_eq!(
+        tracker.observe(
+            "resumed",
+            &Status::Starting,
+            ReplyWatermark::default(),
+            false
+        ),
+        SessionIndicator::Working
+    );
+    let replayed = ReplyWatermark {
+        last_non_user_entry_id: 42,
+        last_agent_text_len: 500,
+    };
+    assert_eq!(
+        tracker.observe("resumed", &Status::Idle, replayed, false),
+        SessionIndicator::None
+    );
+
+    // User-only entry does not advance ReplyWatermark.
+    let mut transcript = Transcript::new("Antigravity");
+    transcript.entries.push(Entry {
+        id: EntryId(1),
+        kind: EntryKind::Agent { text: "hi".into() },
+    });
+    let w1 = ReplyWatermark::from_transcript(&transcript);
+    transcript.entries.push(Entry {
+        id: EntryId(2),
+        kind: EntryKind::User {
+            text: "follow up".into(),
+            files: 0,
+            note: None,
+            guest: None,
+        },
+    });
+    let w2 = ReplyWatermark::from_transcript(&transcript);
+    assert_eq!(w1, w2);
+
+    // Streaming agent text growth advances the watermark.
+    transcript.entries.push(Entry {
+        id: EntryId(3),
+        kind: EntryKind::Agent {
+            text: "answering...".into(),
+        },
+    });
+    let w3 = ReplyWatermark::from_transcript(&transcript);
+    assert_ne!(w2, w3);
 }
