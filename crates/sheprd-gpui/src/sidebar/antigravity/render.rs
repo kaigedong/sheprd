@@ -143,6 +143,7 @@ impl SheprdWindow {
             .and_then(|pane_id| {
                 self.chats
                     .pane(&pane_id)
+                    .filter(|pane| self.pane_matches_active_antigravity_endpoint(pane))
                     .and_then(|pane| pane.session.transcript().session.as_ref())
                     .map(|info| info.id.as_str())
             });

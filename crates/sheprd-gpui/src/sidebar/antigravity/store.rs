@@ -265,12 +265,15 @@ pub(crate) fn load_sessions(db_path: &Path) -> Result<Vec<AntigravitySession>, S
         })
         .map_err(|err| err.to_string())?;
 
+    let home = home_dir();
     let mut sessions = Vec::new();
     for entry in rows {
         let Ok((id, title, uris_raw, modified_raw)) = entry else {
             continue;
         };
-        if let Some(session) = session_from_row(id, title, &uris_raw, &modified_raw) {
+        if let Some(session) =
+            session_from_row_with_home(id, title, &uris_raw, &modified_raw, home.as_deref())
+        {
             sessions.push(session);
         }
     }
@@ -279,18 +282,21 @@ pub(crate) fn load_sessions(db_path: &Path) -> Result<Vec<AntigravitySession>, S
 }
 
 /// Converts one SQLite row `(id, title, workspace_uris, last_modified_time)`
-/// into an [`AntigravitySession`], shared by local and remote loaders.
+/// into an [`AntigravitySession`], mapping `home` itself to `默认工作区` so
+/// sessions opened in `$HOME` do not collide with a repo folder of the same
+/// basename.
 #[must_use]
-pub(crate) fn session_from_row(
+pub(crate) fn session_from_row_with_home(
     id: String,
     title: String,
     uris_raw: &str,
     modified_raw: &str,
+    home: Option<&Path>,
 ) -> Option<AntigravitySession> {
     if id.trim().is_empty() {
         return None;
     }
-    let workspace_path = parse_workspace_uri(uris_raw);
+    let workspace_path = parse_workspace_uri(uris_raw).filter(|p| home != Some(p.as_path()));
     let (workspace_key, workspace_name) = match &workspace_path {
         Some(path) => {
             let name = path

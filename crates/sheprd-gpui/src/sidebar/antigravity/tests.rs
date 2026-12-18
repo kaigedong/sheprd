@@ -397,7 +397,7 @@ fn parses_remote_snapshot_and_fts_payloads() {
         "home": "/Users/bobo",
         "sessions": [
             ["s1", "Remote Task", "[\"file:///Users/bobo/Documents/bobo/sheprd\"]", "2026-12-18 06:00:00+00:00"],
-            ["s2", "Home Chat", "[]", "2026-12-17 05:00:00+00:00"]
+            ["s2", "Home Chat", "[\"file:///Users/bobo\"]", "2026-12-17 05:00:00+00:00"]
         ],
         "prefs": {
             "active_view": true,

@@ -666,6 +666,32 @@ impl SheprdWindow {
         }));
     }
 
+    /// Returns whether `pane` belongs to the currently selected endpoint
+    /// (local machine vs the active remote SSH/Cloud/WSL host), preventing
+    /// local tabs from leaking into a remote host's sidebar and vice versa.
+    pub(super) fn pane_matches_active_antigravity_endpoint(
+        &self,
+        pane: &crate::chat::chats::ChatPane,
+    ) -> bool {
+        match self.antigravity_sidebar.active_remote_target.as_ref() {
+            None => pane.target.route == crate::chat::Route::Local,
+            Some(target) => {
+                if let crate::chat::Surface::RemoteCore {
+                    host: crate::core_terminals::Host::Remote(scope),
+                    ..
+                } = &pane.target.surface
+                {
+                    return scope.as_str() == self.antigravity_sidebar.active_endpoint_id;
+                }
+                match (&pane.target.route, target) {
+                    (crate::chat::Route::Ssh(a), ConnectTarget::Ssh { target: b, .. }) => a == b,
+                    (crate::chat::Route::Remote(a), b) => a == b,
+                    _ => false,
+                }
+            }
+        }
+    }
+
     /// Collects open session IDs and computes each open session's DeepSeek-style
     /// indicator (`Working`, `Unread`, or `None`) while updating read watermarks.
     /// Also detects brand-new open Antigravity tabs not yet indexed in SQLite and
@@ -680,7 +706,11 @@ impl SheprdWindow {
         let mut tracker = self.antigravity_sidebar.unread_tracker.borrow_mut();
         let mut needs_ephemeral_sync = false;
 
-        for pane in self.chats.panes() {
+        for pane in self
+            .chats
+            .panes()
+            .filter(|pane| self.pane_matches_active_antigravity_endpoint(pane))
+        {
             let transcript = pane.session.transcript();
             let Some(info) = transcript.session.as_ref() else {
                 continue;
@@ -750,6 +780,7 @@ impl SheprdWindow {
         let live_ag: Vec<(String, String, Option<String>)> = self
             .chats
             .panes()
+            .filter(|pane| self.pane_matches_active_antigravity_endpoint(pane))
             .filter_map(|pane| {
                 let transcript = pane.session.transcript();
                 if !transcript.agent.eq_ignore_ascii_case("antigravity") {
@@ -798,11 +829,13 @@ impl SheprdWindow {
 
     pub(super) fn mark_antigravity_session_seen(&self, session_id: &str) {
         if let Some(pane) = self.chats.panes().find(|pane| {
-            pane.session
-                .transcript()
-                .session
-                .as_ref()
-                .is_some_and(|info| info.id == session_id)
+            self.pane_matches_active_antigravity_endpoint(pane)
+                && pane
+                    .session
+                    .transcript()
+                    .session
+                    .as_ref()
+                    .is_some_and(|info| info.id == session_id)
         }) {
             let watermark = ReplyWatermark::from_transcript(pane.session.transcript());
             self.antigravity_sidebar

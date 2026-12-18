@@ -11,7 +11,7 @@ use sheprd_client::{ConnectTarget, ScriptLimits};
 use crate::teleport::Host;
 
 use super::store::{
-    AntigravitySession, SidebarPrefs, build_fts_query, session_from_row, sort_sessions,
+    AntigravitySession, SidebarPrefs, build_fts_query, session_from_row_with_home, sort_sessions,
 };
 
 /// Maximum JSON payload returned by a remote SQLite snapshot or FTS query.
@@ -185,7 +185,9 @@ pub(super) fn parse_remote_snapshot(bytes: &[u8]) -> Result<RemoteSnapshot, Stri
     let home = (!raw.home.trim().is_empty()).then(|| PathBuf::from(raw.home.trim()));
     let mut sessions = Vec::with_capacity(raw.sessions.len());
     for (id, title, uris_raw, modified_raw) in raw.sessions {
-        if let Some(session) = session_from_row(id, title, &uris_raw, &modified_raw) {
+        if let Some(session) =
+            session_from_row_with_home(id, title, &uris_raw, &modified_raw, home.as_deref())
+        {
             sessions.push(session);
         }
     }
