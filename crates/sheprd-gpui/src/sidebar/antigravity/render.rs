@@ -384,7 +384,7 @@ impl SheprdWindow {
                     )
                     .child(
                         div()
-                            .id("ag-new-global")
+                            .id("ag-add-workspace")
                             .size(px(24.))
                             .rounded(px(corners::SMALL))
                             .flex()
@@ -394,12 +394,12 @@ impl SheprdWindow {
                             .hover(move |s| s.bg(p.soft_hover))
                             .child(
                                 svg()
-                                    .path("icons/plus.svg")
-                                    .size(px(13.))
+                                    .path("icons/folder-plus.svg")
+                                    .size(px(14.))
                                     .text_color(rgb(p.theme.foreground)),
                             )
                             .on_click(cx.listener(|this, _, _, cx| {
-                                this.start_new_antigravity_chat_in(None, None, cx);
+                                this.prompt_add_antigravity_workspace(cx);
                             })),
                     ),
             )
@@ -520,7 +520,17 @@ impl SheprdWindow {
         });
         let ws_key = group.key.clone();
         let ws_new_key = group.key.clone();
+        let ws_empty_key = group.key.clone();
+        let ws_remove_key = group.key.clone();
         let ws_path = group.path.clone();
+        let ws_empty_path = group.path.clone();
+        let is_empty_added = group.session_indices.is_empty()
+            && self
+                .antigravity_sidebar
+                .prefs
+                .added_workspaces
+                .iter()
+                .any(|ws| ws.path.to_string_lossy() == group.key);
         let fg = p.theme.foreground;
         let folder_color = if !collapsed || has_open {
             p.accent
@@ -588,30 +598,86 @@ impl SheprdWindow {
             )
             .child(
                 div()
-                    .id(("ag-ws-new", ws_idx))
-                    .size(px(22.))
-                    .rounded(px(6.))
-                    .cursor_pointer()
+                    .flex_none()
                     .flex()
                     .items_center()
-                    .justify_center()
-                    .text_color(rgb(p.subtext))
+                    .gap(px(2.))
                     .opacity(0.)
                     .group_hover(group.group_name.clone(), |s| s.opacity(1.))
-                    .hover(move |s| s.bg(p.hover_bg).text_color(rgb(fg)))
-                    .child(svg().path("icons/plus.svg").size(px(13.)))
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| {
-                        cx.stop_propagation();
+                    .when(is_empty_added, |el| {
+                        el.child(
+                            div()
+                                .id(("ag-ws-rm", ws_idx))
+                                .size(px(22.))
+                                .rounded(px(6.))
+                                .cursor_pointer()
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .text_color(rgb(p.subtext))
+                                .hover(move |s| s.bg(p.hover_bg).text_color(rgb(fg)))
+                                .child("×")
+                                .on_mouse_down(MouseButton::Left, |_, _, cx| {
+                                    cx.stop_propagation();
+                                })
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    cx.stop_propagation();
+                                    this.remove_added_antigravity_workspace(&ws_remove_key, cx);
+                                })),
+                        )
                     })
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        cx.stop_propagation();
-                        this.start_new_antigravity_chat_in(Some(&ws_new_key), ws_path.clone(), cx);
-                    })),
+                    .child(
+                        div()
+                            .id(("ag-ws-new", ws_idx))
+                            .size(px(22.))
+                            .rounded(px(6.))
+                            .cursor_pointer()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .text_color(rgb(p.subtext))
+                            .hover(move |s| s.bg(p.hover_bg).text_color(rgb(fg)))
+                            .child(svg().path("icons/plus.svg").size(px(13.)))
+                            .on_mouse_down(MouseButton::Left, |_, _, cx| {
+                                cx.stop_propagation();
+                            })
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                cx.stop_propagation();
+                                this.start_new_antigravity_chat_in(
+                                    Some(&ws_new_key),
+                                    ws_path.clone(),
+                                    cx,
+                                );
+                            })),
+                    ),
             );
 
         let mut col = div().flex().flex_col().gap(px(1.)).child(header);
         if collapsed {
             return col;
+        }
+
+        if group.session_indices.is_empty() {
+            return col.child(
+                div()
+                    .id(("ag-ws-empty-new", ws_idx))
+                    .pl(px(38.))
+                    .pr(px(8.))
+                    .py(px(5.))
+                    .rounded(px(7.))
+                    .cursor_pointer()
+                    .text_size(px((p.font_size - 1.).max(11.)))
+                    .text_color(rgb(p.subtext))
+                    .hover(move |s| s.bg(p.soft_hover).text_color(rgb(fg)))
+                    .child("暂无会话 · 点击新建")
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.start_new_antigravity_chat_in(
+                            Some(&ws_empty_key),
+                            ws_empty_path.clone(),
+                            cx,
+                        );
+                    })),
+            );
         }
 
         let limit = if searching {

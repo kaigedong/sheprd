@@ -322,6 +322,7 @@ embedded_icons! {
     "external.svg",
     "fan-out.svg",
     "file.svg",
+    "folder-plus.svg",
     "folder.svg",
     "git-branch.svg",
     "github.svg",

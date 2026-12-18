@@ -8,8 +8,8 @@ use sheprd_chat_protocol::{Entry, EntryId, EntryKind, Status, Transcript};
 use super::{
     ReplyWatermark, SessionIndicator, UnreadTracker,
     store::{
-        AntigravitySession, DEFAULT_WORKSPACE_KEY, DEFAULT_WORKSPACE_NAME, SessionFilter,
-        SidebarPrefs, WorkspaceOverride, build_fts_query, format_relative_time,
+        AddedWorkspace, AntigravitySession, DEFAULT_WORKSPACE_KEY, DEFAULT_WORKSPACE_NAME,
+        SessionFilter, SidebarPrefs, WorkspaceOverride, build_fts_query, format_relative_time,
         group_session_indices, load_sessions, parse_timestamp, parse_workspace_uri, search_fts,
         workspace_from_cwd,
     },
@@ -362,4 +362,30 @@ fn workspace_from_cwd_maps_repo_and_default_paths() {
     assert_eq!(key_none, DEFAULT_WORKSPACE_KEY);
     assert_eq!(name_none, DEFAULT_WORKSPACE_NAME);
     assert_eq!(path_none, None);
+}
+
+#[test]
+fn added_workspaces_appear_even_without_sessions() {
+    let sessions = vec![sample_session("s1", "Existing", "/repo/old", "old", 100)];
+    let mut prefs = SidebarPrefs::default();
+    prefs.added_workspaces.push(AddedWorkspace {
+        name: "brand-new".into(),
+        path: PathBuf::from("/repo/brand-new"),
+        added_at: 500,
+    });
+
+    let open = HashSet::new();
+    let grouped = group_session_indices(&sessions, &prefs, &open, SessionFilter::All, "", None);
+    assert_eq!(grouped.len(), 2);
+    // Newly added workspace (added_at=500) surfaces ahead of older inactive repo (ts=100).
+    assert_eq!(grouped[0].name, "brand-new");
+    assert!(grouped[0].session_indices.is_empty());
+    assert_eq!(grouped[0].path, Some(PathBuf::from("/repo/brand-new")));
+    assert_eq!(grouped[1].name, "old");
+
+    // Search matches the empty added workspace by name.
+    let matched =
+        group_session_indices(&sessions, &prefs, &open, SessionFilter::All, "brand", None);
+    assert_eq!(matched.len(), 1);
+    assert_eq!(matched[0].name, "brand-new");
 }

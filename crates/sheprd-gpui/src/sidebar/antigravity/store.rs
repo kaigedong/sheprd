@@ -119,6 +119,16 @@ pub(crate) struct WorkspaceOverride {
     pub(crate) path: Option<PathBuf>,
 }
 
+/// A workspace folder explicitly added by the user via the folder picker,
+/// kept visible in the sidebar even before it has any Antigravity sessions.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct AddedWorkspace {
+    pub(crate) name: String,
+    pub(crate) path: PathBuf,
+    #[serde(default)]
+    pub(crate) added_at: i64,
+}
+
 /// User preferences persisted locally by Sheprd for the Antigravity sidebar.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -129,6 +139,7 @@ pub(crate) struct SidebarPrefs {
     pub(crate) archived: BTreeSet<String>,
     pub(crate) renamed: BTreeMap<String, String>,
     pub(crate) workspace_overrides: BTreeMap<String, WorkspaceOverride>,
+    pub(crate) added_workspaces: Vec<AddedWorkspace>,
     pub(crate) collapsed_workspaces: BTreeSet<String>,
 }
 
@@ -414,6 +425,33 @@ pub(crate) fn group_session_indices(
             .push(idx);
     }
 
+    if matches!(filter, SessionFilter::All) {
+        for ws in &prefs.added_workspaces {
+            let ws_key = ws.path.to_string_lossy().into_owned();
+            if !q.is_empty()
+                && !ws.name.to_lowercase().contains(&q)
+                && !ws_key.to_lowercase().contains(&q)
+            {
+                continue;
+            }
+            buckets
+                .entry(ws_key.clone())
+                .or_insert_with(|| WorkspaceGroupIdx {
+                    group_name: SharedString::from(format!("ag-ws-{ws_key}")),
+                    key: ws_key,
+                    name: SharedString::from(ws.name.clone()),
+                    path: Some(ws.path.clone()),
+                    session_indices: Vec::new(),
+                });
+        }
+    }
+
+    let added_at_by_key: HashMap<String, i64> = prefs
+        .added_workspaces
+        .iter()
+        .map(|ws| (ws.path.to_string_lossy().into_owned(), ws.added_at))
+        .collect();
+
     let mut groups: Vec<WorkspaceGroupIdx> = buckets.into_values().collect();
     for group in &mut groups {
         group.session_indices.sort_by(|&ai, &bi| {
@@ -449,12 +487,14 @@ pub(crate) fn group_session_indices(
                     .iter()
                     .filter_map(|&i| sessions[i].last_modified_unix)
                     .max()
+                    .or_else(|| added_at_by_key.get(&a.key).copied())
                     .unwrap_or(0);
                 let b_latest = b
                     .session_indices
                     .iter()
                     .filter_map(|&i| sessions[i].last_modified_unix)
                     .max()
+                    .or_else(|| added_at_by_key.get(&b.key).copied())
                     .unwrap_or(0);
                 b_latest.cmp(&a_latest).then_with(|| a.key.cmp(&b.key))
             })

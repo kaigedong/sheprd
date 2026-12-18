@@ -10,6 +10,7 @@ mod row;
 pub(crate) mod store;
 #[cfg(test)]
 mod tests;
+mod unread;
 
 use std::{
     cell::{Cell, RefCell},
@@ -20,9 +21,10 @@ use std::{
 
 use chrono::Utc;
 use gpui::{
-    AppContext as _, ClipboardItem, Context, Entity, ScrollHandle, Subscription, Task, Window,
+    AppContext as _, ClipboardItem, Context, Entity, PathPromptOptions, ScrollHandle, Subscription,
+    Task, Window,
 };
-use sheprd_chat_protocol::{Agent, EntryKind, Status, Transcript};
+use sheprd_chat_protocol::Agent;
 
 use crate::{
     SheprdWindow,
@@ -32,10 +34,13 @@ use crate::{
 };
 
 use self::store::{
-    AntigravitySession, DEFAULT_WORKSPACE_NAME, SessionFilter, SidebarPrefs, WorkspaceGroupIdx,
-    WorkspaceOverride, db_mtime, default_db_path, default_prefs_path, group_session_indices,
-    home_dir, load_sessions, search_fts, workspace_from_cwd,
+    AddedWorkspace, AntigravitySession, DEFAULT_WORKSPACE_KEY, DEFAULT_WORKSPACE_NAME,
+    SessionFilter, SidebarPrefs, WorkspaceGroupIdx, WorkspaceOverride, db_mtime, default_db_path,
+    default_prefs_path, group_session_indices, home_dir, load_sessions, search_fts,
+    workspace_from_cwd,
 };
+
+use self::unread::{LiveSessions, ReplyWatermark, SessionIndicator, UnreadTracker};
 
 /// Whether a refresh should skip reading SQLite when the DB mtime is unchanged.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -52,121 +57,6 @@ const FTS_DEBOUNCE_MS: u64 = 120;
 pub(super) const INITIAL_VISIBLE_PER_WORKSPACE: usize = 5;
 /// Incremental page size when expanding folded sessions inside a workspace.
 pub(super) const EXPAND_PAGE_SIZE: usize = 20;
-
-/// Snapshot of live open/focused/indicator state for one render pass.
-pub(super) struct LiveSessions<'a> {
-    pub(super) open_ids: HashSet<&'a str>,
-    pub(super) indicators: HashMap<&'a str, SessionIndicator>,
-    pub(super) focused_id: Option<&'a str>,
-}
-/// Compact watermark of agent reply progress inside an open chat transcript.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(super) struct ReplyWatermark {
-    /// Highest `EntryId` of any non-user entry (agent reply, thought, tool, turn, notice).
-    pub(super) last_non_user_entry_id: u64,
-    /// Byte length of the latest `EntryKind::Agent` message (catches streaming growth).
-    pub(super) last_agent_text_len: usize,
-}
-
-impl ReplyWatermark {
-    pub(super) fn from_transcript(transcript: &Transcript) -> Self {
-        let mut last_non_user_entry_id = 0;
-        let mut last_agent_text_len = 0;
-        let mut found_non_user = false;
-        let mut found_agent = false;
-
-        for entry in transcript.entries.iter().rev() {
-            if !found_non_user && !matches!(entry.kind, EntryKind::User { .. }) {
-                last_non_user_entry_id = entry.id.0;
-                found_non_user = true;
-            }
-            if !found_agent && let EntryKind::Agent { text } = &entry.kind {
-                last_agent_text_len = text.len();
-                found_agent = true;
-            }
-            if found_non_user && found_agent {
-                break;
-            }
-        }
-
-        Self {
-            last_non_user_entry_id,
-            last_agent_text_len,
-        }
-    }
-}
-
-/// Visual status indicator shown to the left of a session row (DeepSeek style).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(super) enum SessionIndicator {
-    /// Read, idle, or closed historical session: no dot.
-    #[default]
-    None,
-    /// Agent is currently working / starting a turn.
-    Working,
-    /// Agent produced a new reply while this session was not focused.
-    Unread,
-}
-
-/// Tracks per-session read watermarks so unread dots only appear when an
-/// unfocused session receives a new reply and disappear immediately on click
-/// or focus.
-#[derive(Debug, Default)]
-pub(super) struct UnreadTracker {
-    seen: HashMap<String, ReplyWatermark>,
-}
-
-impl UnreadTracker {
-    pub(super) fn observe(
-        &mut self,
-        session_id: &str,
-        status: &Status,
-        watermark: ReplyWatermark,
-        is_focused: bool,
-    ) -> SessionIndicator {
-        let is_starting = matches!(status, Status::Starting);
-        let is_working = matches!(status, Status::Working | Status::Starting);
-
-        if is_focused {
-            if !(is_starting && watermark == ReplyWatermark::default()) {
-                self.seen.insert(session_id.to_owned(), watermark);
-            }
-            return if is_working {
-                SessionIndicator::Working
-            } else {
-                SessionIndicator::None
-            };
-        }
-
-        // Wait until an initial empty `Starting` snapshot settles before
-        // seeding, so resumed history replay in the background never flashes
-        // a false unread dot.
-        if is_starting
-            && watermark == ReplyWatermark::default()
-            && !self.seen.contains_key(session_id)
-        {
-            return SessionIndicator::Working;
-        }
-
-        let seen = *self.seen.entry(session_id.to_owned()).or_insert(watermark);
-
-        if is_working {
-            SessionIndicator::Working
-        } else if watermark != seen {
-            SessionIndicator::Unread
-        } else {
-            SessionIndicator::None
-        }
-    }
-
-    pub(super) fn mark_seen(&mut self, session_id: &str, watermark: ReplyWatermark) {
-        self.seen.insert(session_id.to_owned(), watermark);
-    }
-
-    pub(super) fn retain_open(&mut self, open_ids: &HashSet<&str>) {
-        self.seen.retain(|id, _| open_ids.contains(id.as_str()));
-    }
-}
 
 #[derive(Default, PartialEq, Eq)]
 struct GroupCacheKey {
@@ -230,12 +120,17 @@ pub(crate) struct AntigravitySidebar {
 
 impl AntigravitySidebar {
     pub(crate) fn new(cx: &mut Context<SheprdWindow>) -> Self {
-        let db_path = default_db_path();
-        let prefs_path = default_prefs_path();
-        let prefs = prefs_path
-            .as_deref()
-            .map(SidebarPrefs::load)
-            .unwrap_or_default();
+        let (db_path, prefs_path, prefs) = if cfg!(test) {
+            (None, None, SidebarPrefs::default())
+        } else {
+            let db_path = default_db_path();
+            let prefs_path = default_prefs_path();
+            let prefs = prefs_path
+                .as_deref()
+                .map(SidebarPrefs::load)
+                .unwrap_or_default();
+            (db_path, prefs_path, prefs)
+        };
 
         let search_input = cx.new(|cx| {
             let mut input = SearchInput::new(cx);
@@ -520,7 +415,7 @@ impl SheprdWindow {
     /// indicator (`Working`, `Unread`, or `None`) while updating read watermarks.
     /// Also detects brand-new open Antigravity tabs not yet indexed in SQLite and
     /// schedules a lightweight sync so they appear immediately as `未命名`.
-    pub(super) fn live_antigravity_sessions<'a>(
+    fn live_antigravity_sessions<'a>(
         &'a self,
         focused_id: Option<&'a str>,
         cx: &mut Context<Self>,
@@ -716,6 +611,96 @@ impl SheprdWindow {
         cx.notify();
     }
 
+    /// Opens the native system folder picker so the user can add a local
+    /// directory as a workspace in the Antigravity sidebar (matching DSH).
+    pub(super) fn prompt_add_antigravity_workspace(&mut self, cx: &mut Context<Self>) {
+        let chosen = cx.prompt_for_paths(PathPromptOptions {
+            files: false,
+            directories: true,
+            multiple: false,
+            prompt: Some("选择工作区目录".into()),
+        });
+        cx.spawn(async move |this, cx| {
+            let folder = match chosen.await {
+                Ok(Ok(Some(paths))) => paths.into_iter().next(),
+                _ => None,
+            };
+            let Some(path) = folder else {
+                return;
+            };
+            let _ = this.update(cx, |this, cx| {
+                this.add_antigravity_workspace(path, cx);
+            });
+        })
+        .detach();
+    }
+
+    /// Registers a local directory in `prefs.added_workspaces` so it appears in
+    /// the workspace list even before any sessions exist inside it.
+    pub(super) fn add_antigravity_workspace(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+        let (ws_key, ws_name, normalized) = workspace_from_cwd(path.to_str());
+        if ws_key == DEFAULT_WORKSPACE_KEY || normalized.is_none() {
+            self.antigravity_sidebar
+                .prefs
+                .collapsed_workspaces
+                .remove(DEFAULT_WORKSPACE_KEY);
+            self.antigravity_sidebar.filter = SessionFilter::All;
+            self.antigravity_sidebar.bump_prefs(cx);
+            self.show_flash(Flash::hint("已展开默认工作区"), cx);
+            cx.notify();
+            return;
+        }
+        let Some(norm_path) = normalized else {
+            return;
+        };
+        let now = Utc::now().timestamp();
+        if let Some(existing) = self
+            .antigravity_sidebar
+            .prefs
+            .added_workspaces
+            .iter_mut()
+            .find(|ws| ws.path == norm_path)
+        {
+            existing.name = ws_name.clone();
+            existing.added_at = now;
+        } else {
+            self.antigravity_sidebar
+                .prefs
+                .added_workspaces
+                .push(AddedWorkspace {
+                    name: ws_name.clone(),
+                    path: norm_path,
+                    added_at: now,
+                });
+        }
+        self.antigravity_sidebar
+            .prefs
+            .collapsed_workspaces
+            .remove(&ws_key);
+        self.antigravity_sidebar.filter = SessionFilter::All;
+        self.antigravity_sidebar.bump_prefs(cx);
+        self.show_flash(Flash::hint(format!("已添加工作区「{ws_name}」")), cx);
+        cx.notify();
+    }
+
+    /// Removes a manually added empty workspace from `prefs.added_workspaces`.
+    pub(super) fn remove_added_antigravity_workspace(&mut self, key: &str, cx: &mut Context<Self>) {
+        let before = self.antigravity_sidebar.prefs.added_workspaces.len();
+        self.antigravity_sidebar
+            .prefs
+            .added_workspaces
+            .retain(|ws| ws.path.to_string_lossy() != key);
+        if self.antigravity_sidebar.prefs.added_workspaces.len() != before {
+            self.antigravity_sidebar
+                .prefs
+                .collapsed_workspaces
+                .remove(key);
+            self.antigravity_sidebar.bump_prefs(cx);
+            self.show_flash(Flash::hint("已移除该空工作区"), cx);
+            cx.notify();
+        }
+    }
+
     /// Starts a brand-new Antigravity ACP chat in the chosen workspace folder.
     /// Automatically uncollapses the target workspace so the new `未命名` session
     /// is visible as soon as the ACP pane connects.
@@ -880,6 +865,14 @@ impl SheprdWindow {
     pub(super) fn antigravity_move_targets(&self) -> Vec<WorkspaceOverride> {
         let mut seen = HashSet::new();
         let mut targets = Vec::new();
+        for ws in &self.antigravity_sidebar.prefs.added_workspaces {
+            if ws.name != DEFAULT_WORKSPACE_NAME && seen.insert(ws.name.clone()) {
+                targets.push(WorkspaceOverride {
+                    name: ws.name.clone(),
+                    path: Some(ws.path.clone()),
+                });
+            }
+        }
         for ov in self.antigravity_sidebar.prefs.workspace_overrides.values() {
             if ov.name != DEFAULT_WORKSPACE_NAME && seen.insert(ov.name.clone()) {
                 targets.push(ov.clone());
