@@ -2,6 +2,8 @@
 //! rename row for the Antigravity sidebar. Uses tuple `ElementId`s and
 //! precomputed `SharedString`s to avoid per-frame `format!` heap allocations.
 
+use std::time::Duration;
+
 use gpui::{prelude::*, *};
 
 use crate::SheprdWindow;
@@ -47,17 +49,34 @@ impl SheprdWindow {
         let action_hover_bg = rgba((fg << 8) | 0x16);
 
         // DeepSeek-style left indicator:
-        // - Unread reply (unfocused session with new output): solid accent dot.
-        // - Working / starting: subtle hollow accent ring.
+        // - Unread reply (unfocused session with new output): solid blue dot.
+        // - Working / starting: smooth rotating orbit arc matching Sheprd's
+        //   native working status color (warm amber/gold by default).
         // - Read / idle / closed: clean empty slot (no dot).
-        let status_mark = match indicator {
-            SessionIndicator::Unread => Some(div().size(px(8.)).rounded_full().bg(rgb(p.accent))),
-            SessionIndicator::Working => Some(
+        let status_mark: Option<AnyElement> = match indicator {
+            SessionIndicator::Unread => Some(
                 div()
-                    .size(px(10.))
+                    .size(px(7.5))
                     .rounded_full()
-                    .border_1()
-                    .border_color(rgb(p.accent)),
+                    .bg(rgb(p.unread_color))
+                    .into_any_element(),
+            ),
+            SessionIndicator::Working => Some(
+                svg()
+                    .path("icons/status-orbit.svg")
+                    .size(px(13.))
+                    .flex_none()
+                    .text_color(rgb(p.working_color))
+                    .with_animation(
+                        ("ag-working-orbit", session_idx),
+                        Animation::new(crate::motion::duration(Duration::from_millis(900)))
+                            .repeat_synced()
+                            .with_max_fps(crate::mark_layer::MAX_FPS),
+                        |icon, delta| {
+                            icon.with_transformation(Transformation::rotate(percentage(delta)))
+                        },
+                    )
+                    .into_any_element(),
             ),
             SessionIndicator::None => None,
         };

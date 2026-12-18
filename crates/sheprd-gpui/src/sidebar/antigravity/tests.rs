@@ -11,6 +11,7 @@ use super::{
         AntigravitySession, DEFAULT_WORKSPACE_KEY, DEFAULT_WORKSPACE_NAME, SessionFilter,
         SidebarPrefs, WorkspaceOverride, build_fts_query, format_relative_time,
         group_session_indices, load_sessions, parse_timestamp, parse_workspace_uri, search_fts,
+        workspace_from_cwd,
     },
 };
 
@@ -345,4 +346,20 @@ fn unread_tracker_ignores_starting_resume_replay_and_user_only_entries() {
     });
     let w3 = ReplyWatermark::from_transcript(&transcript);
     assert_ne!(w2, w3);
+}
+
+#[test]
+fn workspace_from_cwd_maps_repo_and_default_paths() {
+    let (key, name, path) = workspace_from_cwd(Some("/Users/bobo/Documents/bobo/sheprd/"));
+    assert_eq!(key, "/Users/bobo/Documents/bobo/sheprd");
+    assert_eq!(name, "sheprd");
+    assert_eq!(
+        path,
+        Some(PathBuf::from("/Users/bobo/Documents/bobo/sheprd"))
+    );
+
+    let (key_none, name_none, path_none) = workspace_from_cwd(None);
+    assert_eq!(key_none, DEFAULT_WORKSPACE_KEY);
+    assert_eq!(name_none, DEFAULT_WORKSPACE_NAME);
+    assert_eq!(path_none, None);
 }

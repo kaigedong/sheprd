@@ -464,6 +464,39 @@ pub(crate) fn group_session_indices(
     groups
 }
 
+/// Derives `(workspace_key, workspace_name, workspace_path)` from a raw working
+/// directory path reported by a live ACP session. Treats `None`, empty strings,
+/// and the user's home directory as the default workspace.
+#[must_use]
+pub(crate) fn workspace_from_cwd(cwd: Option<&str>) -> (String, String, Option<PathBuf>) {
+    let Some(raw) = cwd.map(str::trim).filter(|s| !s.is_empty()) else {
+        return (
+            DEFAULT_WORKSPACE_KEY.to_owned(),
+            DEFAULT_WORKSPACE_NAME.to_owned(),
+            None,
+        );
+    };
+    let trimmed = if raw.len() > 1 {
+        raw.trim_end_matches(['/', '\\'])
+    } else {
+        raw
+    };
+    let path = PathBuf::from(trimmed);
+    if home_dir().as_deref() == Some(path.as_path()) {
+        return (
+            DEFAULT_WORKSPACE_KEY.to_owned(),
+            DEFAULT_WORKSPACE_NAME.to_owned(),
+            None,
+        );
+    }
+    let name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .filter(|s| !s.is_empty())
+        .map_or_else(|| path.to_string_lossy().into_owned(), str::to_owned);
+    (path.to_string_lossy().into_owned(), name, Some(path))
+}
+
 /// Parses the first `file://` URI from Antigravity's JSON `workspace_uris` column.
 #[must_use]
 pub(crate) fn parse_workspace_uri(raw: &str) -> Option<PathBuf> {

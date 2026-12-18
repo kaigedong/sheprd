@@ -18,6 +18,7 @@ use std::{
     time::{Duration, Instant, SystemTime},
 };
 
+use chrono::Utc;
 use gpui::{
     AppContext as _, ClipboardItem, Context, Entity, ScrollHandle, Subscription, Task, Window,
 };
@@ -33,7 +34,7 @@ use crate::{
 use self::store::{
     AntigravitySession, DEFAULT_WORKSPACE_NAME, SessionFilter, SidebarPrefs, WorkspaceGroupIdx,
     WorkspaceOverride, db_mtime, default_db_path, default_prefs_path, group_session_indices,
-    home_dir, load_sessions, search_fts,
+    home_dir, load_sessions, search_fts, workspace_from_cwd,
 };
 
 /// Whether a refresh should skip reading SQLite when the DB mtime is unchanged.
@@ -190,6 +191,9 @@ pub(crate) struct AntigravitySidebar {
     prefs_path: Option<PathBuf>,
     pub(super) prefs: SidebarPrefs,
     pub(super) sessions: Vec<AntigravitySession>,
+    /// Live newly created Antigravity sessions not yet persisted to SQLite.
+    ephemeral_ids: HashSet<String>,
+    ephemeral_sync_pending: Cell<bool>,
     sessions_rev: u64,
     prefs_rev: u64,
     fts_rev: u64,
@@ -258,6 +262,8 @@ impl AntigravitySidebar {
             prefs_path,
             prefs,
             sessions: Vec::new(),
+            ephemeral_ids: HashSet::new(),
+            ephemeral_sync_pending: Cell::new(false),
             sessions_rev: 0,
             prefs_rev: 0,
             fts_rev: 0,
@@ -435,6 +441,8 @@ impl SheprdWindow {
                 match loaded {
                     Ok(sessions) => {
                         this.antigravity_sidebar.sessions = sessions;
+                        this.antigravity_sidebar.ephemeral_ids.clear();
+                        this.merge_live_ephemeral_sessions();
                         this.antigravity_sidebar.sessions_rev =
                             this.antigravity_sidebar.sessions_rev.wrapping_add(1);
                         this.antigravity_sidebar.recompute_visible_count();
@@ -510,13 +518,17 @@ impl SheprdWindow {
 
     /// Collects open session IDs and computes each open session's DeepSeek-style
     /// indicator (`Working`, `Unread`, or `None`) while updating read watermarks.
+    /// Also detects brand-new open Antigravity tabs not yet indexed in SQLite and
+    /// schedules a lightweight sync so they appear immediately as `未命名`.
     pub(super) fn live_antigravity_sessions<'a>(
         &'a self,
         focused_id: Option<&'a str>,
+        cx: &mut Context<Self>,
     ) -> LiveSessions<'a> {
         let mut open_ids = HashSet::new();
         let mut indicators = HashMap::new();
         let mut tracker = self.antigravity_sidebar.unread_tracker.borrow_mut();
+        let mut needs_ephemeral_sync = false;
 
         for pane in self.chats.panes() {
             let transcript = pane.session.transcript();
@@ -540,6 +552,39 @@ impl SheprdWindow {
                     }
                 })
                 .or_insert(next);
+
+            if !needs_ephemeral_sync
+                && transcript.agent.eq_ignore_ascii_case("antigravity")
+                && !self.antigravity_sidebar.sessions.iter().any(|s| s.id == id)
+            {
+                needs_ephemeral_sync = true;
+            }
+        }
+
+        if !needs_ephemeral_sync
+            && self
+                .antigravity_sidebar
+                .ephemeral_ids
+                .iter()
+                .any(|id| !open_ids.contains(id.as_str()))
+        {
+            needs_ephemeral_sync = true;
+        }
+
+        if needs_ephemeral_sync && !self.antigravity_sidebar.ephemeral_sync_pending.get() {
+            self.antigravity_sidebar.ephemeral_sync_pending.set(true);
+            cx.spawn(async move |this, cx| {
+                let _ = this.update(cx, |this, cx| {
+                    this.antigravity_sidebar.ephemeral_sync_pending.set(false);
+                    if this.merge_live_ephemeral_sessions() {
+                        this.antigravity_sidebar.sessions_rev =
+                            this.antigravity_sidebar.sessions_rev.wrapping_add(1);
+                        this.antigravity_sidebar.recompute_visible_count();
+                        cx.notify();
+                    }
+                });
+            })
+            .detach();
         }
 
         tracker.retain_open(&open_ids);
@@ -548,6 +593,56 @@ impl SheprdWindow {
             indicators,
             focused_id,
         }
+    }
+
+    /// Reconciles live newly created Antigravity tabs (not yet in SQLite) into
+    /// `self.antigravity_sidebar.sessions`, returning `true` when modified.
+    fn merge_live_ephemeral_sessions(&mut self) -> bool {
+        let live_ag: Vec<(String, String, Option<String>)> = self
+            .chats
+            .panes()
+            .filter_map(|pane| {
+                let transcript = pane.session.transcript();
+                if !transcript.agent.eq_ignore_ascii_case("antigravity") {
+                    return None;
+                }
+                let info = transcript.session.as_ref()?;
+                if info.id.trim().is_empty() {
+                    return None;
+                }
+                Some((
+                    info.id.clone(),
+                    info.title.clone().unwrap_or_default(),
+                    info.cwd.clone(),
+                ))
+            })
+            .collect();
+
+        let live_id_set: HashSet<&str> = live_ag.iter().map(|(id, _, _)| id.as_str()).collect();
+        let before_len = self.antigravity_sidebar.sessions.len();
+        self.antigravity_sidebar.sessions.retain(|s| {
+            !self.antigravity_sidebar.ephemeral_ids.contains(&s.id)
+                || live_id_set.contains(s.id.as_str())
+        });
+        self.antigravity_sidebar
+            .ephemeral_ids
+            .retain(|id| live_id_set.contains(id.as_str()));
+        let mut changed = self.antigravity_sidebar.sessions.len() != before_len;
+
+        let now = Utc::now().timestamp();
+        for (id, title, cwd) in live_ag {
+            if self.antigravity_sidebar.sessions.iter().any(|s| s.id == id) {
+                continue;
+            }
+            let (ws_key, ws_name, ws_path) = workspace_from_cwd(cwd.as_deref());
+            self.antigravity_sidebar.sessions.insert(
+                0,
+                AntigravitySession::new(id.clone(), title, ws_key, ws_name, ws_path, Some(now)),
+            );
+            self.antigravity_sidebar.ephemeral_ids.insert(id);
+            changed = true;
+        }
+        changed
     }
 
     fn mark_antigravity_session_seen(&self, session_id: &str) {
@@ -622,12 +717,32 @@ impl SheprdWindow {
     }
 
     /// Starts a brand-new Antigravity ACP chat in the chosen workspace folder.
+    /// Automatically uncollapses the target workspace so the new `未命名` session
+    /// is visible as soon as the ACP pane connects.
     pub(super) fn start_new_antigravity_chat_in(
         &mut self,
+        ws_key: Option<&str>,
         cwd: Option<PathBuf>,
         cx: &mut Context<Self>,
     ) {
-        self.chats.start_cwd = cwd.filter(|path| path.is_dir());
+        if let Some(key) = ws_key
+            && self
+                .antigravity_sidebar
+                .prefs
+                .collapsed_workspaces
+                .remove(key)
+        {
+            self.antigravity_sidebar.bump_prefs(cx);
+        }
+        let target_cwd = match cwd {
+            Some(path) if path.is_dir() => Some(path),
+            Some(_) => {
+                self.show_flash(Flash::hint("原工作区目录已不存在，将在主目录新建会话"), cx);
+                home_dir()
+            }
+            None => home_dir(),
+        };
+        self.chats.start_cwd = target_cwd;
         self.start_chat_or_flash(Agent::Antigravity, cx);
         self.chats.start_cwd = None;
     }

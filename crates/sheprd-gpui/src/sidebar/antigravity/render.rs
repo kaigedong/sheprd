@@ -18,6 +18,8 @@ pub(super) struct SidebarPalette<'a> {
     pub(super) hover_bg: Rgba,
     pub(super) soft_hover: Rgba,
     pub(super) accent: u32,
+    pub(super) working_color: u32,
+    pub(super) unread_color: u32,
     pub(super) subtext: u32,
     pub(super) font_size: f32,
     pub(super) now_unix: i64,
@@ -134,8 +136,18 @@ impl SheprdWindow {
                     .and_then(|pane| pane.session.transcript().session.as_ref())
                     .map(|info| info.id.as_str())
             });
-        let live = self.live_antigravity_sessions(focused_session_id);
+        let live = self.live_antigravity_sessions(focused_session_id, cx);
 
+        let indicators = crate::sidebar::Indicators::new(
+            self.settings.shared.as_ref(),
+            self.config.status_icons,
+            self.config.edge_rail,
+            matches!(
+                cx.window_appearance(),
+                WindowAppearance::Light | WindowAppearance::VibrantLight
+            ),
+            theme,
+        );
         let total_visible = self.antigravity_sidebar.visible_count();
         let palette = SidebarPalette {
             theme,
@@ -144,6 +156,8 @@ impl SheprdWindow {
             hover_bg: rgba((theme.active << 8) | 0xFF),
             soft_hover: rgba((theme.active << 8) | 0x7A),
             accent: theme.primary(),
+            working_color: indicators.color(sheprd_client::protocol::AgentStatus::Working),
+            unread_color: theme.ink(theme.palette[4]),
             subtext: theme.subtext(),
             font_size: font.size,
             now_unix: Utc::now().timestamp(),
@@ -385,7 +399,7 @@ impl SheprdWindow {
                                     .text_color(rgb(p.theme.foreground)),
                             )
                             .on_click(cx.listener(|this, _, _, cx| {
-                                this.start_new_antigravity_chat_in(None, cx);
+                                this.start_new_antigravity_chat_in(None, None, cx);
                             })),
                     ),
             )
@@ -505,7 +519,9 @@ impl SheprdWindow {
             live.indicators.get(sessions[i].id.as_str()).copied() == Some(SessionIndicator::Unread)
         });
         let ws_key = group.key.clone();
+        let ws_new_key = group.key.clone();
         let ws_path = group.path.clone();
+        let fg = p.theme.foreground;
         let folder_color = if !collapsed || has_open {
             p.accent
         } else {
@@ -566,7 +582,7 @@ impl SheprdWindow {
                                 .size(px(7.))
                                 .flex_none()
                                 .rounded_full()
-                                .bg(rgb(p.accent)),
+                                .bg(rgb(p.unread_color)),
                         )
                     }),
             )
@@ -575,24 +591,21 @@ impl SheprdWindow {
                     .id(("ag-ws-new", ws_idx))
                     .size(px(22.))
                     .rounded(px(6.))
+                    .cursor_pointer()
                     .flex()
                     .items_center()
                     .justify_center()
+                    .text_color(rgb(p.subtext))
                     .opacity(0.)
                     .group_hover(group.group_name.clone(), |s| s.opacity(1.))
-                    .hover(move |s| s.bg(p.hover_bg))
-                    .child(
-                        svg()
-                            .path("icons/plus.svg")
-                            .size(px(12.))
-                            .text_color(rgb(p.subtext)),
-                    )
+                    .hover(move |s| s.bg(p.hover_bg).text_color(rgb(fg)))
+                    .child(svg().path("icons/plus.svg").size(px(13.)))
                     .on_mouse_down(MouseButton::Left, |_, _, cx| {
                         cx.stop_propagation();
                     })
                     .on_click(cx.listener(move |this, _, _, cx| {
                         cx.stop_propagation();
-                        this.start_new_antigravity_chat_in(ws_path.clone(), cx);
+                        this.start_new_antigravity_chat_in(Some(&ws_new_key), ws_path.clone(), cx);
                     })),
             );
 

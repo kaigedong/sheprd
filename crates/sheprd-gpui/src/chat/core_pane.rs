@@ -319,7 +319,7 @@ impl SheprdWindow {
             }
             let backend = crate::config::TerminalBackend::owner(id);
             let mut spawn = self.prepare_core_chat(agent, &local, carry)?;
-            if self.chats.resume.is_none() {
+            if self.chats.resume.is_none() && self.chats.start_cwd.is_none() {
                 spawn.cwd = self
                     .core_terminals
                     .reported(&local, id)
@@ -382,7 +382,7 @@ impl SheprdWindow {
         }
         let backend = crate::config::TerminalBackend::owner(&terminal);
         let mut spawn = self.prepare_core_chat(agent, &host, carry)?;
-        if self.chats.resume.is_none() {
+        if self.chats.resume.is_none() && self.chats.start_cwd.is_none() {
             spawn.cwd = self
                 .core_terminals
                 .reported(&host, &terminal)
@@ -431,7 +431,7 @@ impl SheprdWindow {
         };
         let host = self.purpose_host(&purpose);
         let mut spawn = self.prepare_core_chat(agent, &host, carry)?;
-        if self.chats.resume.is_none() {
+        if self.chats.resume.is_none() && self.chats.start_cwd.is_none() {
             spawn.cwd = cwd;
         }
         if !self.start_on_provider(purpose, spawn, None, Some(backend), cx) {
@@ -498,8 +498,8 @@ impl SheprdWindow {
             .get(TOKEN)
             .and_then(|value| value.parse::<EndpointId>().ok())
             .ok_or(super::StartError::NotConnected)?;
-        // A resumed session keeps the folder `prepare_core_chat` gave it.
-        if self.chats.resume.is_none() {
+        // A resumed or workspace-picked session keeps the folder `prepare_core_chat` gave it.
+        if self.chats.resume.is_none() && self.chats.start_cwd.is_none() {
             spawn.cwd = cwd;
         }
         if !self.start_core_program(purpose, spawn, cx) {
