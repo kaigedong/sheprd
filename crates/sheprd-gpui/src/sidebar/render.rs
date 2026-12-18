@@ -65,11 +65,13 @@ impl SheprdWindow {
             && self.config.layout.mode.lists_workspaces();
         let antigravity_view = self.antigravity_sidebar.is_active_view();
         let (spaces, drag) = if antigravity_view {
-            (None, None)
+            let drag =
+                Self::sidebar_drag_overlay(cx.weak_entity(), Vec::new(), Vec::new(), 0, None);
+            (None, drag)
         } else {
             let (mut spaces, drag) = self.sidebar_worktrees(indicators, width, window, cx);
             spaces.style().flex_grow = Some(if agents_panel { split } else { 1. });
-            (Some(spaces), Some(drag))
+            (Some(spaces), drag)
         };
         div()
             .id("sidebar")
@@ -115,7 +117,7 @@ impl SheprdWindow {
                 }
             })
             .child(self.sidebar_width_edge(width, cx))
-            .children(drag)
+            .child(drag)
     }
 
     pub(crate) fn sidebar_worktrees(
