@@ -635,9 +635,13 @@ impl SheprdWindow {
                             .flex()
                             .items_center()
                             .justify_center()
-                            .text_color(rgb(p.subtext))
-                            .hover(move |s| s.bg(p.hover_bg).text_color(rgb(fg)))
-                            .child(svg().path("icons/plus.svg").size(px(13.)))
+                            .hover(move |s| s.bg(p.hover_bg))
+                            .child(
+                                svg()
+                                    .path("icons/plus.svg")
+                                    .size(px(13.))
+                                    .text_color(rgb(fg)),
+                            )
                             .on_mouse_down(MouseButton::Left, |_, _, cx| {
                                 cx.stop_propagation();
                             })
