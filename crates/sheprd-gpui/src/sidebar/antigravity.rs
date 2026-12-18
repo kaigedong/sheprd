@@ -1,10 +1,13 @@
 //! DeepSeek-style Antigravity (`agy acp`) workspace & session sidebar view.
 //!
 //! Kept isolated under `sidebar::antigravity` so upstream `sheprd-labs/sheprd`
-//! rebases stay nearly conflict-free. Reads Antigravity CLI's local summary DB
-//! off the UI thread and delegates resuming/starting sessions to Sheprd's
-//! existing `start_resumed_chat` / `start_chat` pipeline.
+//! rebases stay nearly conflict-free. Reads Antigravity CLI's summary DB off
+//! the UI thread — locally via read-only SQLite, or on any SSH/Cloud/WSL remote
+//! host via Sheprd's `sheprd_client::Host` — and delegates resuming/starting
+//! sessions to Sheprd's existing `start_resumed_chat` / `start_chat` pipeline.
 
+mod actions;
+mod remote;
 mod render;
 mod row;
 pub(crate) mod store;
@@ -16,30 +19,28 @@ use std::{
     cell::{Cell, RefCell},
     collections::{HashMap, HashSet},
     path::PathBuf,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
     time::{Duration, Instant, SystemTime},
 };
 
 use chrono::Utc;
-use gpui::{
-    AppContext as _, ClipboardItem, Context, Entity, PathPromptOptions, ScrollHandle, Subscription,
-    Task, Window,
-};
-use sheprd_chat_protocol::Agent;
+use gpui::{AppContext as _, Context, Entity, ScrollHandle, Subscription, Task};
+use sheprd_client::ConnectTarget;
 
 use crate::{
     SheprdWindow,
-    chat::resume::{Resume, Running},
     search_input::{Changed, SearchInput},
-    window::Flash,
 };
 
+use self::remote::{load_remote_snapshot, save_remote_prefs, search_remote_fts};
 use self::store::{
-    AddedWorkspace, AntigravitySession, DEFAULT_WORKSPACE_KEY, DEFAULT_WORKSPACE_NAME,
-    SessionFilter, SidebarPrefs, WorkspaceGroupIdx, WorkspaceOverride, db_mtime, default_db_path,
+    AntigravitySession, SessionFilter, SidebarPrefs, WorkspaceGroupIdx, db_mtime, default_db_path,
     default_prefs_path, group_session_indices, home_dir, load_sessions, search_fts,
-    workspace_from_cwd,
+    workspace_from_cwd_with_home,
 };
-
 use self::unread::{LiveSessions, ReplyWatermark, SessionIndicator, UnreadTracker};
 
 /// Whether a refresh should skip reading SQLite when the DB mtime is unchanged.
@@ -49,10 +50,16 @@ pub(crate) enum RefreshMode {
     Force,
 }
 
-/// Minimum interval between stat checks on `conversation_summaries.db`.
+/// Minimum interval between local stat checks on `conversation_summaries.db`.
 const POLL_INTERVAL_SECS: u64 = 3;
-/// Debounce delay before launching an SQLite FTS5 query while typing.
+/// Minimum interval between background polls against a remote SSH host.
+const REMOTE_POLL_INTERVAL_SECS: u64 = 15;
+/// Debounce delay before launching a local SQLite FTS5 query while typing.
 const FTS_DEBOUNCE_MS: u64 = 120;
+/// Slightly longer debounce for remote FTS5 queries to avoid SSH churn.
+const REMOTE_FTS_DEBOUNCE_MS: u64 = 250;
+/// Sentinel endpoint ID representing the local machine.
+const LOCAL_ENDPOINT_ID: &str = "__local__";
 /// Number of sessions shown per workspace before folding behind "展开更多".
 pub(super) const INITIAL_VISIBLE_PER_WORKSPACE: usize = 5;
 /// Incremental page size when expanding folded sessions inside a workspace.
@@ -79,6 +86,10 @@ struct CachedGroups {
 pub(crate) struct AntigravitySidebar {
     db_path: Option<PathBuf>,
     prefs_path: Option<PathBuf>,
+    /// Local UI preference for whether the Antigravity view is active; kept
+    /// independent of remote host preferences so switching endpoints never
+    /// kicks the user out of the view.
+    local_active_view: bool,
     pub(super) prefs: SidebarPrefs,
     pub(super) sessions: Vec<AntigravitySession>,
     /// Live newly created Antigravity sessions not yet persisted to SQLite.
@@ -91,21 +102,32 @@ pub(crate) struct AntigravitySidebar {
     cached_groups: RefCell<CachedGroups>,
     unread_tracker: RefCell<UnreadTracker>,
 
+    /// Currently loaded endpoint (`__local__` or `endpoint.id`).
+    active_endpoint_id: String,
+    pub(super) active_endpoint_label: String,
+    active_remote_target: Option<ConnectTarget>,
+    pub(super) remote_home: Option<PathBuf>,
+
     pub(super) loading: bool,
     pub(super) error: Option<String>,
     last_mtime: Option<SystemTime>,
     last_checked: Cell<Option<Instant>>,
     load_task: Option<Task<()>>,
+    load_cancel: Arc<AtomicBool>,
 
     pub(super) search_open: bool,
     pub(super) search_input: Entity<SearchInput>,
     pub(super) query: String,
     pub(super) fts_hits: Option<HashSet<String>>,
     fts_task: Option<Task<()>>,
+    fts_cancel: Arc<AtomicBool>,
     _search_sub: Subscription,
 
     pub(super) filter_open: bool,
     pub(super) filter: SessionFilter,
+    /// Inline path input shown when clicking "添加工作区" on a remote host.
+    pub(super) adding_remote_ws: bool,
+    pub(super) remote_ws_input: Entity<SearchInput>,
     /// Per-workspace visible row cap when the user clicks "展开更多".
     pub(super) expanded_limits: HashMap<String, usize>,
     /// Session whose `⋯` inline action drawer is currently expanded.
@@ -131,6 +153,7 @@ impl AntigravitySidebar {
                 .unwrap_or_default();
             (db_path, prefs_path, prefs)
         };
+        let local_active_view = prefs.active_view;
 
         let search_input = cx.new(|cx| {
             let mut input = SearchInput::new(cx);
@@ -144,6 +167,12 @@ impl AntigravitySidebar {
             input.set_placeholder("输入新的会话名称", cx);
             input
         });
+        let remote_ws_input = cx.new(|cx| {
+            let mut input = SearchInput::new(cx);
+            input.set_frameless(cx);
+            input.set_placeholder("输入远程目录路径，如 /Users/bobo/project", cx);
+            input
+        });
 
         let search_sub = cx.subscribe(&search_input, |this, input, _: &Changed, cx| {
             let next_query = input.read(cx).text().to_owned();
@@ -155,6 +184,7 @@ impl AntigravitySidebar {
         Self {
             db_path,
             prefs_path,
+            local_active_view,
             prefs,
             sessions: Vec::new(),
             ephemeral_ids: HashSet::new(),
@@ -165,19 +195,27 @@ impl AntigravitySidebar {
             visible_count_cache: 0,
             cached_groups: RefCell::new(CachedGroups::default()),
             unread_tracker: RefCell::new(UnreadTracker::default()),
+            active_endpoint_id: LOCAL_ENDPOINT_ID.to_owned(),
+            active_endpoint_label: String::new(),
+            active_remote_target: None,
+            remote_home: None,
             loading: false,
             error: None,
             last_mtime: None,
             last_checked: Cell::new(None),
             load_task: None,
+            load_cancel: Arc::new(AtomicBool::new(false)),
             search_open: false,
             search_input,
             query: String::new(),
             fts_hits: None,
             fts_task: None,
+            fts_cancel: Arc::new(AtomicBool::new(false)),
             _search_sub: search_sub,
             filter_open: false,
             filter: SessionFilter::All,
+            adding_remote_ws: false,
+            remote_ws_input,
             expanded_limits: HashMap::new(),
             menu_session_id: None,
             moving_session_id: None,
@@ -190,10 +228,25 @@ impl AntigravitySidebar {
     /// Whether the user last chose the Antigravity Sessions sidebar view.
     #[must_use]
     pub(crate) fn is_active_view(&self) -> bool {
-        self.prefs.active_view
+        self.local_active_view
     }
 
-    /// Cached count of non-archived local Antigravity sessions (O(1)).
+    /// Whether the sidebar is currently browsing a remote endpoint's sessions.
+    #[must_use]
+    pub(super) fn is_remote(&self) -> bool {
+        self.active_remote_target.is_some()
+    }
+
+    /// Home directory of the currently viewed machine (remote or local).
+    pub(super) fn active_home(&self) -> Option<PathBuf> {
+        if self.is_remote() {
+            self.remote_home.clone()
+        } else {
+            home_dir()
+        }
+    }
+
+    /// Cached count of non-archived Antigravity sessions (O(1)).
     #[must_use]
     pub(crate) fn visible_count(&self) -> usize {
         self.visible_count_cache
@@ -207,21 +260,48 @@ impl AntigravitySidebar {
             .count();
     }
 
-    fn bump_prefs(&mut self, cx: &mut Context<SheprdWindow>) {
+    pub(super) fn bump_prefs(&mut self, cx: &mut Context<SheprdWindow>) {
         self.prefs_rev = self.prefs_rev.wrapping_add(1);
         self.recompute_visible_count();
         self.save_prefs(cx);
     }
 
     fn save_prefs(&self, cx: &mut Context<SheprdWindow>) {
+        let mut prefs = self.prefs.clone();
+        prefs.active_view = self.local_active_view;
+        if let Some(target) = self.active_remote_target.clone() {
+            cx.background_executor()
+                .spawn(async move {
+                    if let Err(err) = save_remote_prefs(&target, &prefs) {
+                        tracing::warn!(%err, "failed to save remote antigravity sidebar preferences");
+                    }
+                })
+                .detach();
+            return;
+        }
         let Some(path) = self.prefs_path.clone() else {
             return;
         };
-        let prefs = self.prefs.clone();
         cx.background_executor()
             .spawn(async move {
                 if let Err(err) = prefs.save(&path) {
                     tracing::warn!(%err, path = %path.display(), "failed to save antigravity sidebar preferences");
+                }
+            })
+            .detach();
+    }
+
+    fn save_local_active_view(&self, cx: &mut Context<SheprdWindow>) {
+        let Some(path) = self.prefs_path.clone() else {
+            return;
+        };
+        let active = self.local_active_view;
+        cx.background_executor()
+            .spawn(async move {
+                let mut local = SidebarPrefs::load(&path);
+                local.active_view = active;
+                if let Err(err) = local.save(&path) {
+                    tracing::warn!(%err, path = %path.display(), "failed to save local active_view preference");
                 }
             })
             .detach();
@@ -276,11 +356,27 @@ impl AntigravitySidebar {
 }
 
 impl SheprdWindow {
+    /// Resolves the active endpoint's ID, display label, and optional remote
+    /// target (`None` for the local computer).
+    fn selected_antigravity_endpoint(&self) -> (String, String, Option<ConnectTarget>) {
+        if let Some(ep) = self.endpoints.get(self.selected_endpoint)
+            && ep.connection.target.is_remote()
+        {
+            return (
+                ep.id.clone(),
+                ep.label.clone(),
+                Some(ep.connection.target.clone()),
+            );
+        }
+        (LOCAL_ENDPOINT_ID.to_owned(), String::new(), None)
+    }
+
     /// Persists whether the user selected the Antigravity Sessions sidebar view.
     pub(crate) fn set_antigravity_sessions_view(&mut self, active: bool, cx: &mut Context<Self>) {
-        if self.antigravity_sidebar.prefs.active_view != active {
+        if self.antigravity_sidebar.local_active_view != active {
+            self.antigravity_sidebar.local_active_view = active;
             self.antigravity_sidebar.prefs.active_view = active;
-            self.antigravity_sidebar.bump_prefs(cx);
+            self.antigravity_sidebar.save_local_active_view(cx);
         }
         if active {
             self.refresh_antigravity_sessions(RefreshMode::Force, cx);
@@ -288,22 +384,84 @@ impl SheprdWindow {
         cx.notify();
     }
 
-    /// Refreshes sessions from `conversation_summaries.db` off the UI thread.
-    /// Both the `mtime` stat check and SQLite read execute on the background
-    /// executor so the UI thread never blocks on disk I/O.
+    /// Refreshes sessions from either local SQLite or the selected remote
+    /// endpoint over `sheprd_client::Host`, off the UI thread.
     pub(crate) fn refresh_antigravity_sessions(
         &mut self,
         mode: RefreshMode,
         cx: &mut Context<Self>,
     ) {
+        let (endpoint_id, endpoint_label, remote_target) = self.selected_antigravity_endpoint();
+        let endpoint_changed = self.antigravity_sidebar.active_endpoint_id != endpoint_id
+            || self.antigravity_sidebar.active_remote_target != remote_target;
+
+        if endpoint_changed {
+            self.antigravity_sidebar
+                .load_cancel
+                .store(true, Ordering::Relaxed);
+            self.antigravity_sidebar
+                .fts_cancel
+                .store(true, Ordering::Relaxed);
+            self.antigravity_sidebar.load_task = None;
+            self.antigravity_sidebar.fts_task = None;
+            self.antigravity_sidebar.active_endpoint_id = endpoint_id.clone();
+            self.antigravity_sidebar.active_endpoint_label = endpoint_label;
+            self.antigravity_sidebar.active_remote_target = remote_target.clone();
+            self.antigravity_sidebar.remote_home = None;
+            self.antigravity_sidebar.sessions.clear();
+            self.antigravity_sidebar.ephemeral_ids.clear();
+            self.antigravity_sidebar.fts_hits = None;
+            self.antigravity_sidebar.error = None;
+            self.antigravity_sidebar.last_mtime = None;
+            self.antigravity_sidebar.last_checked.set(None);
+            self.antigravity_sidebar.adding_remote_ws = false;
+            self.antigravity_sidebar.menu_session_id = None;
+            self.antigravity_sidebar.moving_session_id = None;
+            self.antigravity_sidebar.renaming_session_id = None;
+            self.antigravity_sidebar.prefs = if remote_target.is_none() {
+                let mut loaded = self
+                    .antigravity_sidebar
+                    .prefs_path
+                    .as_deref()
+                    .map(SidebarPrefs::load)
+                    .unwrap_or_default();
+                loaded.active_view = self.antigravity_sidebar.local_active_view;
+                loaded
+            } else {
+                SidebarPrefs {
+                    active_view: self.antigravity_sidebar.local_active_view,
+                    ..SidebarPrefs::default()
+                }
+            };
+            self.antigravity_sidebar.sessions_rev =
+                self.antigravity_sidebar.sessions_rev.wrapping_add(1);
+            self.antigravity_sidebar.prefs_rev = self.antigravity_sidebar.prefs_rev.wrapping_add(1);
+            self.antigravity_sidebar.recompute_visible_count();
+        }
+
+        let effective_mode = if endpoint_changed {
+            RefreshMode::Force
+        } else {
+            mode
+        };
+        let poll_secs = if remote_target.is_some() {
+            REMOTE_POLL_INTERVAL_SECS
+        } else {
+            POLL_INTERVAL_SECS
+        };
         let now = Instant::now();
-        if mode == RefreshMode::IfChanged
+        if effective_mode == RefreshMode::IfChanged
             && let Some(last) = self.antigravity_sidebar.last_checked.get()
-            && now.duration_since(last).as_secs() < POLL_INTERVAL_SECS
+            && now.duration_since(last).as_secs() < poll_secs
         {
             return;
         }
         self.antigravity_sidebar.last_checked.set(Some(now));
+
+        if let Some(target) = remote_target {
+            self.refresh_remote_antigravity_sessions(endpoint_id, target, cx);
+            return;
+        }
 
         let Some(db_path) = self.antigravity_sidebar.db_path.clone() else {
             return;
@@ -314,7 +472,7 @@ impl SheprdWindow {
         self.antigravity_sidebar.loading = !had_sessions;
         let bg = cx.background_executor().spawn(async move {
             let current_mtime = db_mtime(&db_path);
-            if mode == RefreshMode::IfChanged
+            if effective_mode == RefreshMode::IfChanged
                 && had_sessions
                 && current_mtime.is_some()
                 && current_mtime == prev_mtime
@@ -323,9 +481,13 @@ impl SheprdWindow {
             }
             Some((current_mtime, load_sessions(&db_path)))
         });
+        let expected_endpoint = endpoint_id;
         self.antigravity_sidebar.load_task = Some(cx.spawn(async move |this, cx| {
             let outcome = bg.await;
             let _ = this.update(cx, |this, cx| {
+                if this.antigravity_sidebar.active_endpoint_id != expected_endpoint {
+                    return;
+                }
                 this.antigravity_sidebar.load_task = None;
                 let Some((mtime, loaded)) = outcome else {
                     this.antigravity_sidebar.loading = false;
@@ -352,14 +514,84 @@ impl SheprdWindow {
         }));
     }
 
-    /// Triggers a debounced background refresh from `&self` during render.
+    fn refresh_remote_antigravity_sessions(
+        &mut self,
+        expected_endpoint: String,
+        target: ConnectTarget,
+        cx: &mut Context<Self>,
+    ) {
+        self.antigravity_sidebar
+            .load_cancel
+            .store(true, Ordering::Relaxed);
+        let cancel = Arc::new(AtomicBool::new(false));
+        self.antigravity_sidebar.load_cancel = cancel.clone();
+        self.antigravity_sidebar.loading = self.antigravity_sidebar.sessions.is_empty();
+
+        let bg = cx
+            .background_executor()
+            .spawn(async move { load_remote_snapshot(&target, &cancel) });
+        self.antigravity_sidebar.load_task = Some(cx.spawn(async move |this, cx| {
+            let outcome = bg.await;
+            let _ = this.update(cx, |this, cx| {
+                if this.antigravity_sidebar.active_endpoint_id != expected_endpoint {
+                    return;
+                }
+                this.antigravity_sidebar.load_task = None;
+                this.antigravity_sidebar.loading = false;
+                match outcome {
+                    Ok(snapshot) => {
+                        this.antigravity_sidebar.remote_home = snapshot.home;
+                        if let Some(mut remote_prefs) = snapshot.prefs {
+                            remote_prefs.active_view = this.antigravity_sidebar.local_active_view;
+                            this.antigravity_sidebar.prefs = remote_prefs;
+                            this.antigravity_sidebar.prefs_rev =
+                                this.antigravity_sidebar.prefs_rev.wrapping_add(1);
+                        }
+                        this.antigravity_sidebar.sessions = snapshot.sessions;
+                        this.antigravity_sidebar.ephemeral_ids.clear();
+                        this.merge_live_ephemeral_sessions();
+                        this.antigravity_sidebar.sessions_rev =
+                            this.antigravity_sidebar.sessions_rev.wrapping_add(1);
+                        this.antigravity_sidebar.recompute_visible_count();
+                        this.antigravity_sidebar.error = None;
+                    }
+                    Err(err) => {
+                        this.antigravity_sidebar.error = Some(err);
+                    }
+                }
+                cx.notify();
+            });
+        }));
+    }
+
+    /// Triggers a debounced background refresh (or immediate endpoint switch)
+    /// from `&self` during render.
     pub(super) fn maybe_schedule_antigravity_refresh(&self, cx: &mut Context<Self>) {
+        let (endpoint_id, _, remote_target) = self.selected_antigravity_endpoint();
+        let endpoint_changed = self.antigravity_sidebar.active_endpoint_id != endpoint_id
+            || self.antigravity_sidebar.active_remote_target != remote_target;
+
+        if endpoint_changed {
+            cx.spawn(async move |this, cx| {
+                let _ = this.update(cx, |this, cx| {
+                    this.refresh_antigravity_sessions(RefreshMode::Force, cx);
+                });
+            })
+            .detach();
+            return;
+        }
+
         if self.antigravity_sidebar.load_task.is_some() {
             return;
         }
+        let poll_secs = if self.antigravity_sidebar.is_remote() {
+            REMOTE_POLL_INTERVAL_SECS
+        } else {
+            POLL_INTERVAL_SECS
+        };
         let now = Instant::now();
         if let Some(last) = self.antigravity_sidebar.last_checked.get()
-            && now.duration_since(last).as_secs() < POLL_INTERVAL_SECS
+            && now.duration_since(last).as_secs() < poll_secs
         {
             return;
         }
@@ -373,9 +605,12 @@ impl SheprdWindow {
         .detach();
     }
 
-    /// Debounces FTS5 searches by 120ms so rapid typing never spawns a pile of
-    /// concurrent SQLite connections on the background thread pool.
+    /// Debounces FTS5 searches so rapid typing never spawns a pile of
+    /// concurrent SQLite/SSH queries.
     fn schedule_antigravity_fts(&mut self, query: String, cx: &mut Context<Self>) {
+        self.antigravity_sidebar
+            .fts_cancel
+            .store(true, Ordering::Relaxed);
         let trimmed = query.trim().to_owned();
         if trimmed.is_empty() {
             self.antigravity_sidebar.fts_hits = None;
@@ -383,21 +618,41 @@ impl SheprdWindow {
             self.antigravity_sidebar.fts_task = None;
             return;
         }
-        let Some(db_path) = self.antigravity_sidebar.db_path.clone() else {
+        let remote_target = self.antigravity_sidebar.active_remote_target.clone();
+        let db_path = self.antigravity_sidebar.db_path.clone();
+        if remote_target.is_none() && db_path.is_none() {
             return;
+        }
+        let debounce_ms = if remote_target.is_some() {
+            REMOTE_FTS_DEBOUNCE_MS
+        } else {
+            FTS_DEBOUNCE_MS
         };
+        let cancel = Arc::new(AtomicBool::new(false));
+        self.antigravity_sidebar.fts_cancel = cancel.clone();
+        let expected_endpoint = self.antigravity_sidebar.active_endpoint_id.clone();
         let timer = cx
             .background_executor()
-            .timer(Duration::from_millis(FTS_DEBOUNCE_MS));
+            .timer(Duration::from_millis(debounce_ms));
         let bg_exec = cx.background_executor().clone();
         self.antigravity_sidebar.fts_task = Some(cx.spawn(async move |this, cx| {
             timer.await;
             let expected = trimmed.clone();
             let res = bg_exec
-                .spawn(async move { search_fts(&db_path, &trimmed) })
+                .spawn(async move {
+                    if let Some(target) = remote_target {
+                        search_remote_fts(&target, &trimmed, &cancel)
+                    } else if let Some(path) = db_path {
+                        search_fts(&path, &trimmed)
+                    } else {
+                        Ok(HashSet::new())
+                    }
+                })
                 .await;
             let _ = this.update(cx, |this, cx| {
-                if this.antigravity_sidebar.query.trim() != expected {
+                if this.antigravity_sidebar.active_endpoint_id != expected_endpoint
+                    || this.antigravity_sidebar.query.trim() != expected
+                {
                     return;
                 }
                 if let Ok(hits) = res {
@@ -438,7 +693,6 @@ impl SheprdWindow {
             indicators
                 .entry(id)
                 .and_modify(|cur| {
-                    // Prefer Working > Unread > None if two panes observe the same session.
                     if matches!(next, SessionIndicator::Working)
                         || (matches!(next, SessionIndicator::Unread)
                             && matches!(cur, SessionIndicator::None))
@@ -524,12 +778,14 @@ impl SheprdWindow {
             .retain(|id| live_id_set.contains(id.as_str()));
         let mut changed = self.antigravity_sidebar.sessions.len() != before_len;
 
+        let active_home = self.antigravity_sidebar.active_home();
         let now = Utc::now().timestamp();
         for (id, title, cwd) in live_ag {
             if self.antigravity_sidebar.sessions.iter().any(|s| s.id == id) {
                 continue;
             }
-            let (ws_key, ws_name, ws_path) = workspace_from_cwd(cwd.as_deref());
+            let (ws_key, ws_name, ws_path) =
+                workspace_from_cwd_with_home(cwd.as_deref(), active_home.as_deref());
             self.antigravity_sidebar.sessions.insert(
                 0,
                 AntigravitySession::new(id.clone(), title, ws_key, ws_name, ws_path, Some(now)),
@@ -540,7 +796,7 @@ impl SheprdWindow {
         changed
     }
 
-    fn mark_antigravity_session_seen(&self, session_id: &str) {
+    pub(super) fn mark_antigravity_session_seen(&self, session_id: &str) {
         if let Some(pane) = self.chats.panes().find(|pane| {
             pane.session
                 .transcript()
@@ -554,343 +810,5 @@ impl SheprdWindow {
                 .borrow_mut()
                 .mark_seen(session_id, watermark);
         }
-    }
-
-    /// Opens or resumes an Antigravity session in Sheprd's native chat view.
-    pub(super) fn open_or_resume_antigravity_session(
-        &mut self,
-        session_idx: usize,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.antigravity_sidebar.menu_session_id = None;
-        self.antigravity_sidebar.renaming_session_id = None;
-
-        let Some(session) = self.antigravity_sidebar.sessions.get(session_idx).cloned() else {
-            return;
-        };
-        self.mark_antigravity_session_seen(&session.id);
-
-        match self.chat_running_anywhere(&session.id, window, cx) {
-            Some(Running {
-                window: None,
-                pane_id,
-            }) => {
-                self.focus_chat_pane_by_id(&pane_id, cx);
-            }
-            Some(Running {
-                window: Some(other),
-                pane_id,
-            }) => {
-                cx.defer(move |cx| {
-                    let _ = other.update(cx, |view, window, cx| {
-                        window.activate_window();
-                        view.focus_chat_pane_by_id(&pane_id, cx);
-                    });
-                });
-            }
-            None => {
-                let valid_ws = session.workspace_path.clone().filter(|path| path.is_dir());
-                if session.workspace_path.is_some() && valid_ws.is_none() {
-                    self.show_flash(Flash::hint("原工作区目录已不存在，将在主目录恢复会话"), cx);
-                }
-                let cwd = valid_ws
-                    .or_else(home_dir)
-                    .unwrap_or_else(|| PathBuf::from("."));
-                let resume = Resume {
-                    session: session.id,
-                    cwd,
-                };
-                if let Err(error) =
-                    self.start_resumed_chat(Agent::Antigravity, None, resume, true, cx)
-                {
-                    self.show_flash(Flash::hint(error.to_string()), cx);
-                }
-            }
-        }
-        cx.notify();
-    }
-
-    /// Opens the native system folder picker so the user can add a local
-    /// directory as a workspace in the Antigravity sidebar (matching DSH).
-    pub(super) fn prompt_add_antigravity_workspace(&mut self, cx: &mut Context<Self>) {
-        let chosen = cx.prompt_for_paths(PathPromptOptions {
-            files: false,
-            directories: true,
-            multiple: false,
-            prompt: Some("选择工作区目录".into()),
-        });
-        cx.spawn(async move |this, cx| {
-            let folder = match chosen.await {
-                Ok(Ok(Some(paths))) => paths.into_iter().next(),
-                _ => None,
-            };
-            let Some(path) = folder else {
-                return;
-            };
-            let _ = this.update(cx, |this, cx| {
-                this.add_antigravity_workspace(path, cx);
-            });
-        })
-        .detach();
-    }
-
-    /// Registers a local directory in `prefs.added_workspaces` so it appears in
-    /// the workspace list even before any sessions exist inside it.
-    pub(super) fn add_antigravity_workspace(&mut self, path: PathBuf, cx: &mut Context<Self>) {
-        let (ws_key, ws_name, normalized) = workspace_from_cwd(path.to_str());
-        if ws_key == DEFAULT_WORKSPACE_KEY || normalized.is_none() {
-            self.antigravity_sidebar
-                .prefs
-                .collapsed_workspaces
-                .remove(DEFAULT_WORKSPACE_KEY);
-            self.antigravity_sidebar.filter = SessionFilter::All;
-            self.antigravity_sidebar.bump_prefs(cx);
-            self.show_flash(Flash::hint("已展开默认工作区"), cx);
-            cx.notify();
-            return;
-        }
-        let Some(norm_path) = normalized else {
-            return;
-        };
-        let now = Utc::now().timestamp();
-        if let Some(existing) = self
-            .antigravity_sidebar
-            .prefs
-            .added_workspaces
-            .iter_mut()
-            .find(|ws| ws.path == norm_path)
-        {
-            existing.name = ws_name.clone();
-            existing.added_at = now;
-        } else {
-            self.antigravity_sidebar
-                .prefs
-                .added_workspaces
-                .push(AddedWorkspace {
-                    name: ws_name.clone(),
-                    path: norm_path,
-                    added_at: now,
-                });
-        }
-        self.antigravity_sidebar
-            .prefs
-            .collapsed_workspaces
-            .remove(&ws_key);
-        self.antigravity_sidebar.filter = SessionFilter::All;
-        self.antigravity_sidebar.bump_prefs(cx);
-        self.show_flash(Flash::hint(format!("已添加工作区「{ws_name}」")), cx);
-        cx.notify();
-    }
-
-    /// Removes a manually added empty workspace from `prefs.added_workspaces`.
-    pub(super) fn remove_added_antigravity_workspace(&mut self, key: &str, cx: &mut Context<Self>) {
-        let before = self.antigravity_sidebar.prefs.added_workspaces.len();
-        self.antigravity_sidebar
-            .prefs
-            .added_workspaces
-            .retain(|ws| ws.path.to_string_lossy() != key);
-        if self.antigravity_sidebar.prefs.added_workspaces.len() != before {
-            self.antigravity_sidebar
-                .prefs
-                .collapsed_workspaces
-                .remove(key);
-            self.antigravity_sidebar.bump_prefs(cx);
-            self.show_flash(Flash::hint("已移除该空工作区"), cx);
-            cx.notify();
-        }
-    }
-
-    /// Starts a brand-new Antigravity ACP chat in the chosen workspace folder.
-    /// Automatically uncollapses the target workspace so the new `未命名` session
-    /// is visible as soon as the ACP pane connects.
-    pub(super) fn start_new_antigravity_chat_in(
-        &mut self,
-        ws_key: Option<&str>,
-        cwd: Option<PathBuf>,
-        cx: &mut Context<Self>,
-    ) {
-        if let Some(key) = ws_key
-            && self
-                .antigravity_sidebar
-                .prefs
-                .collapsed_workspaces
-                .remove(key)
-        {
-            self.antigravity_sidebar.bump_prefs(cx);
-        }
-        let target_cwd = match cwd {
-            Some(path) if path.is_dir() => Some(path),
-            Some(_) => {
-                self.show_flash(Flash::hint("原工作区目录已不存在，将在主目录新建会话"), cx);
-                home_dir()
-            }
-            None => home_dir(),
-        };
-        self.chats.start_cwd = target_cwd;
-        self.start_chat_or_flash(Agent::Antigravity, cx);
-        self.chats.start_cwd = None;
-    }
-
-    pub(super) fn toggle_pin_antigravity_session(&mut self, id: &str, cx: &mut Context<Self>) {
-        if !self.antigravity_sidebar.prefs.pinned.remove(id) {
-            self.antigravity_sidebar.prefs.pinned.insert(id.to_owned());
-        }
-        self.antigravity_sidebar.bump_prefs(cx);
-        cx.notify();
-    }
-
-    pub(super) fn toggle_archive_antigravity_session(&mut self, id: &str, cx: &mut Context<Self>) {
-        let archived = if self.antigravity_sidebar.prefs.archived.remove(id) {
-            false
-        } else {
-            self.antigravity_sidebar
-                .prefs
-                .archived
-                .insert(id.to_owned());
-            true
-        };
-        if self.antigravity_sidebar.menu_session_id.as_deref() == Some(id) {
-            self.antigravity_sidebar.menu_session_id = None;
-        }
-        self.antigravity_sidebar.bump_prefs(cx);
-        let notice = if archived {
-            "已归档会话（可在筛选 → 已归档中找回）"
-        } else {
-            "已恢复会话到工作区列表"
-        };
-        self.show_flash(Flash::hint(notice), cx);
-        cx.notify();
-    }
-
-    pub(super) fn begin_rename_antigravity_session(
-        &mut self,
-        id: &str,
-        current_title: &str,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.antigravity_sidebar.menu_session_id = None;
-        self.antigravity_sidebar.renaming_session_id = Some(id.to_owned());
-        let input = self.antigravity_sidebar.rename_input.clone();
-        input.update(cx, |field, cx| {
-            field.set_text_quiet(current_title, cx);
-            field.select_all(cx);
-        });
-        let focus = input.read(cx).focus.clone();
-        window.focus(&focus, cx);
-        cx.notify();
-    }
-
-    pub(super) fn commit_rename_antigravity_session(&mut self, cx: &mut Context<Self>) {
-        let Some(id) = self.antigravity_sidebar.renaming_session_id.take() else {
-            return;
-        };
-        let next = self
-            .antigravity_sidebar
-            .rename_input
-            .read(cx)
-            .text()
-            .trim()
-            .to_owned();
-        if next.is_empty() {
-            self.antigravity_sidebar.prefs.renamed.remove(&id);
-        } else {
-            self.antigravity_sidebar.prefs.renamed.insert(id, next);
-        }
-        self.antigravity_sidebar.bump_prefs(cx);
-        cx.notify();
-    }
-
-    pub(super) fn cancel_rename_antigravity_session(&mut self, cx: &mut Context<Self>) {
-        self.antigravity_sidebar.renaming_session_id = None;
-        cx.notify();
-    }
-
-    pub(super) fn copy_antigravity_session_id(&mut self, id: &str, cx: &mut Context<Self>) {
-        cx.write_to_clipboard(ClipboardItem::new_string(id.to_owned()));
-        self.antigravity_sidebar.menu_session_id = None;
-        self.show_flash(Flash::hint(format!("已复制会话 ID: {id}")), cx);
-        cx.notify();
-    }
-
-    pub(super) fn toggle_antigravity_workspace_fold(&mut self, key: &str, cx: &mut Context<Self>) {
-        if !self
-            .antigravity_sidebar
-            .prefs
-            .collapsed_workspaces
-            .remove(key)
-        {
-            self.antigravity_sidebar
-                .prefs
-                .collapsed_workspaces
-                .insert(key.to_owned());
-        }
-        self.antigravity_sidebar.bump_prefs(cx);
-        cx.notify();
-    }
-
-    /// Reassigns a session to another workspace group (or `None` to reset to original).
-    pub(super) fn move_antigravity_session_workspace(
-        &mut self,
-        id: &str,
-        target: Option<WorkspaceOverride>,
-        cx: &mut Context<Self>,
-    ) {
-        let label = match target {
-            Some(ov) => {
-                let name = ov.name.clone();
-                self.antigravity_sidebar
-                    .prefs
-                    .workspace_overrides
-                    .insert(id.to_owned(), ov);
-                format!("已移动到「{name}」")
-            }
-            None => {
-                self.antigravity_sidebar
-                    .prefs
-                    .workspace_overrides
-                    .remove(id);
-                "已恢复原工作区归属".to_owned()
-            }
-        };
-        self.antigravity_sidebar.menu_session_id = None;
-        self.antigravity_sidebar.moving_session_id = None;
-        self.antigravity_sidebar.bump_prefs(cx);
-        self.show_flash(Flash::hint(label), cx);
-        cx.notify();
-    }
-
-    /// Distinct workspace destinations available in the inline move picker.
-    pub(super) fn antigravity_move_targets(&self) -> Vec<WorkspaceOverride> {
-        let mut seen = HashSet::new();
-        let mut targets = Vec::new();
-        for ws in &self.antigravity_sidebar.prefs.added_workspaces {
-            if ws.name != DEFAULT_WORKSPACE_NAME && seen.insert(ws.name.clone()) {
-                targets.push(WorkspaceOverride {
-                    name: ws.name.clone(),
-                    path: Some(ws.path.clone()),
-                });
-            }
-        }
-        for ov in self.antigravity_sidebar.prefs.workspace_overrides.values() {
-            if ov.name != DEFAULT_WORKSPACE_NAME && seen.insert(ov.name.clone()) {
-                targets.push(ov.clone());
-            }
-        }
-        for s in &self.antigravity_sidebar.sessions {
-            if s.workspace_name != DEFAULT_WORKSPACE_NAME && seen.insert(s.workspace_name.clone()) {
-                targets.push(WorkspaceOverride {
-                    name: s.workspace_name.clone(),
-                    path: s.workspace_path.clone(),
-                });
-            }
-        }
-        targets.sort_by(|a, b| a.name.cmp(&b.name));
-        targets.push(WorkspaceOverride {
-            name: DEFAULT_WORKSPACE_NAME.to_owned(),
-            path: None,
-        });
-        targets
     }
 }

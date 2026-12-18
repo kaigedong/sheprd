@@ -119,6 +119,16 @@ impl SheprdWindow {
                     field.set_appearance(font, theme, cx);
                 });
         }
+        if self.antigravity_sidebar.adding_remote_ws {
+            let font = self.config.sidebar.clone();
+            let theme = self.theme.clone();
+            self.antigravity_sidebar
+                .remote_ws_input
+                .clone()
+                .update(cx, |field, cx| {
+                    field.set_appearance(font, theme, cx);
+                });
+        }
 
         let theme = &self.theme;
         let font = &self.config.sidebar;
@@ -172,6 +182,10 @@ impl SheprdWindow {
             .antigravity_sidebar
             .filter_open
             .then(|| self.render_ag_filter_bar(palette, cx));
+        let remote_ws_bar = self
+            .antigravity_sidebar
+            .adding_remote_ws
+            .then(|| self.render_ag_remote_ws_bar(palette, cx));
 
         let list = self
             .antigravity_sidebar
@@ -189,12 +203,20 @@ impl SheprdWindow {
                     .gap(px(2.));
 
                 if self.antigravity_sidebar.loading && groups.is_empty() {
+                    let msg = if self.antigravity_sidebar.is_remote() {
+                        format!(
+                            "正在加载远程主机 {} 的 Antigravity 会话…",
+                            self.antigravity_sidebar.active_endpoint_label
+                        )
+                    } else {
+                        "正在加载本地 Antigravity 会话…".to_owned()
+                    };
                     list = list.child(
                         div()
                             .px(px(10.))
                             .py(px(16.))
                             .text_color(rgb(palette.subtext))
-                            .child("正在加载本地 Antigravity 会话…"),
+                            .child(msg),
                     );
                 } else if let Some(err) = &self.antigravity_sidebar.error {
                     list = list.child(
@@ -202,7 +224,7 @@ impl SheprdWindow {
                             .px(px(10.))
                             .py(px(12.))
                             .text_color(rgb(theme.palette[1]))
-                            .child(format!("读取本地会话失败: {err}")),
+                            .child(format!("读取会话失败: {err}")),
                     );
                 } else if groups.is_empty() {
                     let empty_msg = if !self.antigravity_sidebar.query.trim().is_empty() {
@@ -229,6 +251,17 @@ impl SheprdWindow {
                 list
             });
 
+        let footer_label = if self.antigravity_sidebar.is_remote() {
+            let host = &self.antigravity_sidebar.active_endpoint_label;
+            format!("远程 {host} · {total_visible} 个会话")
+        } else {
+            format!("Antigravity · {total_visible} 个本地会话")
+        };
+        let footer_dot = if self.antigravity_sidebar.is_remote() {
+            palette.unread_color
+        } else {
+            theme.palette[2]
+        };
         let footer = div()
             .flex_none()
             .h(px(28.))
@@ -245,10 +278,17 @@ impl SheprdWindow {
                     .flex()
                     .items_center()
                     .gap(px(6.))
-                    .child(div().size(px(6.)).rounded_full().bg(rgb(theme.palette[2])))
-                    .child(format!("Antigravity · {total_visible} 个本地会话")),
+                    .min_w_0()
+                    .child(
+                        div()
+                            .size(px(6.))
+                            .flex_none()
+                            .rounded_full()
+                            .bg(rgb(footer_dot)),
+                    )
+                    .child(div().min_w_0().truncate().child(footer_label)),
             )
-            .child("ACP resume");
+            .child(div().flex_none().child("ACP resume"));
 
         div()
             .id("antigravity-sessions-region")
@@ -264,6 +304,7 @@ impl SheprdWindow {
             .child(toolbar)
             .children(search_bar)
             .children(filter_bar)
+            .children(remote_ws_bar)
             .child(list)
             .child(footer)
             .into_any_element()
@@ -398,8 +439,8 @@ impl SheprdWindow {
                                     .size(px(14.))
                                     .text_color(rgb(p.theme.foreground)),
                             )
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.prompt_add_antigravity_workspace(cx);
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.prompt_add_antigravity_workspace(window, cx);
                             })),
                     ),
             )
@@ -493,6 +534,62 @@ impl SheprdWindow {
             );
         }
         row
+    }
+
+    fn render_ag_remote_ws_bar(&self, p: SidebarPalette<'_>, cx: &mut Context<Self>) -> Div {
+        div().flex_none().px(px(10.)).pb(px(6.)).child(
+            div()
+                .px(px(8.))
+                .py(px(4.))
+                .rounded(px(7.))
+                .bg(rgb(p.theme.surface))
+                .border_1()
+                .border_color(rgb(p.accent))
+                .flex()
+                .items_center()
+                .gap(px(6.))
+                .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
+                    match event.keystroke.key.as_str() {
+                        "enter" => {
+                            cx.stop_propagation();
+                            this.commit_add_remote_workspace(cx);
+                        }
+                        "escape" => {
+                            cx.stop_propagation();
+                            this.cancel_add_remote_workspace(cx);
+                        }
+                        _ => {}
+                    }
+                }))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .child(self.antigravity_sidebar.remote_ws_input.clone()),
+                )
+                .child(
+                    div()
+                        .id("ag-remote-ws-add")
+                        .cursor_pointer()
+                        .text_size(px((p.font_size - 1.5).max(10.5)))
+                        .text_color(rgb(p.accent))
+                        .child("添加")
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.commit_add_remote_workspace(cx);
+                        })),
+                )
+                .child(
+                    div()
+                        .id("ag-remote-ws-cancel")
+                        .cursor_pointer()
+                        .text_size(px((p.font_size - 1.5).max(10.5)))
+                        .text_color(rgb(p.subtext))
+                        .child("取消")
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.cancel_add_remote_workspace(cx);
+                        })),
+                ),
+        )
     }
 
     fn render_ag_workspace_group(

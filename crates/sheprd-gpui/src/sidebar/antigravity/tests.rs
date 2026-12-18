@@ -7,11 +7,12 @@ use sheprd_chat_protocol::{Entry, EntryId, EntryKind, Status, Transcript};
 
 use super::{
     ReplyWatermark, SessionIndicator, UnreadTracker,
+    remote::{parse_remote_fts_hits, parse_remote_snapshot},
     store::{
         AddedWorkspace, AntigravitySession, DEFAULT_WORKSPACE_KEY, DEFAULT_WORKSPACE_NAME,
         SessionFilter, SidebarPrefs, WorkspaceOverride, build_fts_query, format_relative_time,
         group_session_indices, load_sessions, parse_timestamp, parse_workspace_uri, search_fts,
-        workspace_from_cwd,
+        workspace_from_cwd, workspace_from_cwd_with_home,
     },
 };
 
@@ -388,4 +389,44 @@ fn added_workspaces_appear_even_without_sessions() {
         group_session_indices(&sessions, &prefs, &open, SessionFilter::All, "brand", None);
     assert_eq!(matched.len(), 1);
     assert_eq!(matched[0].name, "brand-new");
+}
+
+#[test]
+fn parses_remote_snapshot_and_fts_payloads() {
+    let payload = br#"{
+        "home": "/Users/bobo",
+        "sessions": [
+            ["s1", "Remote Task", "[\"file:///Users/bobo/Documents/bobo/sheprd\"]", "2026-12-18 06:00:00+00:00"],
+            ["s2", "Home Chat", "[]", "2026-12-17 05:00:00+00:00"]
+        ],
+        "prefs": {
+            "active_view": true,
+            "pinned": ["s1"],
+            "renamed": {"s2": "Custom Remote"}
+        }
+    }"#;
+    let snap = parse_remote_snapshot(payload).unwrap();
+    assert_eq!(snap.home, Some(PathBuf::from("/Users/bobo")));
+    assert_eq!(snap.sessions.len(), 2);
+    assert_eq!(snap.sessions[0].id, "s1");
+    assert_eq!(snap.sessions[0].workspace_name, "sheprd");
+    assert_eq!(snap.sessions[1].workspace_key, DEFAULT_WORKSPACE_KEY);
+    let prefs = snap.prefs.unwrap();
+    assert!(prefs.pinned.contains("s1"));
+    assert_eq!(
+        prefs.renamed.get("s2").map(String::as_str),
+        Some("Custom Remote")
+    );
+
+    let hits = parse_remote_fts_hits(br#"["s1", "s2"]"#).unwrap();
+    assert!(hits.contains("s1") && hits.contains("s2"));
+
+    // Remote macOS home dir maps to DEFAULT_WORKSPACE_KEY even when parsed on Linux.
+    let (key, name, path) = workspace_from_cwd_with_home(
+        Some("/Users/bobo/"),
+        Some(std::path::Path::new("/Users/bobo")),
+    );
+    assert_eq!(key, DEFAULT_WORKSPACE_KEY);
+    assert_eq!(name, DEFAULT_WORKSPACE_NAME);
+    assert_eq!(path, None);
 }

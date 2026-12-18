@@ -270,40 +270,59 @@ pub(crate) fn load_sessions(db_path: &Path) -> Result<Vec<AntigravitySession>, S
         let Ok((id, title, uris_raw, modified_raw)) = entry else {
             continue;
         };
-        if id.trim().is_empty() {
-            continue;
+        if let Some(session) = session_from_row(id, title, &uris_raw, &modified_raw) {
+            sessions.push(session);
         }
-        let workspace_path = parse_workspace_uri(&uris_raw);
-        let (workspace_key, workspace_name) = match &workspace_path {
-            Some(path) => {
-                let name = path
-                    .file_name()
-                    .and_then(|n| n.to_str())
-                    .filter(|s| !s.is_empty())
-                    .map_or_else(|| path.to_string_lossy().into_owned(), str::to_owned);
-                (path.to_string_lossy().into_owned(), name)
-            }
-            None => (
-                DEFAULT_WORKSPACE_KEY.to_owned(),
-                DEFAULT_WORKSPACE_NAME.to_owned(),
-            ),
-        };
-        sessions.push(AntigravitySession::new(
-            id,
-            title,
-            workspace_key,
-            workspace_name,
-            workspace_path,
-            parse_timestamp(&modified_raw),
-        ));
     }
+    sort_sessions(&mut sessions);
+    Ok(sessions)
+}
+
+/// Converts one SQLite row `(id, title, workspace_uris, last_modified_time)`
+/// into an [`AntigravitySession`], shared by local and remote loaders.
+#[must_use]
+pub(crate) fn session_from_row(
+    id: String,
+    title: String,
+    uris_raw: &str,
+    modified_raw: &str,
+) -> Option<AntigravitySession> {
+    if id.trim().is_empty() {
+        return None;
+    }
+    let workspace_path = parse_workspace_uri(uris_raw);
+    let (workspace_key, workspace_name) = match &workspace_path {
+        Some(path) => {
+            let name = path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .filter(|s| !s.is_empty())
+                .map_or_else(|| path.to_string_lossy().into_owned(), str::to_owned);
+            (path.to_string_lossy().into_owned(), name)
+        }
+        None => (
+            DEFAULT_WORKSPACE_KEY.to_owned(),
+            DEFAULT_WORKSPACE_NAME.to_owned(),
+        ),
+    };
+    Some(AntigravitySession::new(
+        id,
+        title,
+        workspace_key,
+        workspace_name,
+        workspace_path,
+        parse_timestamp(modified_raw),
+    ))
+}
+
+/// Orders sessions newest-first with deterministic ID tie-breaking.
+pub(crate) fn sort_sessions(sessions: &mut [AntigravitySession]) {
     sessions.sort_by(|a, b| {
         b.last_modified_unix
             .unwrap_or(0)
             .cmp(&a.last_modified_unix.unwrap_or(0))
             .then_with(|| a.id.cmp(&b.id))
     });
-    Ok(sessions)
 }
 
 /// Searches `conversations_fts` for session IDs matching `query`.
@@ -506,9 +525,21 @@ pub(crate) fn group_session_indices(
 
 /// Derives `(workspace_key, workspace_name, workspace_path)` from a raw working
 /// directory path reported by a live ACP session. Treats `None`, empty strings,
-/// and the user's home directory as the default workspace.
+/// and the local home directory as the default workspace.
+#[cfg(test)]
 #[must_use]
 pub(crate) fn workspace_from_cwd(cwd: Option<&str>) -> (String, String, Option<PathBuf>) {
+    workspace_from_cwd_with_home(cwd, home_dir().as_deref())
+}
+
+/// Like [`workspace_from_cwd`], comparing against an explicit `home` path so
+/// remote hosts (e.g. macOS `/Users/...` viewed from Linux) map their home
+/// folder cleanly to `默认工作区`.
+#[must_use]
+pub(crate) fn workspace_from_cwd_with_home(
+    cwd: Option<&str>,
+    home: Option<&Path>,
+) -> (String, String, Option<PathBuf>) {
     let Some(raw) = cwd.map(str::trim).filter(|s| !s.is_empty()) else {
         return (
             DEFAULT_WORKSPACE_KEY.to_owned(),
@@ -522,7 +553,7 @@ pub(crate) fn workspace_from_cwd(cwd: Option<&str>) -> (String, String, Option<P
         raw
     };
     let path = PathBuf::from(trimmed);
-    if home_dir().as_deref() == Some(path.as_path()) {
+    if home == Some(path.as_path()) {
         return (
             DEFAULT_WORKSPACE_KEY.to_owned(),
             DEFAULT_WORKSPACE_NAME.to_owned(),

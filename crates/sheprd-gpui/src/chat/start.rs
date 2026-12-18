@@ -210,9 +210,19 @@ pub(crate) fn remote_command_line(
     brief: Option<&super::brief::Brief>,
     pi_program: PiProgram,
 ) -> String {
+    remote_command_line_with_resume(agent, brief, None, pi_program)
+}
+
+fn remote_command_line_with_resume(
+    agent: Agent,
+    brief: Option<&super::brief::Brief>,
+    resume: Option<&super::resume::Resume>,
+    pi_program: PiProgram,
+) -> String {
     let args = format!(
-        "{}{agent}",
-        brief.map_or_else(String::new, super::brief::Brief::remote_words)
+        "{}{}{agent}",
+        brief.map_or_else(String::new, super::brief::Brief::remote_words),
+        resume.map_or_else(String::new, super::resume::Resume::remote_words),
     );
     format!(
         " env {}={} sh -c {}",
@@ -553,7 +563,9 @@ impl SheprdWindow {
             return Err(Error::BriefHost(target));
         }
         let program = match route {
-            super::Route::Ssh(_) | super::Route::Remote(_) if self.chats.resume.is_some() => {
+            super::Route::Ssh(_) | super::Route::Remote(_)
+                if self.chats.resume.is_some() && agent != Agent::Antigravity =>
+            {
                 return Err(Error::ResumeRemote);
             }
             super::Route::Ssh(_) | super::Route::Remote(_) => None,
@@ -761,9 +773,10 @@ impl SheprdWindow {
             }
         };
         let line = if starting.remote {
-            remote_command_line(
+            remote_command_line_with_resume(
                 starting.agent,
                 starting.brief.as_ref(),
+                starting.resume.as_ref(),
                 self.config.chat.pi_program,
             )
         } else {

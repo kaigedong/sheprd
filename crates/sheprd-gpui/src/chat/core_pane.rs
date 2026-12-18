@@ -165,9 +165,20 @@ pub(super) fn spawn(
 
 /// A chat the host's own `sheprd-acp` runs. With `brief`, it reads the copy
 /// the spawn's environment names ([`super::brief::FILE_ENV`]).
+#[cfg_attr(not(test), allow(dead_code))]
 fn remote_spawn(
     agent: Agent,
     brief: Option<&super::brief::Brief>,
+    endpoint: &EndpointId,
+    extra: &BTreeMap<String, String>,
+) -> Spawn {
+    remote_spawn_with_resume(agent, brief, None, endpoint, extra)
+}
+
+fn remote_spawn_with_resume(
+    agent: Agent,
+    brief: Option<&super::brief::Brief>,
+    resume: Option<&super::resume::Resume>,
     endpoint: &EndpointId,
     extra: &BTreeMap<String, String>,
 ) -> Spawn {
@@ -183,8 +194,9 @@ fn remote_spawn(
         "/bin/sh".into(),
         "-c".into(),
         super::remote_interactive_program_script(&format!(
-            "{}{agent}",
-            brief.map_or_else(String::new, super::brief::Brief::remote_words)
+            "{}{}{agent}",
+            brief.map_or_else(String::new, super::brief::Brief::remote_words),
+            resume.map_or_else(String::new, super::resume::Resume::remote_words),
         )),
     ];
     request
@@ -544,7 +556,7 @@ impl SheprdWindow {
         }
         let program = if route == Route::Local {
             Some(self.local_brief_program()?)
-        } else if self.chats.resume.is_some() {
+        } else if self.chats.resume.is_some() && agent != Agent::Antigravity {
             return Err(super::StartError::ResumeRemote);
         } else {
             None
@@ -556,6 +568,7 @@ impl SheprdWindow {
             .map_or_else(EndpointId::random, |brief| brief.endpoint.clone());
         let env = self.chat_env(carry);
         let brief = self.chats.brief.as_ref();
+        let resume = self.chats.resume.as_ref();
         let mut spawn = match program.as_deref() {
             Some(program) => {
                 let mut spawn = spawn((agent, self.chats.program_choice), program, &endpoint, &env);
@@ -564,10 +577,12 @@ impl SheprdWindow {
                 }
                 spawn
             }
-            None => remote_spawn(agent, brief, &endpoint, &env),
+            None => remote_spawn_with_resume(agent, brief, resume, &endpoint, &env),
         };
-        if let Some(resume) = &self.chats.resume {
-            resume.insert_into(&mut spawn.argv);
+        if let Some(resume) = resume {
+            if program.is_some() {
+                resume.insert_into(&mut spawn.argv);
+            }
             spawn.cwd = Some(resume.cwd.clone());
         } else if let Some(dir) = &self.chats.start_cwd {
             spawn.cwd = Some(dir.clone());

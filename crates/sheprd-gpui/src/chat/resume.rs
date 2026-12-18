@@ -66,6 +66,11 @@ impl Resume {
     pub(crate) fn line_words(&self) -> String {
         format!("--resume {} ", self.session)
     }
+
+    /// Shell-quoted `--resume <id> ` words safe for remote `/bin/sh -c` launches.
+    pub(crate) fn remote_words(&self) -> String {
+        format!("--resume {} ", sheprd_client::shell_quote(&self.session))
+    }
 }
 
 /// Whether `text`, a composer's whole draft, asks for the picker.
